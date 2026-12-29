@@ -855,6 +855,39 @@ fn edit_entry_is_a_bottom_sheet_with_an_inert_log_and_a_pinned_footer() {
 }
 
 #[test]
+fn sync_status_fits_between_the_edit_title_and_close_button() {
+    fn check(rt: &mut Runtime<State>, status: &str) {
+        rt.frame(0.1);
+        let title = rt.find_by_role("heading", "Edit entry").unwrap().rect;
+        let close = rt.find_by_role("button", "Close").unwrap().rect;
+        let label = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.role == "status" && e.text.as_deref() == Some(status))
+            .unwrap();
+        let [x, y, w, h] = label.rect;
+        assert!(!label.text_cut && x >= title[0] + title[2] && x + w <= close[0]);
+        assert!(y >= close[1] && y + h <= close[1] + close[3]);
+    }
+
+    let mut rt = screen(320., 568., scenes::today);
+    rt.set_system_reduced_motion(true);
+    rt.update(|s, _| s.edit(s.events()[0].id));
+    check(&mut rt, "Synced");
+    rt.update(|s, _| {
+        s.back();
+        s.quick(Kind::Sleep);
+        s.edit(s.journal.outbox[0].change.event().id);
+    });
+    check(&mut rt, "Pending sync");
+    let id = rt.state.journal.outbox[0].id;
+    rt.update(|s, _| s.journal.reject(id, "Try again"));
+    check(&mut rt, "Not saved");
+    rt.update(|s, _| s.journal.reject(id, "SYNC_CONFLICT"));
+    check(&mut rt, "Sync conflict");
+}
+
+#[test]
 fn the_keyboard_keeps_the_whole_notes_box_and_save_action_visible() {
     for kind in [Kind::Feed, Kind::Sleep, Kind::Diaper] {
         let mut rt = screen(402., 874., scenes::nap);

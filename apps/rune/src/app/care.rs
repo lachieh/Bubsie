@@ -235,11 +235,14 @@ impl State {
         self.delete_until = None;
         match self.page {
             Page::Entry => {
-                let Some(id) = self.entry.original.as_ref().map(|e| e.id) else {
+                let Some(original) = self.entry.original.clone() else {
                     return;
                 };
+                if self.blocked(original.id) {
+                    return;
+                }
                 self.back();
-                self.discard(id);
+                self.discard_original(original);
             }
             Page::Measurement(Some(id)) => self.submit(Request::DeleteMeasurement(id)),
             _ => {}
@@ -408,6 +411,10 @@ impl State {
             return;
         }
         let Some(event) = self.event(id) else { return };
+        self.discard_original(event);
+    }
+
+    fn discard_original(&mut self, event: Event) {
         let pending = self
             .journal
             .queue(Change::Delete(event), self.now + TimeDelta::seconds(5));

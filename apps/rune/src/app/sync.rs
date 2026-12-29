@@ -897,12 +897,30 @@ impl State {
                 if let R::Write(pending, _) = request
                     && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
                 {
+                    // Only advance a draft when its exact optimistic contents
+                    // were confirmed. A refresh from a different writer cannot
+                    // change the revision the caregiver reviewed.
+                    if let (Some(original), Some(receipt)) = (&mut self.entry.original, &saved)
+                        && original == pending.change.event()
+                    {
+                        original.version = receipt.version;
+                    }
                     for period in self
                         .range
                         .iter_mut()
                         .chain(&mut self.cached_ranges)
                         .filter(|p| p.baby == baby)
                     {
+                        // Compare before filtering. An older receipt outside the
+                        // range must not evict a newer event inside it.
+                        if saved.as_ref().is_some_and(|receipt| {
+                            period
+                                .events
+                                .iter()
+                                .any(|e| e.id == id && e.version > receipt.version)
+                        }) {
+                            continue;
+                        }
                         let item = saved
                             .as_ref()
                             .filter(|e| e.overlaps(period.from, period.to, self.now))

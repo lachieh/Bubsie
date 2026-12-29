@@ -944,3 +944,56 @@ fn network_failure_delays_only_that_event_and_reconnect_preserves_undo() {
     assert_eq!(s.journal.ready(s.now).unwrap().id, first.id);
     assert_eq!(s.journal.outbox.last().unwrap().due, deadline);
 }
+
+#[test]
+fn deletion_uses_the_revision_the_caregiver_reviewed() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    let row = &mut s.journal.recent.get_mut(&baby).unwrap()[0];
+    row.version = Some(1);
+    let id = row.id;
+    s.edit(id);
+    s.journal.recent.get_mut(&baby).unwrap()[0].version = Some(2);
+    s.delete_current();
+    s.delete_current();
+    let pending = s.journal.pending(id).unwrap();
+    assert!(matches!(pending.change, Change::Delete(_)));
+    assert_eq!(pending.base, Some(1));
+}
+
+#[test]
+fn draft_opened_before_create_ack_keeps_the_expected_revision() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let op = s.journal.outbox[0].clone();
+    let mut saved = op.change.event().clone();
+    s.edit(saved.id);
+    saved.version = Some(1);
+    let request = Request::Write(Box::new(op), s.now);
+    reply(&mut s, request, Reply::Written(Some(saved.clone())));
+    s.fields.set("notes", "Changed during upload");
+    s.save_entry();
+    assert_eq!(s.journal.pending(saved.id).unwrap().base, Some(1));
+}
+
+#[test]
+fn delayed_receipt_outside_history_does_not_remove_a_newer_row() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let op = s.journal.outbox[0].clone();
+    let mut saved = op.change.event().clone();
+    saved.version = Some(1);
+    let mut newer = saved.clone();
+    newer.version = Some(2);
+    newer.started_at -= TimeDelta::days(3);
+    newer.ended_at = Some(newer.started_at);
+    s.range = Some(Period {
+        baby: newer.baby_id,
+        from: newer.started_at - TimeDelta::hours(1),
+        to: newer.started_at + TimeDelta::hours(1),
+        events: vec![newer.clone()],
+    });
+    let request = Request::Write(Box::new(op), s.now);
+    reply(&mut s, request, Reply::Written(Some(saved)));
+    assert_eq!(s.range.unwrap().events, vec![newer]);
+}

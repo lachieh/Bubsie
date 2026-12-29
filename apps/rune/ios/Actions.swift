@@ -9,7 +9,7 @@ func installShortcuts() {
     let text = String(cString: pointer)
     Task { @MainActor in
       if id == 0 {
-        if #available(iOS 16.2, *) { Activities.shared.receive(text) }
+        if #available(iOS 17, *) { Activities.shared.receive(text) }
       } else {
         Journal.pending.removeValue(forKey: id)?.resume(returning: text)
       }
@@ -27,6 +27,12 @@ func installShortcuts() {
     return await withCheckedContinuation { continuation in
       pending[id] = continuation
       bubsie_action(id, action, value)
+      Task { @MainActor in
+        try? await Task.sleep(for: .seconds(10))
+        guard let waiting = pending.removeValue(forKey: id) else { return }
+        bubsie_cancel(id)
+        waiting.resume(returning: "Check Bubsie before retrying. The action timed out.")
+      }
     }
   }
 }

@@ -64,28 +64,93 @@ fn answer(state: &State, events: &[Event], question: &str) -> String {
 }
 
 impl State {
+    fn care_timers(&self) -> Vec<(&str, Event)> {
+        let mut timers = Vec::new();
+        if let Some(profile) = &self.journal.profile {
+            for baby in &profile.my_babies {
+                let snapshot = self
+                    .journal
+                    .recent
+                    .get(&baby.id)
+                    .map_or(&[][..], Vec::as_slice);
+                for event in self
+                    .journal
+                    .visible(baby.id, snapshot)
+                    .into_iter()
+                    .filter(Event::running)
+                {
+                    timers.push((baby.name.as_str(), event));
+                }
+            }
+        }
+        timers
+    }
+
+    fn control_timer(&mut self, action: &str, value: &str) -> String {
+        let id = value.parse::<Id>().ok();
+        let timer = self
+            .care_timers()
+            .into_iter()
+            .map(|(_, event)| event)
+            .find(|event| {
+                if action == "stop" || !value.is_empty() {
+                    Some(event.id) == id
+                } else {
+                    Some(event.baby_id) == self.journal.selected
+                        && event.kind()
+                            == if action == "finishSleep" {
+                                Kind::Sleep
+                            } else {
+                                Kind::Feed
+                            }
+                }
+            });
+        let Some(timer) = timer else {
+            return "That timer isn’t running.".into();
+        };
+        if action != "switch" {
+            let kind = timer.kind();
+            if Some(timer.baby_id) == self.journal.selected {
+                self.stop(timer.id);
+            } else {
+                self.queue_stop(timer);
+                self.persist();
+            }
+            return format!("{} finished.", kind.label());
+        }
+        let side = match breast(&timer) {
+            Some(Side::Left) => Side::Right,
+            Some(Side::Right) => Side::Left,
+            _ => return "Start a left or right breastfeed first.".into(),
+        };
+        let baby_id = timer.baby_id;
+        self.queue_stop(timer);
+        self.journal.queue(
+            crate::journal::Change::Create(Event {
+                id: Id::new_v4(),
+                baby_id,
+                started_at: self.now,
+                ended_at: None,
+                details: Details::Feed {
+                    feed: Feed::Breast { side: Some(side) },
+                    notes: None,
+                },
+            }),
+            self.now,
+        );
+        self.persist();
+        format!("Switched to {}.", side.label())
+    }
+
     fn shortcut(&mut self, action: &str, value: &str) -> String {
+        if action == "stop" || (action == "switch" && !value.is_empty()) {
+            return self.control_timer(action, value);
+        }
         let Some(baby_id) = self.journal.selected.filter(|_| self.ready()) else {
             return "Open Bubsie and select a baby with recent logs.".into();
         };
-        let events = self.events();
-        let running = |kind| events.iter().find(|e| e.running() && e.kind() == kind);
-        let mut finish = None;
         let details = match action {
-            "stop" | "finishSleep" => {
-                let timer = if action == "finishSleep" {
-                    running(Kind::Sleep)
-                } else {
-                    events
-                        .iter()
-                        .find(|e| e.running() && Some(e.id) == value.parse().ok())
-                };
-                let Some(timer) = timer else {
-                    return "That timer isn’t running.".into();
-                };
-                self.stop(timer.id);
-                return format!("{} finished.", timer.kind().label());
-            }
+            "finishSleep" | "switch" => return self.control_timer(action, ""),
             "sleep" => Details::Sleep {
                 location: None,
                 quality: None,
@@ -121,38 +186,21 @@ impl State {
                 amount_ml: None,
                 notes: None,
             },
-            "breast" | "switch" => {
-                let side = if action == "switch" {
-                    let Some(timer) = running(Kind::Feed)
-                        .filter(|e| value.is_empty() || Some(e.id) == value.parse().ok())
-                    else {
-                        return "That feed isn’t running.".into();
-                    };
-                    finish = Some(timer.id);
-                    match breast(timer) {
-                        Some(Side::Left) => Side::Right,
-                        Some(Side::Right) => Side::Left,
-                        _ => return "Start a left or right breastfeed first.".into(),
-                    }
-                } else {
-                    match value {
-                        "left" => Side::Left,
-                        "right" => Side::Right,
-                        _ => return "Choose left or right.".into(),
-                    }
+            "breast" => {
+                let side = match value {
+                    "left" => Side::Left,
+                    "right" => Side::Right,
+                    _ => return "Choose left or right.".into(),
                 };
                 Details::Feed {
                     feed: Feed::Breast { side: Some(side) },
                     notes: None,
                 }
             }
-            _ => return answer(self, &events, action),
+            _ => return answer(self, &self.events(), action),
         };
         let kind = details.kind();
         let instant = matches!(action, "milk" | "bottle" | "diaper");
-        if let Some(id) = finish {
-            self.stop(id);
-        }
         if self.log(Event {
             id: Id::new_v4(),
             baby_id,
@@ -171,7 +219,6 @@ impl State {
     }
 }
 
-#[cfg(target_os = "ios")]
 #[allow(unsafe_code)]
 pub(super) mod bridge {
     use super::*;
@@ -183,7 +230,13 @@ pub(super) mod bridge {
     type Callback = extern "C" fn(u64, *const c_char);
     static CALLBACK: OnceLock<Callback> = OnceLock::new();
     static WAKE: OnceLock<rune::Waker> = OnceLock::new();
-    static REQUESTS: Mutex<Vec<(u64, String, String)>> = Mutex::new(Vec::new());
+    struct Command {
+        id: u64,
+        action: String,
+        value: String,
+        queued: std::time::Instant,
+    }
+    static REQUESTS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
     static REPLIES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
     static LAST: Mutex<(u64, String)> = Mutex::new((0, String::new()));
     #[unsafe(no_mangle)]
@@ -194,27 +247,91 @@ pub(super) mod bridge {
     unsafe extern "C" fn bubsie_action(id: u64, action: *const c_char, value: *const c_char) {
         // Swift lends both null-terminated strings for the duration of this call.
         let copy = |p| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
-        REQUESTS
-            .lock()
-            .unwrap()
-            .push((id, copy(action), copy(value)));
+        REQUESTS.lock().unwrap().push(Command {
+            id,
+            action: copy(action),
+            value: copy(value),
+            queued: std::time::Instant::now(),
+        });
         if let Some(wake) = WAKE.get() {
             wake();
         }
     }
+    #[unsafe(no_mangle)]
+    extern "C" fn bubsie_cancel(id: u64) {
+        REQUESTS.lock().unwrap().retain(|command| command.id != id);
+    }
+    #[cfg(target_os = "ios")]
     pub fn attach(wake: rune::Waker) {
         let _ = WAKE.set(wake);
     }
+    pub fn reject_pending() {
+        if let Some(send) = CALLBACK.get() {
+            let mut last = LAST.lock().unwrap();
+            if last.1 != "[]" {
+                last.1 = "[]".into();
+                send(0, c"[]".as_ptr());
+            }
+            drop(last);
+            let pending = std::mem::take(&mut *REQUESTS.lock().unwrap());
+            for command in pending {
+                send(command.id, c"Open Bubsie and retry startup first.".as_ptr());
+            }
+        }
+    }
+    #[test]
+    fn failed_startup_and_cancellation_discard_commands() {
+        static SENT: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+        extern "C" fn record(id: u64, pointer: *const c_char) {
+            let text = unsafe { CStr::from_ptr(pointer) }
+                .to_string_lossy()
+                .into_owned();
+            SENT.lock().unwrap().push((id, text));
+        }
+        bubsie_register(record);
+        let mut state = State::default();
+        let queue = |id| unsafe { bubsie_action(id, c"sleep".as_ptr(), c"".as_ptr()) };
+        queue(1);
+        assert!(!poll(&mut state, false));
+        assert!(REQUESTS.lock().unwrap().is_empty());
+        assert_eq!(SENT.lock().unwrap()[0], (0, "[]".into()));
+        assert_eq!(SENT.lock().unwrap()[1].0, 1);
+        queue(2);
+        bubsie_cancel(2);
+        crate::scenes::today(&mut state);
+        assert!(!poll(&mut state, true));
+        queue(3);
+        REQUESTS.lock().unwrap()[0].queued -= std::time::Duration::from_secs(11);
+        poll(&mut state, false);
+        let sent = SENT.lock().unwrap();
+        assert!(sent.last().unwrap().1.contains("too long"));
+        assert!(sent.iter().all(|(id, _)| *id != 2));
+    }
+
     pub fn poll(s: &mut State, changed: bool) -> bool {
         let Some(send) = CALLBACK.get() else {
             return false;
         };
+        if s.recovering() || (s.page == crate::app::Page::Loading && s.can_retry_startup()) {
+            reject_pending();
+            return false;
+        }
         if s.page == crate::app::Page::Loading || s.waiting_for_recent.is_some() {
             return false;
         }
         let requests = std::mem::take(&mut *REQUESTS.lock().unwrap());
         let handled = !requests.is_empty();
-        for (id, action, value) in requests {
+        for Command {
+            id,
+            action,
+            value,
+            queued,
+        } in requests
+        {
+            if queued.elapsed() >= std::time::Duration::from_secs(10) {
+                send(id, c"Bubsie took too long to open. Try again.".as_ptr());
+                continue;
+            }
             let result = if s.owner.is_some() && !s.recovering() {
                 s.shortcut(&action, &value)
             } else {
@@ -236,16 +353,13 @@ pub(super) mod bridge {
         let mut last = LAST.lock().unwrap();
         if changed || handled || last.0 != s.revision || last.1.is_empty() {
             let mut timers = vec![];
-            if s.owner.is_some()
-                && !s.recovering()
-                && let Some(baby) = s.baby()
-            {
-                for e in s.events().iter().filter(|e| e.running()) {
+            if s.owner.is_some() {
+                for (baby, e) in s.care_timers() {
                     let side = match e.details {
                         Details::Pump { side, .. } => Some(side),
-                        _ => breast(e),
+                        _ => breast(&e),
                     };
-                    timers.push(json!({"id":e.id,"baby":baby.name,"kind":e.kind().label(),"side":side.map(Side::label),"start":e.started_at.timestamp()}));
+                    timers.push(json!({"id":e.id,"baby":baby,"kind":e.kind().label(),"side":side.map(Side::label),"start":e.started_at.timestamp()}));
                 }
             }
             let snapshot = json!(timers).to_string();
@@ -262,6 +376,40 @@ pub(super) mod bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn activity_buttons_follow_the_event_across_baby_selection() {
+        let mut s = State::default();
+        crate::scenes::today(&mut s);
+        s.shortcut("breast", "left");
+        let first = s.events()[0].id.to_string();
+        let profile = s.journal.profile.as_mut().unwrap();
+        let mut other = profile.my_babies[0].clone();
+        let second = Id::new_v4();
+        other.id = second;
+        profile.my_babies.push(other);
+        s.journal.selected = Some(second);
+        s.journal.recent.insert(second, vec![]);
+        s.shortcut("sleep", "");
+        assert_eq!(s.care_timers().len(), 2);
+        s.shortcut("switch", &first);
+        s.shortcut("stop", &first);
+        let feed = s
+            .care_timers()
+            .into_iter()
+            .find(|(_, e)| e.kind() == Kind::Feed)
+            .unwrap()
+            .1;
+        assert_eq!(breast(&feed), Some(Side::Right));
+        s.shortcut("stop", &feed.id.to_string());
+        assert_eq!(s.journal.selected, Some(second));
+        assert_eq!(s.care_timers().len(), 1);
+        let sleep = s.events()[0].id.to_string();
+        s.journal.profile.as_mut().unwrap().my_babies.pop();
+        s.shortcut("stop", &sleep);
+        assert!(s.care_timers().is_empty());
+        assert!(s.events()[0].running());
+    }
+
     #[test]
     fn timer_controls_are_bound_to_the_original_event() {
         let mut s = State::default();

@@ -2,7 +2,7 @@ import ActivityKit
 import AppIntents
 import Foundation
 
-@available(iOS 16.2, *)
+@available(iOS 17, *)
 struct CareTimer: ActivityAttributes {
   struct ContentState: Codable, Hashable {
     let id: String

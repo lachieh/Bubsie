@@ -2,7 +2,7 @@ import ActivityKit
 import UIKit
 import os
 
-@available(iOS 16.2, *)
+@available(iOS 17, *)
 @MainActor final class Activities {
   static let shared = Activities()
   private var latest: [CareTimer.ContentState] = []
@@ -43,7 +43,7 @@ import os
             do {
               _ = try Activity.request(attributes: CareTimer(event: timer.id), content: content)
             } catch {
-              Logger().error("Unable to show care timer: \\(error.localizedDescription)")
+              Logger().error("Unable to show care timer: \(error.localizedDescription)")
             }
           }
         }

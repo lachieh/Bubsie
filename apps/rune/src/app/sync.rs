@@ -48,6 +48,8 @@ impl State {
         if self.page != Page::Loading || self.engine.is_some() {
             return;
         }
+        #[cfg(target_os = "ios")]
+        super::shortcuts::bridge::attach(wake.clone());
         let Some(vault) = Vault::system() else {
             self.startup_wake = Some(wake);
             self.warn("Bubsie couldn’t open device storage. Unlock your device and try again.");
@@ -60,8 +62,6 @@ impl State {
                 self.pending_link = Some(incoming);
             }
         }
-        #[cfg(target_os = "ios")]
-        super::shortcuts::bridge::attach(wake.clone());
         let engine = Engine::new(vault, wake);
         #[cfg(target_arch = "wasm32")]
         crate::browser::listen(engine.inbox.clone());
@@ -154,6 +154,8 @@ impl State {
 
     pub fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         if self.engine.is_none() {
+            #[cfg(target_os = "ios")]
+            super::shortcuts::bridge::reject_pending();
             return false;
         }
         let previous = self.now;
@@ -447,6 +449,10 @@ impl State {
     }
 
     pub fn retry(&mut self, id: Option<Id>) {
+        #[cfg(target_os = "ios")]
+        if self.page == Page::Loading {
+            super::shortcuts::bridge::reject_pending();
+        }
         self.error = None;
         self.next_send = self.now;
         if self.recovering() {

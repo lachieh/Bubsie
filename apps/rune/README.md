@@ -194,6 +194,23 @@ pnpm rune:ios --target device --release --ipa --build-number 2 \
   --timer-profile "$IOS_TIMER_PROFILE" --out apps/rune/target/device
 ```
 
+### Siri, Shortcuts and timers
+
+Sign in, select a baby and let recent logs load. Say “Start sleep in Bubsie”
+or open Shortcuts → Bubsie to log diapers, bottles or pumped milk, start
+breastfeeding or pumping, switch sides, finish sleep or ask about care.
+Actions open Bubsie and require authentication. Amounts are in milliliters.
+
+On iOS 17 or later, allow Live Activities to see running timers on the Lock
+Screen or hold the Dynamic Island to stop a timer or switch nursing sides.
+On iOS 18 or later, open Control Center → Add a Control → Bubsie for Start
+sleep and Log wet diaper.
+
+The local `answer()` in [shortcuts.rs](src/app/shortcuts.rs) is temporary.
+“What did I miss” counts events started in the past four hours. Once the
+handover branch lands, follow `apps/rune/ASSISTANT.md` to route questions
+through `Log.ask` and return `Answer.spoken`.
+
 ### TestFlight
 
 Use an enrolled Apple Developer team. For an organization, the Account

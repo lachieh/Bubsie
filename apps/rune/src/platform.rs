@@ -4,7 +4,7 @@ use crate::engine::{Inbox, Notice};
 #[allow(unsafe_code)]
 mod android;
 #[cfg(target_os = "android")]
-pub use android::passkey;
+pub use android::{exchange_widget, passkey};
 #[cfg(target_os = "ios")]
 #[allow(unsafe_code)]
 mod ios;

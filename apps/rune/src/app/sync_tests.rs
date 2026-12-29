@@ -630,3 +630,35 @@ fn newly_added_baby_receives_pending_history_link_after_onboarding() {
     assert_eq!(s.page, Page::History);
     assert_eq!(s.day, Some("2026-10-01".parse().unwrap()));
 }
+
+#[test]
+fn widget_rejects_replays_and_changed_installations() {
+    let mut s = signed_in();
+    let scope = s.widget().unwrap().scope;
+    assert!(s.widget_action(&scope, "diaper"));
+    assert!(!s.widget_action(&scope, "diaper"));
+    let scope = s.widget().unwrap().scope;
+    s.owner.as_mut().unwrap().server.api = s.web.join("/other").unwrap();
+    assert!(!s.widget_action(&scope, "feed"));
+    s.journal.selected = Some(Id::new_v4());
+    assert!(!s.widget_action(&scope, "sleep"));
+    assert_eq!(s.journal.outbox.len(), 1);
+}
+
+#[test]
+fn widget_controls_only_the_displayed_sleep() {
+    let mut s = signed_in();
+    s.journal.recent.clear();
+    s.journal.recent.insert(s.journal.selected.unwrap(), vec![]);
+    let scope = s.widget().unwrap().scope;
+    assert!(s.widget_action(&scope, "sleep"));
+    let running = s.widget().unwrap().scope;
+    assert!(s.widget_action(&running, "wake"));
+    assert!(!s.widget_action(&running, "wake"));
+    assert!(s.widget_action(&s.widget().unwrap().scope, "feed"));
+    assert!(
+        s.events()
+            .iter()
+            .any(|e| e.kind() == Kind::Feed && e.running())
+    );
+}

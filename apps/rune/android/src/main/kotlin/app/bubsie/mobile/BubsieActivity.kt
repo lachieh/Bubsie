@@ -23,6 +23,8 @@ import dev.rune.RuneActivity
 import java.util.concurrent.Executor
 
 class BubsieActivity : RuneActivity() {
+    fun exchangeWidget(snapshot: String): String? = CareWidget.exchange(this, snapshot)
+
     private external fun bindActivity()
     private external fun finishPasskey(id: Long, response: String?, error: String? = null)
 
@@ -34,6 +36,11 @@ class BubsieActivity : RuneActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bindActivity()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CareWidget.refresh(this)
     }
 
     override fun onDestroy() {

@@ -43,7 +43,7 @@ type RefreshOutcome = "refreshed" | "rejected" | "unavailable" | "signed-out";
  * so a clock that moves cannot confuse it. */
 const SESSION_KEY = "bubsie_session";
 
-const currentSession = () => readCredential(SESSION_KEY) ?? "";
+export const currentSession = () => readCredential(SESSION_KEY) ?? "";
 
 const startNewSession = () => {
   localStorage.setItem(SESSION_KEY, randomUUID());
@@ -138,6 +138,9 @@ const isAuthFailure = (status: number, errors: GraphQLErrorShape[]) =>
       e.extensions?.code === "UNAUTHENTICATED" ||
       e.message === "Not authenticated"
   );
+
+const canRefresh = (signInToken?: string) =>
+  signInToken === undefined && typeof window !== "undefined";
 
 /** One refresh at a time across tabs, waiting a bounded time for the lock. */
 const withRefreshLock = async (
@@ -276,7 +279,7 @@ export const restoreSession = async (): Promise<boolean> => {
 export const gqlRequest = async <T = unknown>(
   query: string,
   variables?: Record<string, unknown>,
-  hasRetried = false
+  options: { hasRetried?: boolean; signInToken?: string } = {}
 ): Promise<T> => {
   const session = currentSession();
   // Ensure runtime config is loaded before the first request (client-side only)
@@ -285,7 +288,9 @@ export const gqlRequest = async <T = unknown>(
     if (currentSession() !== session) throw new Error("Signed out");
   }
   const apiUrl = getApiUrl();
-  const token = getToken();
+  // An invitation is accepted before publishing the new sign-in to other
+  // tabs. Never use or refresh the previous session for that request.
+  const token = options.signInToken ?? getToken();
   const res = await fetch(apiUrl, {
     body: JSON.stringify({ query, variables }),
     headers: {
@@ -298,14 +303,15 @@ export const gqlRequest = async <T = unknown>(
   const json = await readJson(res);
   const errors = Array.isArray(json?.errors) ? json.errors : [];
 
-  if (typeof window !== "undefined" && isAuthFailure(res.status, errors)) {
+  if (canRefresh(options.signInToken) && isAuthFailure(res.status, errors)) {
     // A token just refreshed and still refused counts as rejected.
-    const outcome = await refreshFor(session, apiUrl, !hasRetried);
+    const outcome = await refreshFor(session, apiUrl, !options.hasRetried);
     if (outcome === "signed-out") {
       // The session this request belonged to has ended: no retry.
       throw new Error("Signed out");
     }
-    if (outcome === "refreshed") return gqlRequest<T>(query, variables, true);
+    if (outcome === "refreshed")
+      return gqlRequest<T>(query, variables, { hasRetried: true });
     if (outcome === "unavailable") {
       throw new Error("Session could not be refreshed; try again");
     }

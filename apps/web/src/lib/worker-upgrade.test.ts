@@ -24,6 +24,7 @@ vi.mock(import("./gql-request"), () => {
   class RequestRefusedError extends Error {}
   return {
     RequestRefusedError,
+    currentSession: () => "original",
     currentUserId: () => "parent-a",
     // The page's gqlRequest contract: data, a refusal, or a network error.
     gqlRequest: async (query: string, variables?: Record<string, unknown>) => {

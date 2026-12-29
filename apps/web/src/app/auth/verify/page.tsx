@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
-import { gqlRequest, storeSession } from "@/lib/gql-request";
+import { currentSession, gqlRequest, storeSession } from "@/lib/gql-request";
 import { disableDeviceMode } from "@/lib/use-device-mode";
 
 const VERIFY_MAGIC_LINK = `
@@ -62,6 +62,7 @@ const VerifyContent = () => {
     }
 
     const verify = async () => {
+      const session = currentSession();
       try {
         const result = await gqlRequest<{
           verifyMagicLink: {
@@ -76,20 +77,28 @@ const VerifyContent = () => {
           return;
         }
 
+        // Other tabs reload on sign-in. Let them see the joined household.
+        if (joinCode) {
+          try {
+            await gqlRequest(
+              JOIN_HOUSEHOLD,
+              { inviteCode: joinCode },
+              { signInToken: result.verifyMagicLink.token }
+            );
+          } catch {
+            // Already in a household or invalid code — still proceed to dashboard
+          }
+        }
+
+        if (session !== currentSession()) {
+          router.replace("/dashboard");
+          return;
+        }
         storeSession(
           result.verifyMagicLink.token,
           result.verifyMagicLink.refreshToken
         );
         disableDeviceMode();
-
-        // If this is a partner invite link, auto-join the household
-        if (joinCode) {
-          try {
-            await gqlRequest(JOIN_HOUSEHOLD, { inviteCode: joinCode });
-          } catch {
-            // Already in a household or invalid code — still proceed to dashboard
-          }
-        }
 
         // Check for redirect: URL param first, then localStorage (set by login page)
         let storedRedirect: string | null = null;

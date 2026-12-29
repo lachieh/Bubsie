@@ -318,6 +318,22 @@ describe("gqlRequest", () => {
       vi.useRealTimers();
     });
 
+    it("never refreshes an invitation request with the previous caregiver's credentials", async () => {
+      const { gqlRequest, items } = await load();
+      const calls = answers(text("Unauthorized", 401), refreshed);
+      await expect(
+        gqlRequest(
+          "mutation { joinHousehold }",
+          {},
+          { signInToken: "incoming" }
+        )
+      ).rejects.toThrow("HTTP 401");
+      expect(calls.map((call) => call.authorization)).toStrictEqual([
+        "Bearer incoming",
+      ]);
+      expect(items.get("bubsie_token")).toBe("token-1");
+    });
+
     it("does not send a queued mutation as a new user while loading the API URL", async () => {
       const { gqlRequest, storeSession } = await load();
       const { getRuntimeConfig } = await import("./runtime-config");

@@ -253,6 +253,7 @@ test("a caregiver change closes the original draft and exits setup on restoratio
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   };
   await page.goto("/dashboard");
+  await expect(page.getByRole("heading", { name: "Test Baby" })).toBeVisible();
   await page.getByRole("button", { name: "Settings" }).click();
   const siblingRemove = page.getByRole("button", { name: "Remove Aspen" });
   await expect(siblingRemove).toBeVisible();
@@ -526,6 +527,149 @@ test("a legacy entry waits for an active child and a fresh choice after removal"
   await expect.poll(records).toEqual({ recentEvents: [{ id }] });
 });
 
+async function switchCaregiver(
+  tab: Page,
+  post: Awaited<ReturnType<typeof provisionBaby>>["post"],
+  email: string,
+  inviteCode?: string
+) {
+  await post("mutation($email:String!){requestMagicLink(email:$email)}", {
+    email,
+  });
+  const magic = await extractMagicLinkToken(email);
+  const join = inviteCode ? `&join=${inviteCode}` : "";
+  await tab.goto(`/auth/verify?token=${magic.token}${join}`);
+  await expect(tab.getByRole("heading", { name: "Test Baby" })).toBeVisible();
+}
+
+test("refocusing after a missed storage event closes drafts from an earlier sign-in", async ({
+  context,
+  page,
+  signInWithMagicLink,
+  testEmail,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  const { post } = await provisionBaby(token);
+  await page.goto("/history/list");
+  await page.getByRole("button", { name: "Add past entry" }).click();
+  const draft = page.getByRole("dialog", { name: "Add entry" });
+  await expect(draft).toBeVisible();
+  await page.evaluate(() =>
+    window.addEventListener(
+      "storage",
+      (event) => event.stopImmediatePropagation(),
+      true
+    )
+  );
+  await switchCaregiver(await context.newPage(), post, testEmail);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(draft).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Add past entry" })
+  ).toBeEnabled();
+});
+
+test.describe("Offline caregiver changes", () => {
+  // Playwright must intercept both log requests, including after the tab reloads.
+  test.use({ serviceWorkers: "block" });
+
+  test("a refocused tab keeps each caregiver's offline entries with their own account", async ({
+    context,
+    page,
+    signInWithMagicLink,
+    testEmail,
+  }) => {
+    await signInWithMagicLink(testEmail);
+    const token = await page.evaluate(() =>
+      localStorage.getItem("bubsie_token")
+    );
+    if (!token) throw new Error("No token after sign-in");
+    const { firstId, post } = await provisionBaby(token);
+    const { me, myHousehold } = await post(
+      "query { me { id } myHousehold { inviteCode } }"
+    );
+    const pending = () =>
+      page.evaluate(() =>
+        Object.keys(localStorage)
+          .filter((key) => key.startsWith("bubsie_outbox:"))
+          .flatMap((key) => {
+            const { outbox } = JSON.parse(localStorage.getItem(key) ?? "{}");
+            return Object.keys(outbox).map((id) => ({
+              id,
+              owner: key.split(":")[1],
+              type: outbox[id].event.type,
+            }));
+          })
+      );
+    const records = () =>
+      post(
+        `query($id:String!) {
+          sleep: lastEvent(babyId: $id, type: "sleep") { id loggedById }
+          diaper: lastEvent(babyId: $id, type: "diaper") { id loggedById }
+        }`,
+        { id: firstId }
+      );
+
+    // Keep both taps local until we can check which account owns each write.
+    await page.route(API_URL, (route) =>
+      route.request().postData()?.includes("mutation LogEvent")
+        ? route.abort()
+        : route.continue()
+    );
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: "Sleep", exact: true }).click();
+    await expect
+      .poll(pending)
+      .toEqual([{ id: expect.any(String), owner: me.id, type: "sleep" }]);
+    const [sleep] = await pending();
+
+    const partner = await context.newPage();
+    const email = `partner-${testEmail}`;
+    await switchCaregiver(partner, post, email, myHousehold.inviteCode);
+    const { householdMembers } = await post(
+      "query { householdMembers { id email } }"
+    );
+    const other = householdMembers.find(
+      (member: { email: string }) => member.email === email
+    );
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(
+      page.locator("section").filter({ hasText: "Your account" })
+    ).toContainText(email);
+    await page.getByRole("button", { name: "Close profile" }).click();
+    await page.getByRole("button", { name: "Diaper", exact: true }).click();
+    await expect(
+      page.getByText("Saving 1 entry", { exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Sleep", exact: true })
+    ).toBeEnabled();
+    const entries = await pending();
+    const diaper = entries.find((entry) => entry.type === "diaper");
+    expect(entries).toHaveLength(2);
+    expect(entries).toContainEqual(sleep);
+    expect(diaper?.owner).toBe(other.id);
+    await page.unroute(API_URL);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    const saved = { id: diaper?.id, loggedById: other.id };
+    await expect.poll(records).toEqual({ diaper: saved, sleep: null });
+    await expect.poll(pending).toEqual([sleep]);
+
+    await switchCaregiver(partner, post, testEmail);
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(records).toEqual({
+      diaper: saved,
+      sleep: { id: sleep.id, loggedById: me.id },
+    });
+    await expect.poll(pending).toEqual([]);
+  });
+});
+
 test("a different parent in the same household cannot assign or discard an entry", async ({
   context,
   page,
@@ -544,23 +688,19 @@ test("a different parent in the same household cannot assign or discard an entry
   await expect(save).toBeVisible();
   const { myHousehold } = await post("query { myHousehold { inviteCode } }");
   const email = `partner-${testEmail}`;
-  await post("mutation($email:String!){requestMagicLink(email:$email)}", {
-    email,
-  });
-  const magic = await extractMagicLinkToken(email);
   const partner = await context.newPage();
-  await partner.goto(
-    `/auth/verify?token=${magic.token}&join=${myHousehold.inviteCode}`
-  );
-  await expect(
-    partner.getByRole("heading", { name: "Test Baby" })
-  ).toBeVisible();
+  await switchCaregiver(partner, post, email, myHousehold.inviteCode);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Profile" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(
+    page.locator("section").filter({ hasText: "Your account" })
+  ).toContainText(email);
   await expect(save).toHaveCount(0);
   await expect(page.getByText(/Choose a child in Settings/u)).toHaveCount(0);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/login$/u);
+  await expect(partner).toHaveURL(/\/auth\/login$/u);
   const pending = await page.evaluate((entryId) => {
     const key = Object.keys(localStorage).find((item) =>
       item.startsWith("bubsie_outbox:")
@@ -572,4 +712,9 @@ test("a different parent in the same household cannot assign or discard an entry
   }, id);
   expect(pending?.id).toEqual(id);
   expect(pending).not.toHaveProperty("babyId");
+  await switchCaregiver(partner, post, testEmail);
+  await partner.getByRole("button", { name: "Settings" }).click();
+  await expect(
+    partner.getByRole("button", { name: "Save for Test Baby" })
+  ).toHaveAttribute("data-entry", id);
 });

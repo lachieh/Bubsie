@@ -5,10 +5,12 @@ const sent = vi.hoisted(() => [] as Record<string, unknown>[]);
 /** How the API answers: by default, never. */
 const api = vi.hoisted(() => ({
   answer: null as null | ((variables: Record<string, unknown>) => unknown),
+  session: "original",
   user: "parent-a" as string | null,
 }));
 
 vi.mock(import("./gql-request"), () => ({
+  currentSession: () => api.session,
   currentUserId: () => api.user,
   RequestRefusedError: class extends Error {},
   gqlRequest: (_query: string, variables?: Record<string, unknown>) => {
@@ -156,7 +158,31 @@ describe("outbox store", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     api.answer = null;
+    api.session = "original";
     api.user = USER;
+  });
+
+  it("rejects stale writes before the tab sees a different account or session", async () => {
+    const local = fakeStorage();
+    local.items.set(keyFor("closed"), persisted({ old: pendingEntry("old") }));
+    const store = await loadStore({ local, locks: fakeLocks() });
+    store.setOutboxBaby("child");
+    const before = store.getOutboxState();
+
+    api.user = "parent-b";
+    store.dispatchOutbox({ event: pendingEntry("new").event, type: "create" });
+    store.dispatchOutbox({ type: "assign", id: "old", babyId: "child" });
+    store.dispatchOutbox({
+      events: [pendingEntry("other").event],
+      type: "loaded",
+    });
+    store.forgetOutbox();
+    expect(store.getOutboxState()).toBe(before);
+
+    api.user = USER;
+    api.session = "new sign-in";
+    store.dispatchOutbox({ id: "old", type: "delete" });
+    expect(store.getOutboxState()).toBe(before);
   });
 
   it("holds an assigned entry until its own parent is signed in again", async () => {
@@ -227,6 +253,20 @@ describe("outbox store", () => {
     sent.length = 0;
   });
   describe("adopting a closed tab's outbox", () => {
+    it("leaves a closed tab alone when the account changes while waiting for its lock", async () => {
+      const local = fakeStorage();
+      const locks = fakeLocks();
+      const saved = persisted({ old: pendingEntry("old") });
+      local.items.set(keyFor("closed"), saved);
+      const grant = locks.delay("closed");
+      const store = await loadStore({ local, locks });
+      api.user = "parent-b";
+      grant();
+      await settle();
+      expect(local.items.get(keyFor("closed"))).toBe(saved);
+      expect(store.getOutboxState().outbox).toStrictEqual({});
+    });
+
     it("keeps the closed tab's copy when this tab cannot store it", async () => {
       const local = fakeStorage((key) => !key.endsWith(":dead"));
       local.items.set(keyFor("dead"), persisted({ e1: pendingEntry("e1") }));
@@ -268,6 +308,27 @@ describe("outbox store", () => {
   });
 
   describe("storage that refuses writes", () => {
+    it("waits for the tab lock and a successful write before reloading for another user", async () => {
+      let full = true;
+      const local = fakeStorage(() => full);
+      const locks = fakeLocks();
+      const grant = locks.delay("tab-a");
+      const store = await openTab({ local, locks, tab: "tab-a" });
+      store.dispatchOutbox({ event: pendingEntry("e1").event, type: "create" });
+      api.user = "parent-b";
+      expect(store.saveOutboxForReload()).toBeFalsy();
+      grant();
+      await settle();
+      expect(store.saveOutboxForReload()).toBeFalsy();
+      full = false;
+      expect(store.saveOutboxForReload()).toBeTruthy();
+      expect(
+        JSON.parse(local.items.get(keyFor("tab-a")) ?? "{}")
+      ).toMatchObject({
+        outbox: { e1: { id: "e1" } },
+      });
+    });
+
     it("reports that unsaved entries are not stored", async () => {
       const local = fakeStorage(() => true);
       const store = await loadStore({ local, locks: fakeLocks() });

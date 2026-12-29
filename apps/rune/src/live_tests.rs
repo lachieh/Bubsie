@@ -534,6 +534,83 @@ fn two_caregivers_pair_a_station_log_and_sync() {
 }
 
 #[test]
+fn home_widget_taps_reach_the_server_once_and_undo_removes_only_their_entry() {
+    let temp = TempDir::new().unwrap();
+    let (mut api, _) = client(&temp, "home-widgets");
+    let email = format!("{}@example.test", Id::new_v4());
+    run(&mut api, Request::SendLink(email.clone()));
+    verify(&mut api, &email);
+    run(&mut api, Request::CreateHousehold);
+    let Reply::Baby(baby) = run(
+        &mut api,
+        Request::SaveBaby {
+            id: None,
+            fields: json!({"name":"River","birthDate":"2026-01-17","gender":"female"}),
+        },
+    ) else {
+        panic!()
+    };
+    let Reply::SignedIn(owner, _) = run(&mut api, Request::Restore) else {
+        panic!()
+    };
+    let mut state = crate::app::State::default();
+    state.web = owner.server.web.clone();
+    state.owner = Some(owner);
+    state.journal.set_profile(profile(&mut api));
+    state.journal.recent.insert(baby.id, vec![]);
+    let mut sync = |state: &mut crate::app::State| {
+        while let Some(pending) = state.journal.outbox.first().cloned() {
+            let request = Request::Write(Box::new(pending.clone()), Utc::now());
+            let Reply::Written(saved) = run(&mut api, request) else {
+                panic!("unsaved tap")
+            };
+            state.journal.acknowledge(pending.id, saved);
+        }
+        let Reply::Events(events) = run(&mut api, Request::Recent(baby.id)) else {
+            panic!()
+        };
+        events
+    };
+    let tap = |state: &crate::app::State, index: usize, command: &str, id: Id| {
+        let widget = serde_json::to_value(state.widget().unwrap()).unwrap();
+        let command = widget["home"]["actions"][index][command].as_str().unwrap();
+        let at = state.now.timestamp_millis();
+        format!(
+            "{}?at={at}&id={id}",
+            command.replace("{id}", &id.to_string())
+        )
+    };
+    state.now = Utc::now() - TimeDelta::seconds(30);
+    let (kept, undone, nap) = (Id::new_v4(), Id::new_v4(), Id::new_v4());
+    let first = tap(&state, 2, "start", kept);
+    assert!(state.control(&first));
+    assert!(!state.control(&first));
+    assert_eq!(sync(&mut state).len(), 1);
+    state.now += TimeDelta::seconds(10);
+    let second = tap(&state, 2, "start", undone);
+    let undo = tap(&state, 2, "undo", undone);
+    let old = tap(&state, 2, "undo", kept);
+    assert!(state.control(&second));
+    assert_eq!(sync(&mut state).len(), 2);
+    assert!(!state.control(&old));
+    assert!(state.control(&undo));
+    assert!(!state.control(&undo));
+    let finish = tap(&state, 1, "finish", nap);
+    let start = tap(&state, 1, "start", nap);
+    assert!(state.control(&start));
+    state.now += TimeDelta::seconds(5);
+    assert!(state.control(&finish.replace(
+        &format!("at={}", state.now.timestamp_millis() - 5000),
+        &format!("at={}", state.now.timestamp_millis()),
+    )));
+    let events = sync(&mut state);
+    let ids: Vec<_> = events.iter().map(|e| e.id).collect();
+    assert_eq!(ids, [nap, kept]);
+    let length = events[0].ended_at.unwrap() - events[0].started_at;
+    assert_eq!(length, TimeDelta::seconds(5));
+}
+
+#[test]
 fn android_controls_sync_segments_and_tiles_to_the_selected_server() {
     let temp = TempDir::new().unwrap();
     let (mut api, _) = client(&temp, "controls");

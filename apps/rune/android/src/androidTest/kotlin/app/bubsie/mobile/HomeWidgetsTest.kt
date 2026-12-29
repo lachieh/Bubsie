@@ -333,7 +333,7 @@ class HomeWidgetsTest {
                 starterSizes.map { lay(build(starter, saved, it, taps = mapOf("diaper" to log)), it, on) } +
                 starterSizes.take(5).map { lay(build(starter, usual, it, backdrop = true), it, on) } +
                 listOf(lay(build(stats, usual, 276 to 102, locked = true), 276 to 102, on), lay(build(starter, usual, 276 to 102, locked = true), 276 to 102, on))
-            val sheet = createBitmap((1500 * density).toInt(), (1200 * density).toInt())
+            val sheet = createBitmap((1500 * density).toInt(), (1500 * density).toInt())
             val canvas = Canvas(sheet).apply { drawColor(if (dark) Color.rgb(74, 82, 76) else Color.rgb(163, 171, 155)) }
             var x = 0f
             var y = 0f

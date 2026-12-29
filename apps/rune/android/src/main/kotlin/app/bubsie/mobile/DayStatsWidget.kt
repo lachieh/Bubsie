@@ -9,7 +9,6 @@ import android.provider.Settings
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
-import kotlin.math.max
 import kotlin.math.min
 
 internal class DayStatsWidget : HomeWidget() {
@@ -36,41 +35,63 @@ internal class DayStatsWidget : HomeWidget() {
         val views = RemoteViews(frame.context.packageName, R.layout.day_stats)
         frame.begin(views, backdrop)
         val stats = frame.view.stats
-        val height = frame.height - frame.top
-        val plan = StatsLayout.plan(frame.width, height, stats.size)
+        val plan = StatsLayout.plan(frame.width, frame.height - frame.top, stats.size)
         val pages = stats.size - plan.count + 1
-        val painter = frame.painter(plan.usedWidth, plan.usedHeight, if (page == from) 1 else 2)
-        val shapes = WidgetCore.design.shapes
-        val fit = StatsLayout.fit(stats.map { it.text }, plan.width, plan.height, shapes, painter)
-        // A redraw puts the current page in both places, so whichever one a launcher shows stays still.
-        for ((view, shown) in listOf(R.id.page_from to from, R.id.page_to to page)) {
-            val first = shown.mod(pages)
-            val some = stats.subList(first, first + plan.count)
-            val lines = fit.stats.subList(first, first + plan.count)
-            frame.image(views, view) { painter.stats(some, lines, plan, frame.top, height, it, frame.hidden) }
-            views.setContentDescription(view, frame.context.describe(frame.hidden, some))
+        val painter = frame.painter(min(pages, 2))
+        val fit = StatsLayout.fit(stats.map { it.text }, plan.width, plan.height, WidgetCore.design.shapes, painter)
+        val left = (plan.span - plan.usedWidth) / 2
+        val top = frame.top + (frame.height - frame.top - plan.usedHeight) / 2
+        val space = Box(left, top, plan.usedWidth, plan.usedHeight)
+        val blobs = stats.mapIndexed { i, stat -> blob(frame, stat, fit.stats[i], plan, painter) }
+        fun show(place: Int, page: Int) {
+            views.removeAllViews(place)
+            views.addView(place, frame.group(plan.row, space, blobs.subList(page, page + plan.count)))
         }
+        val paged = pages > 1
+        views.setViewVisibility(R.id.pages, if (paged) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.page_only, if (paged) View.GONE else View.VISIBLE)
+        for (view in listOf(R.id.dots, R.id.next_area)) {
+            views.setViewVisibility(view, if (paged && !frame.hidden) View.VISIBLE else View.GONE)
+        }
+        if (!paged) {
+            for (view in listOf(R.id.page_from, R.id.page_to)) views.removeAllViews(view)
+            show(R.id.page_only, 0)
+            return views
+        }
+        views.removeAllViews(R.id.page_only)
+        // A redraw puts the current page in both places, so whichever one a launcher shows stays still.
+        show(R.id.page_from, from.mod(pages))
+        show(R.id.page_to, page.mod(pages))
         if (page != from) {
             views.setDisplayedChild(R.id.pages, 0)
             views.setDisplayedChild(R.id.pages, 1)
         }
-        val paged = pages > 1 && !frame.hidden
-        for (view in listOf(R.id.dots, R.id.next_area)) views.setViewVisibility(view, if (paged) View.VISIBLE else View.GONE)
-        if (paged) {
-            frame.image(views, R.id.dots) { painter.dots(stats, page.mod(pages), plan, frame.top, height, it) }
-            val middle = WidgetPainter.dotsLeft(plan) + StatsLayout.PILL / 2
-            val left = min(max(0f, middle - TimerLayout.TOUCH / 2), max(0f, frame.width - TimerLayout.TOUCH))
-            frame.place(views, R.id.next_area, Box(left, frame.top, min(TimerLayout.TOUCH, frame.width), height))
-            val next = Intent(frame.context, DayStatsWidget::class.java).setAction(NEXT)
-                .setData(Uri.parse("bubsie-stats://next/$id")).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-            val tap = PendingIntent.getBroadcast(frame.context, 0, next, PendingIntent.FLAG_IMMUTABLE)
-            views.setOnClickPendingIntent(R.id.next, tap)
-        }
+        if (frame.hidden) return views
+        val first = page.mod(pages)
+        val height = frame.height - frame.top
+        frame.image(views, R.id.dots) { painter.dots(stats, first until first + plan.count, it) }
+        frame.place(views, R.id.dots, Box(plan.dots, frame.top, StatsLayout.PILL, height))
+        val touch = min(TimerLayout.TOUCH, frame.width)
+        val start = (plan.dots + (StatsLayout.PILL - touch) / 2).coerceIn(0f, frame.width - touch)
+        frame.place(views, R.id.next_area, Box(start, frame.top, touch, height))
+        val next = Intent(frame.context, DayStatsWidget::class.java).setAction(NEXT)
+            .setData(Uri.parse("bubsie-stats://next/$id")).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        views.setOnClickPendingIntent(R.id.next, PendingIntent.getBroadcast(frame.context, 0, next, PendingIntent.FLAG_IMMUTABLE))
         return views
     }
 
-    private fun Context.describe(hidden: Boolean, stats: List<Stat>) =
-        if (hidden) getString(R.string.widget_private) else stats.joinToString("\n") { it.spoken }
+    private fun blob(
+        frame: Frame, stat: Stat, lines: List<StatsLayout.Line>, plan: StatsLayout.Plan, painter: WidgetPainter,
+    ) = RemoteViews(frame.context.packageName, R.layout.stat_blob).apply {
+        setImageViewBitmap(R.id.blob, painter.blob(WidgetCore.design.shapes[stat.shape], plan.width, plan.height))
+        frame.tint(this, R.id.blob) { it.fill(stat.kind) }
+        frame.image(this, R.id.words) {
+            if (frame.hidden) painter.locked(stat.text.title.uppercase(), Type.LABEL, 12f, false, it.muted, it.muted)
+            else painter.words(lines, it, it.ink(stat.kind))
+        }
+        val description = if (frame.hidden) frame.context.getString(R.string.widget_private) else stat.spoken
+        setContentDescription(R.id.words, description)
+    }
 
     companion object {
         private const val NEXT = "app.bubsie.mobile.NEXT_STATS"

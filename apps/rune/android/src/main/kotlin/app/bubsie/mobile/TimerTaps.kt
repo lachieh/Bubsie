@@ -1,6 +1,6 @@
 package app.bubsie.mobile
 
-internal class Timer(val id: String, val started: Long, val elapsed: String?, val finish: String)
+internal class Timer(val id: String, val started: Long, val pausedSeconds: Long?, val finish: String)
 
 /** One log button as the app last saved it. Commands are opaque here. */
 internal class Action(
@@ -11,7 +11,7 @@ internal class Action(
 internal sealed interface Face {
     data object Ready : Face
     data class Running(val id: String, val started: Long, val finish: String) : Face
-    data class Paused(val id: String, val elapsed: String, val finish: String) : Face
+    data class Paused(val id: String, val seconds: Long, val finish: String) : Face
     data class Logged(val id: String, val undo: String) : Face
 }
 
@@ -35,7 +35,7 @@ internal object TimerTaps {
     fun face(action: Action, tap: Tap?, now: Long): Face {
         val saved = when {
             action.timer == null -> Face.Ready
-            action.timer.elapsed != null -> Face.Paused(action.timer.id, action.timer.elapsed, action.timer.finish)
+            action.timer.pausedSeconds != null -> Face.Paused(action.timer.id, action.timer.pausedSeconds, action.timer.finish)
             else -> Face.Running(action.timer.id, action.timer.started, action.timer.finish)
         }
         if (tap == null || now - tap.at !in 0 until lifetime(tap)) return saved

@@ -8,7 +8,7 @@ use url::form_urlencoded;
 use super::State;
 use crate::{
     model::{
-        DAYTIME, Day, Details, Event, Id, Instant, Kind, Theme, dark_mode, elapsed, local_day,
+        DAYTIME, Day, Details, Event, Id, Instant, Kind, Theme, dark_mode, local_day,
         midnight, recency,
     },
     reports::{NONE, Summary, slept, spoken},
@@ -74,7 +74,7 @@ struct Timer {
     #[serde(with = "chrono::serde::ts_milliseconds")]
     started: Instant,
     /// Set while paused.
-    elapsed: Option<String>,
+    elapsed_seconds: Option<i64>,
     finish: String,
 }
 
@@ -146,12 +146,12 @@ impl State {
             return action;
         };
         if let Some(event) = self.timer(events, kind) {
-            let paused = event.ended_at.map(|end| elapsed(end - event.started_at));
+            let paused = event.ended_at.map(|end| (end - event.started_at).num_seconds());
             let state = if paused.is_some() { "paused" } else { "live" };
             action.timer = Some(Timer {
                 id: event.id,
                 started: event.started_at,
-                elapsed: paused,
+                elapsed_seconds: paused,
                 finish: format!("{prefix}/{}/{state}/finish", event.id),
             });
             return action;

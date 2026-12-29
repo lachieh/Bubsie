@@ -1,0 +1,17 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/card" style="@style/WidgetCell">
+    <ImageView android:id="@+id/fill" style="@style/WidgetShape" android:src="@drawable/card_fill"/>
+    <ImageView android:id="@+id/edge" style="@style/WidgetShape" android:src="@drawable/card_edge"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+        android:paddingTop="5dp" android:paddingHorizontal="5dp" android:paddingBottom="5dp">
+        <ImageView android:id="@+id/state" android:layout_width="match_parent" android:layout_height="wrap_content" android:scaleType="center" android:visibility="gone"/>
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:paddingHorizontal="6dp">
+            <Chronometer android:id="@+id/clock" style="@style/WidgetClock" android:gravity="center" android:autoSizeMaxTextSize="20sp"/>
+            <ImageView android:id="@+id/logged" style="@style/WidgetDrawing"/>
+        </FrameLayout>
+        <FrameLayout android:id="@+id/done" android:layout_width="match_parent" android:layout_height="30dp">
+            <ImageView android:id="@+id/done_fill" style="@style/WidgetShape"/>
+            <ImageView android:id="@+id/done_words" style="@style/WidgetDrawing"/>
+        </FrameLayout>
+    </LinearLayout>
+    <FrameLayout android:id="@+id/finish" android:layout_width="match_parent" android:layout_height="44dp" android:layout_gravity="bottom" android:background="@drawable/press_16"/>
+</FrameLayout>

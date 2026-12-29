@@ -10,6 +10,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
@@ -22,8 +23,8 @@ import android.widget.RemoteViews
 import androidx.core.content.edit
 import org.json.JSONObject
 import java.util.concurrent.Executors
-import kotlin.math.floor
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Colours for the system's current mode, and for its dark mode where the launcher can switch by itself. */
@@ -49,30 +50,40 @@ internal class Frame(
 ) {
     val top = if (view.baby == null) 0f else StatsLayout.NAME
 
-    /** Pixels per dp that keep every copy of a drawing inside the system's limit for one update. */
-    fun painter(drawnWidth: Float, drawnHeight: Float, pages: Int): WidgetPainter {
+    /** Pixels per dp that keep every copy of the drawings inside the system's limit for one update. */
+    fun painter(pages: Int = 1): WidgetPainter {
         val metrics = context.resources.displayMetrics
         val limit = 1.5f * 4 * metrics.widthPixels * metrics.heightPixels
-        val bytes = 4 * drawnWidth * drawnHeight * pages * copies * if (look.night == null) 1 else 2
+        val bytes = 4 * width * min(height, 400f) * pages * copies * if (look.night == null) 1 else 2
         return WidgetPainter(context, WidgetCore.design, min(metrics.density, sqrt(limit * .7f / bytes)))
     }
 
-    /** Measured from every edge, because a launcher's view can be a few dp smaller than it reports. */
     fun place(views: RemoteViews, id: Int, box: Box) {
-        fun px(dp: Float) = floor(dp * context.resources.displayMetrics.density).toInt()
+        fun px(dp: Float) = (dp * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(0)
         views.setViewPadding(id, px(box.left), px(box.top), px(width - box.right), px(height - box.bottom))
     }
 
-    fun image(views: RemoteViews, id: Int, draw: (Palette) -> Drawing) {
+    /**
+     * Cells that share [box] equally. The launcher divides the space it really has,
+     * so gaps and edges stay exact when that is less than it reported.
+     */
+    fun group(row: Boolean, box: Box, cells: List<RemoteViews>): RemoteViews {
+        val group = RemoteViews(context.packageName, if (row) R.layout.widget_row else R.layout.widget_column)
+        place(group, R.id.group, box)
+        cells.forEach { group.addView(R.id.group, it) }
+        return group
+    }
+
+    fun image(views: RemoteViews, id: Int, draw: (Palette) -> Bitmap) {
         val now = draw(look.now)
-        place(views, id, now.box)
         if (look.night != null && Build.VERSION.SDK_INT >= 31) {
-            val night = Icon.createWithBitmap(draw(look.night).bitmap)
-            views.setIcon(id, "setImageIcon", Icon.createWithBitmap(now.bitmap), night)
+            views.setIcon(id, "setImageIcon", Icon.createWithBitmap(now), Icon.createWithBitmap(draw(look.night)))
         } else {
-            views.setImageViewBitmap(id, now.bitmap)
+            views.setImageViewBitmap(id, now)
         }
     }
+
+    fun tint(views: RemoteViews, id: Int, pick: (Palette) -> Int) = color(views, id, "setColorFilter", pick)
 
     fun color(views: RemoteViews, id: Int, method: String, pick: (Palette) -> Int) {
         if (look.night != null && Build.VERSION.SDK_INT >= 31) {
@@ -86,13 +97,13 @@ internal class Frame(
     fun begin(views: RemoteViews, backdrop: Boolean) {
         views.setOnClickPendingIntent(android.R.id.background, tap)
         views.setViewVisibility(R.id.backdrop, if (backdrop) View.VISIBLE else View.GONE)
-        color(views, R.id.backdrop, "setColorFilter") { it.surface }
+        tint(views, R.id.backdrop) { it.surface }
         views.setViewVisibility(R.id.baby_name, if (view.baby == null) View.GONE else View.VISIBLE)
         if (view.baby == null) {
             views.setImageViewBitmap(R.id.baby_name, null)
             views.setContentDescription(R.id.baby_name, "")
         } else {
-            val painter = painter(width, StatsLayout.NAME, 1)
+            val painter = painter()
             image(views, R.id.baby_name) { painter.name(view.baby, width, it) }
             views.setContentDescription(R.id.baby_name, view.baby)
         }
@@ -200,15 +211,19 @@ internal object HomeWidgets {
         val view = view(context, !WidgetPolicy.showDetails(category, locked))
         val sizes = sizes(options).ifEmpty { listOf(widget.usual) }
         val backdrop = backdrop(context, id)
-        val drawn = sizes.map { widget.build(frame(context, view, it, locked, category, sizes.size), id, backdrop) }
-        return when {
-            drawn.size == 1 -> drawn[0]
-            // Android only picks a layout that fits, and the real view can be smaller than reported.
-            Build.VERSION.SDK_INT >= 31 -> RemoteViews(
-                sizes.map { SizeF(it.width * .9f, it.height * .9f) }.zip(drawn).toMap()
-            )
-            else -> RemoteViews(drawn[1], drawn[0])
+        fun build(size: SizeF, copies: Int) = widget.build(frame(context, view, size, locked, category, copies), id, backdrop)
+        // Launchers can lay out fewer pixels than they report. The Pixel launcher's rows are 5% shorter.
+        // Android 12 picks by the view's real size, so offer text that fits both.
+        fun tight(size: SizeF) = SizeF(size.width, size.height * .95f)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val copies = sizes.size + 1
+            return RemoteViews(buildMap {
+                for (size in sizes) put(SizeF(size.width * .9f, size.height * .9f), build(tight(size), copies))
+                put(sizes[0], build(sizes[0], copies))
+            })
         }
+        val drawn = sizes.map { build(tight(it), sizes.size) }
+        return if (drawn.size == 1) drawn[0] else RemoteViews(drawn[1], drawn[0])
     }
 
     fun frame(context: Context, view: WidgetView, size: SizeF, locked: Boolean, category: Int, copies: Int): Frame {

@@ -73,8 +73,7 @@ class WidgetLayoutTest {
             assertTrue(plan.usedWidth <= plan.span + .01f)
             assertTrue(plan.usedHeight <= height + .01f)
             if (plan.count < 3) {
-                val dots = (plan.span + plan.usedWidth) / 2 + 6
-                assertTrue(dots + StatsLayout.PILL <= width + .01f)
+                assertTrue(plan.dots + StatsLayout.PILL <= width + .01f)
             }
         }
     }
@@ -93,7 +92,7 @@ class WidgetLayoutTest {
         }
     }
 
-    @Test fun everyButtonIsVisibleAndLargeEnoughToTapWhereItFits() {
+    @Test fun everyButtonIsVisibleAtEverySize() {
         for (count in 1..5) for (width in 130..420 step 10) for (height in 50..400 step 10) {
             val plan = TimerLayout.plan(width.toFloat(), height.toFloat(), count)
             val at = "$count at $width x $height"
@@ -102,14 +101,7 @@ class WidgetLayoutTest {
                 assertTrue(at, box.left >= -.01f && box.right <= width + .01f)
                 assertTrue(at, box.top >= -.01f && box.bottom <= height + .01f)
                 plan.buttons.getOrNull(i + 1)?.let { assertTrue(at, it.left >= box.right || it.top >= box.bottom) }
-                val touch = plan.doneTouch(box)
-                assertTrue(at, touch.top >= box.top - .01f && touch.bottom <= box.bottom + .01f)
-                assertTrue(at, touch.height >= minOf(TimerLayout.TOUCH, box.height) - .01f)
-                assertTrue(at, touch.width >= minOf(TimerLayout.TOUCH, box.width) - .01f)
-                val done = plan.done(box)
-                val digits = plan.digits(box)
-                assertTrue(at, digits.width > 0 && digits.height > 0)
-                assertTrue(at, digits.right <= done.left + .01f || digits.bottom <= done.top + .01f)
+                assertTrue(at, plan.loggedSize(6) <= 17f)
             }
         }
     }

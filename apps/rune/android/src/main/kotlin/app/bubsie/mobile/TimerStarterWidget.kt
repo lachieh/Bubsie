@@ -4,11 +4,16 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
+import android.text.format.DateUtils
 import android.util.SizeF
+import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.core.content.edit
+import androidx.core.graphics.ColorUtils
 import org.json.JSONObject
 import java.util.UUID
 
@@ -22,85 +27,122 @@ internal class TimerStarterWidget : HomeWidget() {
     override fun build(frame: Frame, id: Int, backdrop: Boolean) = build(frame, backdrop, taps(frame.context))
 
     fun build(frame: Frame, backdrop: Boolean, taps: Map<String, Tap>): RemoteViews {
-        val context = frame.context
         val now = System.currentTimeMillis()
-        val views = RemoteViews(context.packageName, R.layout.timer_starter)
+        val views = RemoteViews(frame.context.packageName, R.layout.timer_starter)
         frame.begin(views, backdrop)
-        val buttons = frame.view.actions.map { it to if (frame.hidden) Face.Ready else TimerTaps.face(it, taps[it.kind], now) }
-        val plan = TimerLayout.plan(frame.width, frame.height - frame.top, buttons.size, frame.top)
-        val painter = frame.painter(plan.width, plan.height, buttons.size)
-        views.removeAllViews(R.id.slots)
-        fun slot(layout: Int, box: Box, set: RemoteViews.() -> Unit) {
-            val slot = RemoteViews(context.packageName, layout)
-            frame.place(slot, R.id.slot, box)
-            slot.set()
-            views.addView(R.id.slots, slot)
+        val actions = frame.view.actions
+        val plan = TimerLayout.plan(frame.width, frame.height - frame.top, actions.size, frame.top)
+        val painter = frame.painter()
+        val cells = actions.map { action ->
+            val face = if (frame.hidden) Face.Ready else TimerTaps.face(action, taps[action.kind], now)
+            if (face == Face.Ready) ready(frame, action, plan, painter) else card(frame, action, face, plan, painter, now)
         }
-        fun target(box: Box, description: String, tap: PendingIntent?) = slot(R.layout.timer_target, box) {
-            setContentDescription(R.id.target, description)
-            if (tap != null) setOnClickPendingIntent(R.id.target, tap)
-        }
-        buttons.forEachIndexed { i, (action, face) ->
-            val box = plan.buttons[i]
-            // One drawing each, so a clock stays with its card if the launcher's view is a little small.
-            views.addView(R.id.slots, RemoteViews(context.packageName, R.layout.timer_button).apply {
-                frame.image(this, R.id.button) { painter.button(action, face, box, plan, it, frame.hidden) }
-            })
-            fun send(op: Op, event: String? = null): PendingIntent {
-                val data = Uri.Builder().scheme("bubsie-timer").authority(frame.view.scope)
-                    .appendPath(op.name).appendPath(action.kind).appendPath(event ?: "new").build()
-                val intent = Intent(context, TimerStarterWidget::class.java).setAction(TAP).setData(data)
-                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-            }
-            if (frame.hidden || face == Face.Ready) {
-                val start = if (frame.hidden || action.start == null) frame.tap else send(Op.START)
-                val description = when {
-                    frame.hidden -> context.getString(R.string.widget_private)
-                    action.instant -> context.getString(R.string.starter_log, action.name, action.variant)
-                    else -> context.getString(R.string.starter_start, action.name, action.variant)
-                }
-                target(box, description, start)
-                return@forEachIndexed
-            }
-            val state = when (face) {
-                is Face.Logged -> context.getString(R.string.starter_logged, action.name, action.variant)
-                is Face.Paused -> context.getString(R.string.starter_paused, action.name)
-                else -> action.running
-            }
-            // Holds the description. A stray second tap on a new timer does nothing.
-            target(box, state, null)
-            if (face !is Face.Logged) {
-                val clock = when (plan.largestDigits) {
-                    20 -> R.layout.timer_clock_20
-                    22 -> R.layout.timer_clock_22
-                    24 -> R.layout.timer_clock_24
-                    else -> R.layout.timer_clock_30
-                }
-                slot(clock, plan.digits(box)) {
-                    if (face is Face.Running) {
-                        val base = SystemClock.elapsedRealtime() - (now - face.started).coerceAtLeast(0)
-                        setChronometer(R.id.clock, base, null, true)
-                        frame.color(this, R.id.clock, "setTextColor") { it.text }
-                    } else {
-                        setTextViewText(R.id.clock, (face as Face.Paused).elapsed)
-                        frame.color(this, R.id.clock, "setTextColor") { it.weak }
-                    }
-                }
-            }
-            when (face) {
-                is Face.Running -> target(plan.doneTouch(box), context.getString(R.string.starter_done, action.running), send(Op.FINISH, face.id))
-                is Face.Paused -> target(plan.doneTouch(box), context.getString(R.string.starter_done, action.name), send(Op.FINISH, face.id))
-                is Face.Logged -> target(plan.doneTouch(box), context.getString(R.string.starter_undo, action.name), send(Op.UNDO, face.id))
-                Face.Ready -> Unit
-            }
-        }
+        val (first, last) = plan.buttons.first() to plan.buttons.last()
+        views.removeAllViews(R.id.buttons)
+        views.addView(
+            R.id.buttons,
+            frame.group(plan.row, Box(first.left, first.top, last.right - first.left, last.bottom - first.top), cells),
+        )
         return views
+    }
+
+    private fun send(frame: Frame, op: Op, kind: String, event: String): PendingIntent {
+        val data = Uri.Builder().scheme("bubsie-timer").authority(frame.view.scope)
+            .appendPath(op.name).appendPath(kind).appendPath(event).build()
+        val intent = Intent(frame.context, TimerStarterWidget::class.java).setAction(TAP).setData(data)
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        return PendingIntent.getBroadcast(frame.context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun ready(frame: Frame, action: Action, plan: TimerLayout.Plan, painter: WidgetPainter) =
+        RemoteViews(frame.context.packageName, R.layout.timer_ready).apply {
+            frame.tint(this, R.id.fill) { it.fill(action.kind) }
+            frame.tint(this, R.id.edge) { edge(it, action.kind) }
+            frame.image(this, R.id.words) {
+                if (frame.hidden) painter.locked(action.name, Type.STRONG, 13f, plan.flat, it.muted, it.text)
+                else painter.ready(action, plan, it)
+            }
+            val description = when {
+                frame.hidden -> R.string.widget_private
+                action.instant -> R.string.starter_log
+                else -> R.string.starter_start
+            }
+            setContentDescription(R.id.start, frame.context.getString(description, action.name, action.variant))
+            val sends = !frame.hidden && action.start != null
+            setOnClickPendingIntent(R.id.start, if (sends) send(frame, Op.START, action.kind, NEW) else frame.tap)
+        }
+
+    private fun edge(colors: Palette, kind: String) =
+        ColorUtils.compositeColors(ColorUtils.setAlphaComponent(colors.ink(kind), 0x99), colors.fill(kind))
+
+    private fun card(
+        frame: Frame, action: Action, face: Face, plan: TimerLayout.Plan, painter: WidgetPainter, now: Long,
+    ): RemoteViews {
+        val context = frame.context
+        val layout = when {
+            plan.wide -> R.layout.timer_card_wide
+            plan.flat -> R.layout.timer_card_flat
+            plan.tiny -> R.layout.timer_card_tiny
+            plan.largestDigits == 22 -> R.layout.timer_card_short
+            else -> R.layout.timer_card
+        }
+        val card = RemoteViews(context.packageName, layout)
+        val logged = face is Face.Logged
+        frame.tint(card, R.id.fill) { it.raised }
+        frame.tint(card, R.id.edge) { it.line }
+        val state = when (face) {
+            is Face.Logged -> action.variant
+            is Face.Paused -> context.getString(R.string.starter_paused)
+            else -> action.running
+        }
+        // A stray second tap on a new timer lands here and does nothing.
+        card.setContentDescription(R.id.card, if (face is Face.Running) state else "${action.name}, $state")
+        if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, state, plan, it) }
+        if (plan.wide) frame.image(card, R.id.icon) { painter.icon(action.kind, 20f, it.ink(action.kind)) }
+        if (plan.tiny && Build.VERSION.SDK_INT >= 31) {
+            card.setViewLayoutHeight(R.id.done, plan.tinyDone, TypedValue.COMPLEX_UNIT_DIP)
+        }
+        card.setViewVisibility(R.id.clock, if (logged) View.GONE else View.VISIBLE)
+        card.setViewVisibility(R.id.logged, if (logged) View.VISIBLE else View.GONE)
+        when (face) {
+            is Face.Running -> {
+                val base = SystemClock.elapsedRealtime() - (now - face.started).coerceAtLeast(0)
+                card.setChronometer(R.id.clock, base, null, true)
+                frame.color(card, R.id.clock, "setTextColor") { it.text }
+            }
+            is Face.Paused -> {
+                // The same format a ticking Chronometer uses.
+                card.setTextViewText(R.id.clock, DateUtils.formatElapsedTime(face.seconds))
+                frame.color(card, R.id.clock, "setTextColor") { it.weak }
+            }
+            else -> {
+                val word = context.getString(R.string.starter_logged)
+                frame.image(card, R.id.logged) { painter.label(word, plan.loggedSize(word.length), it.text) }
+            }
+        }
+        card.setImageViewResource(R.id.done_fill, if (logged) R.drawable.done_edge else R.drawable.done_fill)
+        frame.tint(card, R.id.done_fill) { if (logged) it.border else it.primary }
+        val label = context.getString(if (logged) R.string.starter_undo else R.string.starter_done)
+        frame.image(card, R.id.done_words) {
+            val color = if (logged) it.ink else it.onPrimary
+            if (plan.flat && !plan.wide) painter.icon(if (logged) "undo" else "check", 20f, color, 2.3f)
+            else painter.label(label, 14f, color)
+        }
+        card.setContentDescription(R.id.finish, "$label, ${action.name}")
+        val (op, event) = when (face) {
+            is Face.Running -> Op.FINISH to face.id
+            is Face.Paused -> Op.FINISH to face.id
+            is Face.Logged -> Op.UNDO to face.id
+            Face.Ready -> return card
+        }
+        card.setOnClickPendingIntent(R.id.finish, send(frame, op, action.kind, event))
+        return card
     }
 
     companion object {
         private const val TAP = "app.bubsie.mobile.TIMER_TAP"
         private const val TAPS = "taps"
+        private const val NEW = "new"
 
         /** Shows the result straight away, then sends the command the way tiles and notifications do. */
         private fun tap(context: Context, data: Uri) = synchronized(HomeWidgets) {

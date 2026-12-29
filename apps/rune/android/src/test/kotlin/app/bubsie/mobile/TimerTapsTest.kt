@@ -82,8 +82,8 @@ class TimerTapsTest {
     }
 
     @Test fun aPausedTimerIsFrozenButCanBeFinished() {
-        val paused = Timer("new", 1000, "8:11", "s/feed/new/paused/finish")
-        assertEquals(Face.Paused("new", "8:11", paused.finish), TimerTaps.face(action("new", paused), null, 5000))
+        val paused = Timer("new", 1000, 491, "s/feed/new/paused/finish")
+        assertEquals(Face.Paused("new", 491, paused.finish), TimerTaps.face(action("new", paused), null, 5000))
         assertEquals("s/feed/new/paused/finish?at=5000", next(action("new", paused), null, Op.FINISH, "new", 5000)!!.command)
         assertNull(next(action("new", paused), null, Op.FINISH, "other", 5000))
         assertNull(next(action("new", paused), null, Op.START, null, 5000))

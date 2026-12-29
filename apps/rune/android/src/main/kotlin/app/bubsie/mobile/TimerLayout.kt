@@ -35,34 +35,12 @@ internal object TimerLayout {
             else -> 30
         }
 
-        /** The Done or Undo button inside a running card. */
-        fun done(card: Box) = if (flat) {
-            val width = if (wide) 76f else TOUCH
-            Box(card.right - 6 - width, card.top + 6, width, card.height - 12)
-        } else {
-            val height = if (tiny) max(30f, (card.height - 10) * .46f) else 42f
-            Box(card.left + 5, card.bottom - 5 - height, card.width - 10, height)
-        }
-
-        /** Reaches the card's edge, and 44dp where the card has it. */
-        fun doneTouch(card: Box): Box {
-            val done = done(card)
-            if (flat) return Box(done.left, card.top, card.right - done.left, card.height)
-            val height = min(card.height, max(TOUCH, card.bottom - done.top))
-            return Box(card.left, card.bottom - height, card.width, height)
-        }
-
-        fun digits(card: Box): Box {
-            if (flat) {
-                val room = width - if (wide) 124 else 70
-                val left = card.left + if (wide) 10 + 20 + 6 else 10
-                return Box(left, card.top + (card.height - 43.4f) / 2, room, 26.4f)
-            }
-            val top = if (tiny) card.top + 5 else card.top + 7 + if (named) 15 else 16
-            // Narrower than the card so ticking digits stop where the drawing would.
-            val room = max(8f, (width - 22) * .94f)
-            return Box(card.left + (width - room) / 2, top, room, done(card).top - top)
-        }
+        /** Space for a running card's name beside or above its clock. */
+        val stateRoom get() = if (flat) width - if (wide) 124 else 66 else width - 10
+        /** Space for "Logged", which stands where the clock would. */
+        fun loggedSize(length: Int) = min(min(largestDigits.toFloat(), 17f), (if (flat) stateRoom else width - 22) / (length * .62f))
+        /** The design's share of a short card. The layout file's 30dp is its least. */
+        val tinyDone get() = max(30f, (height - 10) * .46f)
     }
 
     fun plan(width: Float, height: Float, total: Int, top: Float = 0f): Plan {

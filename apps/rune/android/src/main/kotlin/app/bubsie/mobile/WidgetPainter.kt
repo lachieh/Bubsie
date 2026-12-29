@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
@@ -17,13 +16,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** A drawing and where it sits in the widget, in dp. */
-internal class Drawing(val bitmap: Bitmap, val box: Box)
-
 /**
- * RemoteViews cannot use the app's fonts or its blobs, so both are drawn here.
- * All coordinates are dp. [scale] is pixels per dp, less than the screen's when a
- * large widget would exceed the system's limit for one update.
+ * RemoteViews cannot use the app's fonts, icons or blobs, so they are drawn here.
+ * Sizes are dp. [scale] is pixels per dp, less than the screen's when a large
+ * widget would exceed the system's limit for one update.
  */
 internal class WidgetPainter(context: Context, private val design: Design, private val scale: Float) : Measure {
     private val density = context.resources.displayMetrics.densityDpi
@@ -43,11 +39,13 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
         return text(type, 100f).measureText(text) * size / 100
     }
 
-    private fun draw(left: Float, top: Float, width: Float, height: Float, paint: Canvas.() -> Unit): Drawing {
-        val bitmap = createBitmap(max(1, ceil(width * scale).toInt()), max(1, ceil(height * scale).toInt()))
+    private fun draw(
+        width: Float, height: Float, config: Bitmap.Config = Bitmap.Config.ARGB_8888, paint: Canvas.() -> Unit,
+    ): Bitmap {
+        val bitmap = createBitmap(max(1, ceil(width * scale).toInt()), max(1, ceil(height * scale).toInt()), config)
         bitmap.density = (density * scale / screen).roundToInt()
-        Canvas(bitmap).apply { scale(scale, scale); translate(-left, -top); paint() }
-        return Drawing(bitmap, Box(left, top, width, height))
+        Canvas(bitmap).apply { scale(scale, scale); paint() }
+        return bitmap
     }
 
     private fun Canvas.line(text: String, type: Type, size: Float, height: Float, left: Float, top: Float, color: Int) {
@@ -58,7 +56,7 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
     }
 
     private fun ellipsize(text: String, type: Type, size: Float, width: Float) =
-        TextUtils.ellipsize(text, text(type, size), width, TextUtils.TruncateAt.END).toString()
+        TextUtils.ellipsize(text, text(type, size), max(0f, width), TextUtils.TruncateAt.END).toString()
 
     private fun Canvas.icon(name: String, size: Float, left: Float, top: Float, color: Int, weight: Float = 1.75f) =
         withTranslation(left, top) {
@@ -71,182 +69,122 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
             drawPath(PathParser.createPathFromPathData(design.icon(name)), paint)
         }
 
-    private fun Canvas.round(box: Box, radius: Float, color: Int, border: Float = 0f) {
+    private fun Canvas.pill(left: Float, top: Float, width: Float, height: Float, color: Int) {
+        paint.style = Paint.Style.FILL
         paint.color = color
-        paint.style = if (border > 0) Paint.Style.STROKE else Paint.Style.FILL
-        paint.strokeWidth = border
-        val inset = border / 2
-        val edge = RectF(box.left + inset, box.top + inset, box.right - inset, box.bottom - inset)
-        drawRoundRect(edge, radius - inset, radius - inset, paint)
+        val radius = min(width, height) / 2
+        drawRoundRect(left, top, left + width, top + height, radius, radius, paint)
     }
 
-    fun name(baby: String, width: Float, colors: Palette): Drawing {
+    fun name(baby: String, width: Float, colors: Palette): Bitmap {
         val text = ellipsize(baby, Type.STRONG, 12f, width - 18)
         val pill = width(text, Type.STRONG, 12f) + 18
-        val left = (width - pill) / 2
-        return draw(left, 0f, pill, 18f) {
-            round(Box(left, 0f, pill, 18f), 9f, colors.raised)
-            line(text, Type.STRONG, 12f, 18f, left + 9, 0f, colors.ink)
+        return draw(pill, 18f) {
+            pill(0f, 0f, pill, 18f, colors.raised)
+            line(text, Type.STRONG, 12f, 18f, 9f, 0f, colors.ink)
         }
     }
 
-    /** One page of blobs. [hidden] shows only which stats the widget holds. */
-    fun stats(
-        stats: List<Stat>, lines: List<List<StatsLayout.Line>>, plan: StatsLayout.Plan,
-        top: Float, height: Float, colors: Palette, hidden: Boolean,
-    ): Drawing {
-        val left = (plan.span - plan.usedWidth) / 2
-        val first = top + (height - plan.usedHeight) / 2
-        return draw(left, first, plan.usedWidth, plan.usedHeight) {
-            stats.forEachIndexed { i, stat ->
-                val x = left + if (plan.row) i * (plan.width + StatsLayout.GAP) else 0f
-                val y = first + if (plan.row) 0f else i * (plan.height + StatsLayout.GAP)
-                withTranslation(x, y) {
-                    blob(design.shapes[stat.shape], plan.width, plan.height, colors.fill(stat.kind))
-                    if (hidden) locked(stat.text.title, plan.width, plan.height, colors)
-                    else lines(lines[i], plan.width, plan.height, colors, colors.ink(stat.kind))
-                }
-            }
-        }
-    }
-
-    private fun Canvas.blob(shape: FloatArray, width: Float, height: Float, color: Int) {
+    /** One of the daily shapes, for the widget to tint. Its corners are percentages, so stretching keeps them right. */
+    fun blob(shape: FloatArray, width: Float, height: Float) = draw(width, height, Bitmap.Config.ALPHA_8) {
         // Path takes x and y for each corner. CSS lists every x, then every y.
         val radii = FloatArray(8) { if (it % 2 == 0) shape[it / 2] * width else shape[4 + it / 2] * height }
         paint.style = Paint.Style.FILL
-        paint.color = color
+        paint.color = android.graphics.Color.BLACK
         drawPath(Path().apply { addRoundRect(0f, 0f, width, height, radii, Path.Direction.CW) }, paint)
     }
 
-    private fun Canvas.lines(lines: List<StatsLayout.Line>, width: Float, height: Float, colors: Palette, ink: Int) {
-        var y = (height - lines.sumOf { (it.height + it.margin).toDouble() }.toFloat()) / 2
-        for (line in lines) {
-            y += line.margin
-            var x = (width - line.width) / 2
-            if (line.dot) {
-                paint.style = Paint.Style.FILL
-                paint.color = ink
-                drawCircle(x + StatsLayout.DOT / 2, y + line.height / 2, StatsLayout.DOT / 2, paint)
-                x += StatsLayout.DOT + 4
+    fun words(lines: List<StatsLayout.Line>, colors: Palette, ink: Int): Bitmap {
+        val width = lines.maxOf { it.width } + 2
+        val height = lines.sumOf { (it.height + it.margin).toDouble() }.toFloat()
+        return draw(width, height) {
+            var y = 0f
+            for (line in lines) {
+                y += line.margin
+                var x = (width - line.width) / 2
+                if (line.dot) {
+                    pill(x, y + (line.height - StatsLayout.DOT) / 2, StatsLayout.DOT, StatsLayout.DOT, ink)
+                    x += StatsLayout.DOT + StatsLayout.DOT_GAP
+                }
+                val color = when (line.role) {
+                    StatsLayout.Role.VALUE -> colors.text
+                    StatsLayout.Role.SINCE -> colors.ink
+                    else -> colors.muted
+                }
+                line(line.text, line.type, line.size, line.height, x, y, color)
+                y += line.height
             }
-            val color = when (line.role) {
-                StatsLayout.Role.VALUE -> colors.text
-                StatsLayout.Role.SINCE -> colors.ink
-                else -> colors.muted
-            }
-            line(line.text, line.type, line.size, line.height, x, y, color)
-            y += line.height
         }
     }
 
-    private fun Canvas.locked(title: String, width: Float, height: Float, colors: Palette) {
-        val top = (height - 18 - 5 - 16) / 2
-        icon("lock", 18f, (width - 18) / 2, top, colors.muted, 2f)
-        val label = title.uppercase()
-        line(label, Type.LABEL, 12f, 16f, (width - width(label, Type.LABEL, 12f)) / 2, top + 23, colors.muted)
-    }
+    /** Shown for a stat or button while its details have to stay private. */
+    fun locked(name: String, type: Type, size: Float, flat: Boolean, color: Int, textColor: Int) =
+        stack("lock", 18f, name, type, size, null, flat, if (flat) 9f else 5f, color, textColor, 2f)
 
-    /** Which stats are on screen. Tapping it moves to the next page. */
-    fun dots(stats: List<Stat>, page: Int, plan: StatsLayout.Plan, top: Float, height: Float, colors: Palette): Drawing {
-        val shown = page until page + plan.count
+    /** Which stats are on screen. */
+    fun dots(stats: List<Stat>, shown: IntRange, colors: Palette): Bitmap {
         val sizes = stats.indices.map { if (it in shown) 12f else 5f }
-        val tall = 10 + sizes.sum() + 4 * (sizes.size - 1)
-        val left = dotsLeft(plan)
-        val first = top + (height - tall) / 2
-        return draw(left, first, StatsLayout.PILL, tall) {
-            round(Box(left, first, StatsLayout.PILL, tall), 6f, colors.raised)
-            var y = first + 5
+        val height = 10 + sizes.sum() + 4 * (sizes.size - 1)
+        return draw(StatsLayout.PILL, height) {
+            pill(0f, 0f, StatsLayout.PILL, height, colors.raised)
+            var y = 5f
             sizes.forEachIndexed { i, size ->
-                val color = if (i in shown) colors.ink(stats[i].kind) else colors.border
-                round(Box(left + 3.5f, y, 5f, size), 2.5f, color)
+                pill(3.5f, y, 5f, size, if (i in shown) colors.ink(stats[i].kind) else colors.border)
                 y += size + 4
             }
         }
     }
 
-    fun button(action: Action, face: Face, box: Box, plan: TimerLayout.Plan, colors: Palette, hidden: Boolean) =
-        draw(box.left, box.top, box.width, box.height) {
-            if (hidden || face == Face.Ready) button(action, box, plan, colors, hidden)
-            else card(action, face, box, plan, colors)
-        }
+    fun ready(action: Action, plan: TimerLayout.Plan, colors: Palette): Bitmap {
+        val variant = if (plan.full) ellipsize(action.variant, Type.BODY, 12f, plan.width - 12) else null
+        val gap = if (plan.flat) 9f else if (plan.tiny) 3f else 6f
+        return stack(
+            action.kind, plan.iconSize, action.name, Type.STRONG, plan.nameSize, variant, plan.flat, gap,
+            colors.ink(action.kind), colors.text, 1.75f, colors.ink,
+        )
+    }
 
-    private fun Canvas.button(action: Action, box: Box, plan: TimerLayout.Plan, colors: Palette, hidden: Boolean) {
-        val ink = colors.ink(action.kind)
-        round(box, 16f, colors.fill(action.kind))
-        round(box, 16f, ink and 0xFFFFFF or (0x99 shl 24), 2f)
-        val iconSize = if (hidden) 18f else plan.iconSize
-        val size = if (hidden) 13f else plan.nameSize
-        val name = width(action.name, Type.STRONG, size)
-        val nameHeight = size * 1.25f
-        if (plan.flat) {
-            val left = box.left + (box.width - iconSize - 9 - name) / 2
-            icon(if (hidden) "lock" else action.kind, iconSize, left, box.top + (box.height - iconSize) / 2, if (hidden) colors.muted else ink)
-            line(action.name, Type.STRONG, size, box.height, left + iconSize + 9, box.top, colors.text)
-            return
+    private fun stack(
+        icon: String, iconSize: Float, name: String, type: Type, size: Float, note: String?, flat: Boolean,
+        gap: Float, color: Int, textColor: Int, weight: Float, noteColor: Int = textColor,
+    ): Bitmap {
+        val named = width(name, type, size)
+        val line = size * 1.25f
+        if (flat) {
+            val height = max(iconSize, line)
+            return draw(iconSize + gap + named + 1, height) {
+                icon(icon, iconSize, 0f, (height - iconSize) / 2, color, weight)
+                line(name, type, size, height, iconSize + gap, 0f, textColor)
+            }
         }
-        val gap = if (plan.tiny) 3f else 6f
-        val full = plan.full && !hidden
-        val tall = iconSize + gap + nameHeight + if (full) 3 + 15 else 0
-        var y = box.top + (box.height - tall) / 2
-        val middle = box.left + box.width / 2
-        icon(if (hidden) "lock" else action.kind, iconSize, middle - iconSize / 2, y, if (hidden) colors.muted else ink)
-        y += iconSize + gap
-        line(action.name, Type.STRONG, size, nameHeight, middle - name / 2, y, colors.text)
-        if (full) {
-            val variant = ellipsize(action.variant, Type.BODY, 12f, box.width - 12)
-            line(variant, Type.BODY, 12f, 15f, middle - width(variant, Type.BODY, 12f) / 2, y + nameHeight + 3, colors.ink)
+        val noted = if (note == null) 0f else width(note, Type.BODY, 12f)
+        val width = max(iconSize, max(named, noted)) + 1
+        return draw(width, iconSize + gap + line + if (note == null) 0 else 3 + 15) {
+            icon(icon, iconSize, (width - iconSize) / 2, 0f, color, weight)
+            line(name, type, size, line, (width - named) / 2, iconSize + gap, textColor)
+            if (note != null) line(note, Type.BODY, 12f, 15f, (width - noted) / 2, iconSize + gap + line + 3, noteColor)
         }
     }
 
-    /** Everything on a running timer except its ticking digits, which only a real Chronometer can draw. */
-    private fun Canvas.card(action: Action, face: Face, box: Box, plan: TimerLayout.Plan, colors: Palette) {
-        val logged = face is Face.Logged
-        val ink = colors.ink(action.kind)
-        round(box, 16f, colors.raised)
-        round(box, 16f, colors.line, 1f)
-        val state = when (face) {
-            is Face.Logged -> action.variant
-            is Face.Paused -> PAUSED
-            else -> action.running
-        }
-        val digits = plan.digits(box)
-        if (plan.flat) {
-            if (plan.wide) icon(action.kind, 20f, box.left + 10, box.top + (box.height - 20) / 2, ink)
-            val text = ellipsize(state, Type.STRONG, 12f, digits.width)
-            line(text, Type.STRONG, 12f, 15f, digits.left, digits.bottom + 2, colors.ink)
-        } else if (!plan.tiny) {
-            val size = if (plan.named) 15f else 16f
-            val text = if (plan.named) ellipsize(state, Type.STRONG, 12f, box.width - 10 - size - 4) else ""
-            val wide = size + if (plan.named) 4 + width(text, Type.STRONG, 12f) else 0f
-            val left = box.left + (box.width - wide) / 2
-            icon(action.kind, size, left, box.top + 7, ink)
-            line(text, Type.STRONG, 12f, size, left + size + 4, box.top + 7, colors.ink)
-        }
-        if (logged) {
-            val room = if (plan.flat) digits.width else plan.width - 22
-            val size = min(min(plan.largestDigits.toFloat(), 17f), room / (LOGGED.length * .62f))
-            val left = if (plan.flat) digits.left else box.left + (box.width - width(LOGGED, Type.STRONG, size)) / 2
-            line(LOGGED, Type.STRONG, size, digits.height, left, digits.top, colors.text)
-        }
-        val done = plan.done(box)
-        if (logged) round(done, 12f, colors.border, 1f) else round(done, 12f, colors.primary)
-        val color = if (logged) colors.ink else colors.onPrimary
-        if (plan.flat && !plan.wide) {
-            val middle = done.top + done.height / 2 - 10
-            icon(if (logged) "undo" else "check", 20f, done.left + done.width / 2 - 10, middle, color, 2.3f)
-        } else {
-            val text = if (logged) "Undo" else "Done"
-            line(text, Type.STRONG, 14f, done.height, done.left + (done.width - width(text, Type.STRONG, 14f)) / 2, done.top, color)
+    /** What a running card is doing. Beside its icon, unless the card shows that separately. */
+    fun state(kind: String, text: String, plan: TimerLayout.Plan, colors: Palette): Bitmap {
+        val size = if (plan.flat) 0f else if (plan.named) 15f else 16f
+        val gap = if (plan.flat || !plan.named) 0f else 4f
+        val shown = if (plan.flat || plan.named) ellipsize(text, Type.STRONG, 12f, plan.stateRoom - size - gap) else ""
+        return draw(size + gap + width(shown, Type.STRONG, 12f) + 1, max(15f, size)) {
+            if (size > 0) icon(kind, size, 0f, 0f, colors.ink(kind))
+            line(shown, Type.STRONG, 12f, max(15f, size), size + gap, 0f, colors.ink)
         }
     }
+
+    fun icon(name: String, size: Float, color: Int, weight: Float = 1.75f) =
+        draw(size, size) { icon(name, size, 0f, 0f, color, weight) }
+
+    fun label(text: String, size: Float, color: Int) =
+        draw(width(text, Type.STRONG, size) + 1, size * 1.25f) { line(text, Type.STRONG, size, size * 1.25f, 0f, 0f, color) }
 
     companion object {
-        private const val PAUSED = "Paused"
-        private const val LOGGED = "Logged"
         private val typefaces = mutableMapOf<Type, Typeface>()
-
-        fun dotsLeft(plan: StatsLayout.Plan) =
-            (plan.span + plan.usedWidth) / 2 + StatsLayout.GAP - 2
 
         @Synchronized
         fun typeface(context: Context, type: Type) = typefaces.getOrPut(type) {

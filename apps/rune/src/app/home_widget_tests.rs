@@ -448,7 +448,7 @@ fn a_paused_timer_keeps_its_time_and_can_still_be_finished() {
     assert!(s.control(&pause));
     s.now += TimeDelta::minutes(5);
     let timer = action(&view(&s), "feed")["timer"].clone();
-    assert_eq!(timer["elapsed"], "8:11");
+    assert_eq!(timer["elapsed_seconds"], 491);
     let finish = format!(
         "{}?at={}",
         timer["finish"].as_str().unwrap(),

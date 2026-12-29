@@ -26,7 +26,7 @@ internal object StatsLayout {
     const val PILL = 12f
     const val NAME = 22f
     const val DOT = 6f
-    private const val DOT_GAP = 4f
+    const val DOT_GAP = 4f
     private const val MIN_WIDTH = 72f
     private const val MIN_HEIGHT = 54f
     private const val TALLEST = 7 / 8f
@@ -35,6 +35,7 @@ internal object StatsLayout {
     class Plan(val count: Int, val row: Boolean, val width: Float, val height: Float, val span: Float) {
         val usedWidth get() = if (row) width * count + GAP * (count - 1) else width
         val usedHeight get() = if (row) height else height * count + GAP * (count - 1)
+        val dots get() = (span + usedWidth) / 2 + GAP - 2
     }
 
     /** The most blobs that fit, in whichever direction makes them largest. */

@@ -75,7 +75,8 @@ internal class WidgetView(json: JSONObject) {
         json.getString("running"), json.getBoolean("instant"),
         json.string("last"), json.string("start"), json.string("finish"), json.string("undo"),
         json.optJSONObject("timer")?.let {
-            Timer(it.getString("id"), it.getLong("started"), it.string("elapsed"), it.getString("finish"))
+            val paused = if (it.isNull("elapsed_seconds")) null else it.getLong("elapsed_seconds")
+            Timer(it.getString("id"), it.getLong("started"), paused, it.getString("finish"))
         },
     )
 }

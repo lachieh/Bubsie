@@ -798,6 +798,28 @@ fn edit_entry_rises_from_the_bottom_unless_motion_is_reduced() {
 }
 
 #[test]
+fn child_removal_keeps_the_confirmation_sheet_in_place_while_typing() {
+    let mut rt = screen(390., 844., |s| {
+        scenes::today(s);
+        let baby = s.journal.selected.unwrap();
+        s.open(Page::Settings);
+        s.open(Page::Confirm(crate::app::Confirm::Archive(baby)));
+    });
+    rt.frame(0.5);
+    let [x, y, w, h] = rt.find_by_role("button", "Continue").unwrap().rect;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.pointer_up(x + w / 2., y + h / 2.);
+    for _ in 0..4 {
+        rt.frame(1. / 60.);
+        let sheet = rt.find_by_role("alertdialog", "Remove child?").unwrap();
+        assert_eq!(sheet.rect, sheet.target);
+        rt.find_by_role("textbox", "Enter Olive to remove").unwrap();
+    }
+    rt.click_by_role("button", "Cancel");
+    assert_eq!(rt.state.page, Page::Settings);
+}
+
+#[test]
 fn a_long_timeline_note_is_shortened_visually_but_remains_readable_and_editable() {
     const NOTE: &str =
         "Snuggled up after a walk in the park and fell asleep listening to the birds outside.";

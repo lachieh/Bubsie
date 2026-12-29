@@ -1,7 +1,11 @@
 use rune::{Anim, Curve, Easing, Edge, El, ScrollSpec, Transition, col, el};
 
 use super::{Viewport, back_gesture, body, calendar, editor, entry, kit::*, notice};
-use crate::{State, app::Page, model::Kind};
+use crate::{
+    State,
+    app::{Confirm, Page},
+    model::Kind,
+};
 
 pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
     Some(match page {
@@ -22,12 +26,10 @@ pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
         Page::Calendar => "Choose a week",
         Page::PickDate => "Choose a date",
         Page::Settings => "Profile",
-        Page::Confirm(crate::app::Confirm::Resolve(_)) => "Discard local changes?",
-        Page::Confirm(crate::app::Confirm::SignOut) => "Sign out?",
-        Page::Confirm(crate::app::Confirm::Archive(_) | crate::app::Confirm::ArchiveName(_)) => {
-            "Remove child?"
-        }
-        Page::Confirm(crate::app::Confirm::Passkey(_)) => "Remove this passkey?",
+        Page::Confirm(Confirm::Resolve(_)) => "Discard local changes?",
+        Page::Confirm(Confirm::SignOut) => "Sign out?",
+        Page::Confirm(Confirm::Archive(_) | Confirm::ArchiveName(_)) => "Remove child?",
+        Page::Confirm(Confirm::Passkey(_)) => "Remove this passkey?",
         Page::StationSettings => "Station settings",
         Page::Passkeys => "Passkeys",
         Page::Licenses => "Open source licenses",
@@ -41,13 +43,18 @@ fn close(s: &mut State) {
 
 pub(super) fn view(s: &State, p: Paint, page: Page, viewport: Viewport) -> El {
     let [top, right, bottom, left] = viewport.safe;
+    // The warning and typed name are consecutive steps in the same sheet.
+    let sheet = match page {
+        Page::Confirm(Confirm::ArchiveName(id)) => Page::Confirm(Confirm::Archive(id)),
+        _ => page,
+    };
     let keyboard = if s.page == page {
         viewport.keyboard
     } else {
         0.
     };
     let backdrop = col()
-        .key(format!("backdrop-{page:?}"))
+        .key(format!("backdrop-{sheet:?}"))
         .absolute(0., 0.)
         .size(viewport.width, viewport.height)
         .transition(Transition::none())
@@ -129,7 +136,7 @@ pub(super) fn view(s: &State, p: Paint, page: Page, viewport: Viewport) -> El {
         _ => 16.,
     };
     let mut panel = col()
-        .key(format!("sheet-{page:?}"))
+        .key(format!("sheet-{sheet:?}"))
         .instant_changes()
         .role(if matches!(page, Page::Confirm(_)) {
             "alertdialog"

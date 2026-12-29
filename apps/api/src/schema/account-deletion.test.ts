@@ -4,6 +4,7 @@ import {
   accountDeletionCodes,
   agentThreads,
   babies,
+  babyArchivePeriods,
   db,
   deviceCodes,
   eventReceipts,
@@ -165,21 +166,27 @@ describe.runIf(databaseUrl)("account deletion", () => {
     ).resolves.toHaveLength(0);
   });
 
-  it("accepts a signed-out code request and signed-in deletion for an international address", async () => {
-    const email = `élise-${randomUUID()}@bücher.test`;
-    const user = await caregiver(undefined, email);
-    const token = await sign(user.id, email);
-    const code = await codeFor(email);
-    await expect(
-      confirm(email.toUpperCase(), code, true, token)
-    ).resolves.toMatchObject({
-      data: { deleteAccount: user.id },
-    });
-    await expect(findUser(user.id)).resolves.toHaveLength(0);
-  });
+  it.each(["élise", "parent+🍼"])(
+    "can delete a native account with an international address for %s",
+    async (mailbox) => {
+      const email = `${mailbox}-${randomUUID()}@bücher.test`;
+      const user = await caregiver(undefined, email);
+      const token = await sign(user.id, email);
+      const code = await codeFor(email);
+      await expect(
+        confirm(email.toUpperCase(), code, true, token)
+      ).resolves.toMatchObject({
+        data: { deleteAccount: user.id },
+      });
+      await expect(findUser(user.id)).resolves.toHaveLength(0);
+    }
+  );
 
   it.each([
     "caregiver,other@bücher.test",
+    "caregiver<parent@bücher.test>",
+    "parent@bücher.test/other",
+    "parent\nother@bücher.test",
     "parent@bücher..test",
     "parent@-example.test",
   ])("refuses an invalid recipient %s", async (email) => {
@@ -381,6 +388,11 @@ describe.runIf(databaseUrl)("account deletion", () => {
 
   it("removes the last household and its dependent data when both caregivers confirm together", async () => {
     const { baby, household } = await family();
+    await db.insert(babyArchivePeriods).values({
+      archivedAt: new Date(),
+      babyId: baby.id,
+      restoredAt: new Date(),
+    });
     const people = await Promise.all([
       caregiver(household.id),
       caregiver(household.id),
@@ -397,7 +409,12 @@ describe.runIf(databaseUrl)("account deletion", () => {
     expect(results.map((r) => r.data?.deleteAccount)).toStrictEqual(
       people.map((p) => p.id)
     );
-    for (const table of [events, measurements, agentThreads]) {
+    for (const table of [
+      events,
+      measurements,
+      agentThreads,
+      babyArchivePeriods,
+    ]) {
       await expect(
         db.select().from(table).where(eq(table.babyId, baby.id))
       ).resolves.toHaveLength(0);

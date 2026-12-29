@@ -10,17 +10,21 @@ import type { Context } from "../context.js";
 import { builder } from "./builder.js";
 import { refuse } from "./errors.js";
 
-// Use the ASCII domain only to validate the address. Native sign-in stores
-// the original Unicode spelling, and deletion must look up that same account.
-const mailbox =
-  /^[\p{L}\p{M}\p{N}.!#$%&'*+/=?^_`{|}~-]{1,64}@([\p{L}\p{M}\p{N}.-]+)$/u;
+// Keep the exact address used at sign-in. Validate a single mailbox with
+// placeholders for SMTPUTF8 characters, then check the encoded domain too.
+const nonAscii = /[^\p{ASCII}]/gu;
+const invalidCharacter = /[\s\p{Cc}\p{Cs}]/u;
 const address = z
   .string()
   .max(254)
   .refine((email) => {
-    if (z.regexes.html5Email.test(email)) return true;
-    const domain = mailbox.exec(email)?.[1];
-    return domain && z.regexes.html5Email.test(`x@${domainToASCII(domain)}`);
+    if (
+      invalidCharacter.test(email) ||
+      !z.regexes.html5Email.test(email.replace(nonAscii, "x"))
+    )
+      return false;
+    const domain = email.slice(email.indexOf("@") + 1);
+    return z.regexes.html5Email.test(`x@${domainToASCII(domain)}`);
   });
 const accountEmail = (ctx: Context, raw: string) => {
   const email = raw.trim().toLowerCase();

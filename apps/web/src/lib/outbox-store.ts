@@ -45,13 +45,28 @@ import {
   toPersisted,
   unsavedTotal,
 } from "./event-outbox";
-import { RequestRefusedError, gqlRequest } from "./gql-request";
+import {
+  currentSession,
+  currentUserId,
+  RequestRefusedError,
+  gqlRequest,
+} from "./gql-request";
+import { RECENT_EVENTS_LIMIT } from "./history-days";
 import { randomUUID } from "./random-uuid";
 
 const KEY_PREFIX = "bubsie_outbox:";
 const TAB_ID_KEY = "bubsie_outbox_tab";
+const MAX_TRACKED_WRITES = RECENT_EVENTS_LIMIT + 1;
 /** The lock that owns a key: named after the person and the tab. */
 const lockFor = (user: string, tab: string) => `bubsie-outbox:${user}:${tab}`;
+
+const GET_RECENT_EVENTS = `
+  query RecentEvents($babyId: String!, $limit: Int) {
+    recentEvents(babyId: $babyId, limit: $limit, includeRunning: true) {
+      id babyId type startedAt endedAt metadata
+    }
+  }
+`;
 
 const LOG_EVENT = `
   mutation LogEvent(
@@ -78,7 +93,7 @@ const LOG_EVENT = `
       noteMeta: $noteMeta
       pumpMeta: $pumpMeta
     ) {
-      id type startedAt endedAt metadata
+      id babyId type startedAt endedAt metadata
     }
   }
 `;
@@ -110,7 +125,7 @@ const UPDATE_EVENT = `
       noteMeta: $noteMeta
       pumpMeta: $pumpMeta
     ) {
-      id type startedAt endedAt metadata
+      id babyId type startedAt endedAt metadata
     }
   }
 `;
@@ -171,11 +186,21 @@ const sendEntry = async (
 
 /* ── State ─────────────────────────────────────────────────── */
 
+interface Owner {
+  session: string;
+  user: string;
+  latestRead: number;
+  appliedRead: number;
+  writes: { id: string; overridesReadsThrough: number }[];
+}
+
 let state: EventsState = initialEventsState;
 const listeners = new Set<() => void>();
-let owner: string | null = null;
+let owner: Owner | null = null;
 let tabId: string | null = null;
 let babyId: string | null = null;
+
+let activeBabies = new Set<string>();
 let sendingAllowed = false;
 let releaseTab: (() => void) | null = null;
 let flushScheduled = false;
@@ -184,8 +209,8 @@ let durable = true;
 /** Whether this tab owns its key yet (holds its lock, or has no locks). */
 let ownsKey = false;
 
-const storageKey = (user = owner, tab = tabId) =>
-  user && tab ? `${KEY_PREFIX}${user}:${tab}` : null;
+const storageKey = () =>
+  owner && tabId ? `${KEY_PREFIX}${owner.user}:${tabId}` : null;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -236,16 +261,49 @@ const keptEventsSchema = z.array(
   z.object({
     endedAt: z.string().nullable(),
     id: z.string(),
+    babyId: z.string().optional(),
     metadata: z.string(),
     startedAt: z.string(),
     type: z.string(),
   })
 ) satisfies ZodType<BabyEvent[]>;
 
+/** Credentials can change before the browser delivers the storage event. */
+export const currentUserOwnsOutbox = (
+  profileId: string | null = owner?.user ?? null
+) =>
+  owner !== null &&
+  owner.user === profileId &&
+  owner.session === currentSession() &&
+  owner.user === currentUserId();
+
+const hasLocalResult = (before: EventsState, id: string) =>
+  before.outbox[id]?.sentOp === "delete" ||
+  state.server.some((event) => event.id === id);
+
 export const dispatchOutbox = (action: EventsAction) => {
+  if (!currentUserOwnsOutbox()) return false;
+  if (action.type === "assign" && !activeBabies.has(action.babyId))
+    return false;
   const before = state;
-  state = eventsReducer(state, action);
-  if (state === before) return;
+  const bound =
+    action.type === "create" && !action.event.babyId && babyId
+      ? { ...action, event: { ...action.event, babyId } }
+      : action;
+  state = eventsReducer(state, bound);
+  if (state === before) return false;
+  if (
+    action.type === "send-ok" &&
+    owner &&
+    owner.latestRead > owner.appliedRead &&
+    hasLocalResult(before, action.id)
+  ) {
+    owner.writes.push({
+      id: action.id,
+      overridesReadsThrough: owner.latestRead,
+    });
+    if (owner.writes.length > MAX_TRACKED_WRITES) owner.writes.shift();
+  }
   if (state.outbox !== before.outbox || state.hidden !== before.hidden) {
     write();
   }
@@ -253,17 +311,22 @@ export const dispatchOutbox = (action: EventsAction) => {
   // since, and showing it as running invites stopping it again.
   if (state.source !== "none" && state.server !== before.server) {
     writeDevice(
-      owner,
+      owner?.user ?? null,
       EVENTS_CACHE,
       state.server.filter((event) => !isRunning(event))
     );
   }
   notify();
+  return true;
 };
 
 export const getOutboxState = () => state;
 
 export const isOutboxDurable = () => durable;
+
+/** Don't abandon the only copy while waiting on a lock or a failed write. */
+export const saveOutboxForReload = () =>
+  unsavedTotal(state) === 0 || (ownsKey && (durable || write()));
 
 export const getServerOutboxState = () => initialEventsState;
 
@@ -278,11 +341,10 @@ export const subscribeOutbox = (listener: () => void) => {
 
 const send = async (id: string, requestId: string, forBaby: string | null) => {
   const entry = state.outbox[id];
-  if (!entry) return;
+  if (entry?.requestId !== requestId || !currentUserOwnsOutbox()) return;
   const result = await sendEntry(entry, requestId, forBaby);
   if (result.kind === "ok") {
     dispatchOutbox({
-      at: Date.now(),
       id,
       requestId,
       result: result.event,
@@ -301,15 +363,17 @@ const send = async (id: string, requestId: string, forBaby: string | null) => {
 /** Claims each ready entry synchronously (it becomes `sending` before this
  * returns), so a second caller can never pick up the same entry. */
 const flush = () => {
-  if (!sendingAllowed) return;
-  const forBaby = babyId;
+  if (!sendingAllowed || !currentUserOwnsOutbox()) return;
+
   for (const entry of Object.values(state.outbox)) {
     if (entry.status !== "ready") continue;
+    const forBaby = entry.event.babyId ?? null;
+    if (entry.event.babyId && !activeBabies.has(entry.event.babyId)) continue;
     // A create waits until the provider knows which baby it is for.
     if (entry.op === "create" && !forBaby) continue;
     const requestId = randomUUID();
-    dispatchOutbox({ id: entry.id, requestId, type: "send-start" });
-    void send(entry.id, requestId, forBaby);
+    if (dispatchOutbox({ id: entry.id, requestId, type: "send-start" }))
+      void send(entry.id, requestId, forBaby);
   }
 };
 
@@ -325,7 +389,12 @@ const scheduleFlush = () => {
 // Every change may make an entry ready to send.
 listeners.add(scheduleFlush);
 
-export const setOutboxBaby = (id: string) => {
+export const setOutboxBaby = (
+  id: string | null,
+  active: string[] = id ? [id] : []
+) => {
+  if (!currentUserOwnsOutbox()) return;
+  activeBabies = new Set(active);
   babyId = id;
   scheduleFlush();
 };
@@ -335,6 +404,50 @@ export const setOutboxBaby = (id: string) => {
  * successful poll. */
 export const resumeOutbox = () => {
   dispatchOutbox({ type: "resume" });
+};
+
+export const loadRecentEvents = async (
+  forBaby: string,
+  isCurrent: () => boolean
+) => {
+  const claim = owner;
+  if (!claim || !currentUserOwnsOutbox()) return;
+  for (;;) {
+    claim.latestRead += 1;
+    const read = claim.latestRead;
+    const data = await gqlRequest<{ recentEvents: BabyEvent[] } | null>(
+      GET_RECENT_EVENTS,
+      { babyId: forBaby, limit: RECENT_EVENTS_LIMIT }
+    );
+    const superseded = read <= claim.appliedRead;
+    if (
+      !data ||
+      superseded ||
+      owner !== claim ||
+      !currentUserOwnsOutbox() ||
+      !isCurrent()
+    )
+      return;
+    const writes = claim.writes.filter(
+      ({ overridesReadsThrough }) => overridesReadsThrough >= read
+    );
+    const mayHaveDroppedWrites = writes.length === MAX_TRACKED_WRITES;
+    if (mayHaveDroppedWrites) {
+      if (read < claim.latestRead) return;
+      continue;
+    }
+    claim.appliedRead = read;
+    claim.writes = writes.filter(
+      ({ overridesReadsThrough }) => overridesReadsThrough > read
+    );
+    dispatchOutbox({
+      confirmedDuringRead: new Set(writes.map(({ id }) => id)),
+      events: data.recentEvents,
+      type: "loaded",
+    });
+    resumeOutbox();
+    return;
+  }
 };
 
 /* ── Tabs ──────────────────────────────────────────────────── */
@@ -400,14 +513,14 @@ const adoptKey = (key: string) => {
 
 /** Adopt every outbox of this user whose tab has gone, holding each one's
  * lock while doing so: a lock that cannot be had means its tab is open. */
-const adoptOrphans = async (locks: LockManager, user: string) => {
+const adoptOrphans = async (locks: LockManager, claim: Owner) => {
   const adoptIfFree = (key: string) => (lock: Lock | null) => {
-    if (lock && owner === user) adoptKey(key);
+    if (lock && owner === claim && currentUserOwnsOutbox()) adoptKey(key);
   };
-  for (const { key, tab } of ownerKeys(user)) {
+  for (const { key, tab } of ownerKeys(claim.user)) {
     if (tab === tabId) continue;
     await locks.request(
-      lockFor(user, tab),
+      lockFor(claim.user, tab),
       { ifAvailable: true },
       adoptIfFree(key)
     );
@@ -418,15 +531,27 @@ const adoptOrphans = async (locks: LockManager, user: string) => {
  * live tab already holds it (a duplicated tab copies sessionStorage). */
 // Promise.withResolvers would read better but needs Safari 17.4.
 // oxlint-disable promise/avoid-new -- a lock is held until a promise settles
-const holdLock = (locks: LockManager, name: string) =>
-  new Promise<boolean>((resolve) => {
-    void locks.request(name, { ifAvailable: true }, (lock) => {
-      resolve(lock !== null);
-      if (!lock) return;
+const holdLock = (locks: LockManager, claim: Owner, tab: string) =>
+  new Promise<boolean>((resolve, reject) => {
+    const hold = (lock: Lock | null) => {
+      if (!lock || owner !== claim) return resolve(false);
+      resolve(true);
       return new Promise<null>((_resolve) => {
         releaseTab = () => _resolve(null);
       });
-    });
+    };
+    const acquire = async () => {
+      try {
+        await locks.request(
+          lockFor(claim.user, tab),
+          { ifAvailable: true },
+          hold
+        );
+      } catch (error) {
+        reject(error);
+      }
+    };
+    void acquire();
   });
 // oxlint-enable promise/avoid-new
 
@@ -442,27 +567,37 @@ const loadOwnKey = () => {
 };
 
 /** Take ownership of this tab's key, then of any key whose tab has gone. */
-const claimKeys = async (user: string) => {
+const claimKeys = async (claim: Owner) => {
   const { locks } = navigator;
-  if (locks && !(await holdLock(locks, lockFor(user, tabId as string)))) {
+  if (locks && tabId && !(await holdLock(locks, claim, tabId))) {
+    if (owner !== claim) return;
     // A live tab owns this key: it was copied with the tab. Use our own.
     tabId = newTabId();
-    await holdLock(locks, lockFor(user, tabId));
+    await holdLock(locks, claim, tabId);
   }
-  if (owner !== user) return;
+  if (owner !== claim) return;
   loadOwnKey();
-  if (locks) await adoptOrphans(locks, user);
+  if (locks) await adoptOrphans(locks, claim);
 };
 
 /** Load this tab's outbox for the signed-in user and start sending. Safe to
- * call from every provider mount; only a change of user does any work. */
+ * call from every provider mount within the same session. */
 export const startOutbox = (user: string | null) => {
-  if (!user || user === owner || typeof window === "undefined") return;
+  if (!user || user !== currentUserId() || currentUserOwnsOutbox(user)) return;
+  const claim: Owner = {
+    appliedRead: 0,
+    latestRead: 0,
+    session: currentSession(),
+    user,
+    writes: [],
+  };
   releaseTab?.();
   releaseTab = null;
   sendingAllowed = false;
   ownsKey = false;
-  owner = user;
+  owner = claim;
+  babyId = null;
+  activeBabies.clear();
   tabId = readTabId();
   state = initialEventsState;
   durable = true;
@@ -471,12 +606,12 @@ export const startOutbox = (user: string | null) => {
   notify();
   void (async () => {
     try {
-      await claimKeys(user);
+      await claimKeys(claim);
     } catch {
       // Locks refused: behave as a browser without them.
-      if (!ownsKey) loadOwnKey();
+      if (owner === claim && !ownsKey) loadOwnKey();
     }
-    if (owner !== user) return;
+    if (owner !== claim) return;
     sendingAllowed = true;
     scheduleFlush();
     resumeOutbox();
@@ -485,12 +620,13 @@ export const startOutbox = (user: string | null) => {
 
 /** Pick up outboxes left by tabs that have since closed. */
 export const adoptClosedTabs = () => {
-  if (!owner || !sendingAllowed || !navigator.locks) return;
+  if (!owner || !currentUserOwnsOutbox() || !sendingAllowed || !navigator.locks)
+    return;
   const { locks } = navigator;
-  const user = owner;
+  const claim = owner;
   void (async () => {
     try {
-      await adoptOrphans(locks, user);
+      await adoptOrphans(locks, claim);
     } catch {
       /* tried again on the next visit */
     }
@@ -541,7 +677,8 @@ export const sendBeforeSignOut = (withinMs: number): Promise<number> => {
  * them, and only them. Other tabs' outboxes are theirs (this tab holds no
  * lock on them); they stay keyed to this person and are adopted the next
  * time they sign in on this device. */
-export const forgetOutbox = () => {
+export const forgetOutbox = (user = currentUserId()) => {
+  if (!owner || owner.user !== user) return;
   const key = ownsKey ? storageKey() : null;
   releaseTab?.();
   releaseTab = null;

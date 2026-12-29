@@ -19,6 +19,18 @@ test.describe("Landing page", () => {
     await expect(page).toHaveURL(/\/auth\/login/);
   });
 
+  test("the Rune link opens a canvas with accessible sign-in controls", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Open Bubsie with Rune" }).click();
+    await expect(page).toHaveURL(/\/rune$/u);
+    await expect(page.locator("canvas[data-rune-canvas]")).toBeVisible();
+    await expect(
+      page.getByRole("textbox", { name: "Email address" })
+    ).toBeVisible();
+  });
+
   test("mobile viewport renders without horizontal overflow", async ({
     page,
   }) => {

@@ -33,10 +33,11 @@ builder.mutationField("requestMagicLink", (t) =>
   t.field({
     args: {
       email: t.arg.string({ required: true }),
+      rune: t.arg.boolean({ required: false }),
     },
     resolve: async (_root, args) => {
       try {
-        return await requestMagicLink(args.email);
+        return await requestMagicLink(args.email, args.rune ?? false);
       } catch (error) {
         console.error("[requestMagicLink]", error);
         throw error;

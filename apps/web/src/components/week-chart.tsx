@@ -26,6 +26,7 @@ import type {
 import type { BabyEvent } from "@/lib/baby-context";
 import { EVENT_TYPE_LABELS } from "@/lib/event-meta";
 import type { EventType } from "@/lib/event-styles";
+import { isDurationEvent } from "@/lib/event-time";
 import { formatEventParts } from "@/lib/format-event";
 
 function markType(type: string): EventType {
@@ -238,7 +239,7 @@ function eventReadout(
   }
 
   const end = event.endedAt ? new Date(event.endedAt) : null;
-  if (!end || end.getTime() <= start.getTime() || type === "diaper") {
+  if (!end || end.getTime() <= start.getTime() || !isDurationEvent(event)) {
     return { detail: startText, title: whatLine(label, parts.detail), type };
   }
 

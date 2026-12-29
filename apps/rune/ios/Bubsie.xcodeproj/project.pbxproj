@@ -1,0 +1,241 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		B0B51E000000000000000000 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timer.swift; sourceTree = "<group>"; };
+		B0B51E000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widget.swift; sourceTree = "<group>"; };
+		B0B51E000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Actions.swift; sourceTree = "<group>"; };
+		B0B51E000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Activities.swift; sourceTree = "<group>"; };
+		B0B51E000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bridge.h; sourceTree = "<group>"; };
+		B0B51E000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Widget.plist; sourceTree = "<group>"; };
+		B0B51E00000000000000000A = {isa = PBXBuildFile; fileRef = B0B51E000000000000000000; };
+		B0B51E00000000000000000B = {isa = PBXBuildFile; fileRef = B0B51E000000000000000001; };
+		B0B51E00000000000000000C = {isa = PBXBuildFile; fileRef = B0B51E000000000000000000; };
+		B0B51E00000000000000000D = {isa = PBXBuildFile; fileRef = B0B51E000000000000000002; };
+		B0B51E00000000000000000E = {isa = PBXBuildFile; fileRef = B0B51E000000000000000003; };
+		B0B51E000000000000000014 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = BubsieTimers.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0B51E000000000000000015 = {isa = PBXBuildFile; fileRef = B0B51E000000000000000014; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B0B51E000000000000000016 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (B0B51E000000000000000015, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		B0B51E000000000000000017 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B0B51E00000000000000000A, B0B51E00000000000000000B, ); runOnlyForDeploymentPostprocessing = 0; };
+		B0B51E000000000000000018 = {isa = PBXTargetDependency; target = B0B51E000000000000000019; };
+		B0B51E000000000000000019 = {isa = PBXNativeTarget; buildConfigurationList = B0B51E00000000000000001A; buildPhases = (B0B51E000000000000000017, ); buildRules = (); dependencies = (); name = BubsieTimers; productName = BubsieTimers; productReference = B0B51E000000000000000014; productType = "com.apple.product-type.app-extension"; };
+		B0B51E00000000000000001A = {isa = XCConfigurationList; buildConfigurations = (B0B51E00000000000000001B, B0B51E00000000000000001C, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		B0B51E00000000000000001B = {isa = XCBuildConfiguration; buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                PRODUCT_NAME = BubsieTimers;
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = Widget.plist;
+                CODE_SIGN_ENTITLEMENTS = Widget.entitlements;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                MARKETING_VERSION = 0.1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = app.bubsie.mobile.timers;
+                PROVISIONING_PROFILE_SPECIFIER = "$(BUBSIE_TIMER_PROFILE)";
+                SKIP_INSTALL = YES;
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = WIDGET;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            }; name = Debug; };
+		B0B51E00000000000000001C = {isa = XCBuildConfiguration; buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                PRODUCT_NAME = BubsieTimers;
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = Widget.plist;
+                CODE_SIGN_ENTITLEMENTS = Widget.entitlements;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                MARKETING_VERSION = 0.1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = app.bubsie.mobile.timers;
+                PROVISIONING_PROFILE_SPECIFIER = "$(BUBSIE_TIMER_PROFILE)";
+                SKIP_INSTALL = YES;
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = WIDGET;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            }; name = Release; };
+
+
+/* Begin PBXBuildFile section */
+		51A10B020000000000000001 /* main.c in Sources */ = {isa = PBXBuildFile; fileRef = 51A10B010000000000000001 /* main.c */; };
+		51A10B020000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 51A10B010000000000000002 /* Assets.xcassets */; };
+		51A10B020000000000000003 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 51A10B010000000000000003 /* PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		51A10B010000000000000001 /* main.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = main.c; sourceTree = "<group>"; };
+		51A10B010000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		51A10B010000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		51A10B010000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		51A10B010000000000000005 /* Bubsie.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Bubsie.entitlements; sourceTree = "<group>"; };
+		51A10B010000000000000006 /* build-rune.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "build-rune.sh"; sourceTree = "<group>"; };
+		51A10B010000000000000007 /* Bubsie.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bubsie.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		51A10B010000000000000008 /* Bubsie.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Bubsie.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		51A10B030000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				B0B51E000000000000000000 /* Timer.swift */,
+				B0B51E000000000000000001 /* Widget.swift */,
+				B0B51E000000000000000002 /* Actions.swift */,
+				B0B51E000000000000000003 /* Activities.swift */,
+				B0B51E000000000000000004 /* Bridge.h */,
+				B0B51E000000000000000005 /* Widget.plist */,
+				51A10B010000000000000001 /* main.c */,
+				51A10B010000000000000002 /* Assets.xcassets */,
+				51A10B010000000000000003 /* PrivacyInfo.xcprivacy */,
+				51A10B010000000000000004 /* Info.plist */,
+				51A10B010000000000000005 /* Bubsie.entitlements */,
+				51A10B010000000000000006 /* build-rune.sh */,
+				51A10B010000000000000008 /* Bubsie.xcconfig */,
+				51A10B030000000000000002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		51A10B030000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (51A10B010000000000000007 /* Bubsie.app */, B0B51E000000000000000014);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		51A10B040000000000000001 /* Bubsie */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 51A10B070000000000000002;
+			buildPhases = (
+				51A10B050000000000000001 /* Build Rune */,
+				51A10B050000000000000002 /* Sources */,
+				51A10B050000000000000003 /* Resources */,
+				B0B51E000000000000000016,
+			);
+			buildRules = ();
+			dependencies = (B0B51E000000000000000018, );
+			name = Bubsie;
+			productName = Bubsie;
+			productReference = 51A10B010000000000000007 /* Bubsie.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		51A10B040000000000000002 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					51A10B040000000000000001 = {
+						CreatedOnToolsVersion = 26.6;
+						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.AssociatedDomains = {enabled = 1; };
+						};
+					};
+				};
+			};
+			buildConfigurationList = 51A10B070000000000000001;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = 51A10B030000000000000001;
+			productRefGroup = 51A10B030000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (51A10B040000000000000001 /* Bubsie */, B0B51E000000000000000019);
+		};
+/* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		51A10B050000000000000001 /* Build Rune */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/build-rune.sh");
+			name = "Build Rune";
+			outputPaths = ("$(DERIVED_FILE_DIR)/libbubsie.a");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/build-rune.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		51A10B050000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (51A10B020000000000000001 /* main.c in Sources */, B0B51E00000000000000000C, B0B51E00000000000000000D, B0B51E00000000000000000E);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+		51A10B050000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				51A10B020000000000000002 /* Assets.xcassets in Resources */,
+				51A10B020000000000000003 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		51A10B060000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		51A10B060000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SDKROOT = iphoneos;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		51A10B060000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 51A10B010000000000000008 /* Bubsie.xcconfig */;
+			buildSettings = {};
+			name = Debug;
+		};
+		51A10B060000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 51A10B010000000000000008 /* Bubsie.xcconfig */;
+			buildSettings = {};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		51A10B070000000000000001 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (51A10B060000000000000001, 51A10B060000000000000002);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		51A10B070000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (51A10B060000000000000003, 51A10B060000000000000004);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 51A10B040000000000000002 /* Project object */;
+}

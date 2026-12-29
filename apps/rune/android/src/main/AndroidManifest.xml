@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Bubsie"
+        android:usesCleartextTraffic="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+        android:hasCode="true">
+        <uses-library
+            android:name="androidx.window.extensions"
+            android:required="false" />
+        <service android:name=".ReplayJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+        <service android:name=".TimerJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+        <receiver android:name=".TimerReceiver" android:exported="false" />
+        <service
+            android:name=".SleepTile"
+            android:exported="true"
+            android:icon="@drawable/ic_timer"
+            android:label="Sleep"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".FeedTile"
+            android:exported="true"
+            android:icon="@drawable/ic_timer"
+            android:label="Start feed"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".DiaperTile"
+            android:exported="true"
+            android:icon="@drawable/ic_timer"
+            android:label="Wet diaper"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".CareWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/care_widget" />
+        </receiver>
+        <activity android:name=".WidgetAction" android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity
+            android:name="app.bubsie.mobile.BubsieActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:hardwareAccelerated="false"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection">
+            <meta-data
+                android:name="dev.rune.lib_name"
+                android:value="bubsie" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${webHost}" />
+                <data android:path="/auth/verify" />
+                <data android:path="/auth/approve" />
+                <data android:path="/dashboard" />
+                <data android:path="/dashboard/join" />
+                <data android:path="/dashboard/pump" />
+                <data android:path="/dashboard/growth" />
+                <data android:path="/history" />
+                <data android:path="/history/list" />
+                <data android:path="/history/days" />
+                <data android:path="/history/week" />
+                <data android:path="/history/averages" />
+                <data android:path="/rune" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name="dev.rune.RuneClipboardProvider"
+            android:authorities="${applicationId}.rune.clipboard"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name="dev.rune.RuneShareProvider"
+            android:authorities="${applicationId}.rune.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

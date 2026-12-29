@@ -4,6 +4,20 @@ const at = (minutes: number) =>
   new Date(Date.UTC(2026, 10, 21, 3, minutes)).toISOString();
 
 describe("toast copy", () => {
+  it("omits the original timer length after a feed becomes a solid meal", () => {
+    expect(
+      buildToastCopy(
+        {
+          endedAt: at(20),
+          metadata: JSON.stringify({ method: "solid" }),
+          startedAt: at(0),
+          type: "feed",
+        },
+        "saved"
+      )
+    ).toBe("Feed saved · Solid");
+  });
+
   it("says a timer started, not that it was logged", () => {
     expect(
       buildToastCopy(

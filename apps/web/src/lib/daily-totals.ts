@@ -197,7 +197,8 @@ function feedDetail(
   } else if (typeof meta.method === "string") {
     parts.push(capitalize(meta.method));
   }
-  const feeding = event.endedAt === null;
+  const feeding =
+    event.endedAt === null && entryShape(event.type, meta.method) === "span";
   return {
     active: feeding,
     ago: feeding ? "feeding now" : agoLine(now - Date.parse(event.startedAt)),

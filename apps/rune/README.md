@@ -1,0 +1,392 @@
+# Bubsie with Rune
+
+The iOS, Android and WebAssembly builds use one Rust app. The UI, input
+handlers, accessibility labels and navigation live in `src/ui` and `src/app`.
+Rune paints the browser canvas and publishes a corresponding DOM tree.
+`web/platform.js` supplies browser services including Fetch, storage, history
+and WebAuthn. The original Next.js app still renders its own React screens.
+Both clients read the same theme colors, summary shapes, icon paths, fonts,
+WHO growth tables and [privacy policy](../web/src/lib/privacy.json). Build
+from the full checkout so Cargo can include those files.
+
+Change a screen once in [src/ui](src/ui). For instance, the
+[entry editor](src/ui/entry.rs) uses the [shared sheet](src/ui/sheet.rs)
+over the current log on all three targets. The sheet keeps the underlying
+scroll position, limits focus to its controls and keeps the actions above
+the keyboard. Use [src/platform](src/platform) and the native hosts for
+OS integrations. Send their actions through [src/app](src/app) so they
+follow the same validation, offline saving and sync rules as the screens.
+
+See [Caregiver queries](ASSISTANT.md) for spoken answers, handovers and undo.
+
+Run the commands below from the repository root. Use a current stable Rust
+toolchain (1.99 or newer) with rustup. Cargo pins Rune and its dependencies in
+`Cargo.lock`. The first build fetches the pinned Git revision.
+
+## Browser
+
+Follow the [development setup](../../README.md#development) to run the API,
+web server, PostgreSQL and Mailpit. Install the matching wasm-bindgen CLI
+and generate the web assets.
+
+```sh
+rustup target add wasm32-unknown-unknown
+sh apps/rune/scripts/install-wasm-bindgen.sh
+pnpm rune:web
+```
+
+Open [localhost:3000/rune](http://localhost:3000/rune). If the servers are
+stopped, `pnpm rune:dev` builds Rune and starts the workspace dev servers.
+Rebuild with `pnpm rune:web` after Rust, browser bridge or embedded asset
+changes. Reload once the browser has activated the updated worker.
+
+The production `pnpm build` and web Docker image include Rune. The Docker
+build installs its own toolchain. Serve `/rune`, `/rune/*`, `/rune-sw.js`,
+`/icons/*` and `/.well-known/*` from the web service. Serve Wasm as
+`application/wasm` and enable compression at the proxy. HTTPS or localhost
+is needed for service workers, passkeys and cross-tab Web Locks.
+
+When a station switches to another Bubsie installation, the browser opens
+that installation and asks to continue pairing. Allow anonymous `POST`
+requests to `/rune/confirm-device` on the original web service. Preserve
+the browser's `Origin` header. The web service confirms the pending code
+only for the server chosen by the caregiver. Both installations need Rune
+for this browser handoff.
+
+Use `/rune?view=week&week=2026-03-08` to open a week, or
+`/rune?view=list&date=2026-03-10` to open a day. Other views include
+`today`, `pump`, `growth`, `days` and `averages`. The browser keeps one
+history entry per open sheet. Sign-in and invitation parameters are removed
+from the address bar on receipt.
+
+## Selecting a self-hosted server
+
+On the sign-in screen, select **Advanced**, enter the web address of your
+installation in **Server URL** and choose **Save server**. Include the
+scheme and port, for example `https://family.example.com`. The app remembers
+the address before you sign in, even when the server is offline. Open
+**Advanced** again to change it or select **Use default**.
+
+On iOS and Android, the saved address applies to email, passkeys and station
+setup. The default is `https://bubsie.app`. To change the build default,
+set `BUBSIE_MOBILE_WEB_URL` to the origin of your web app. The device
+discovers the GraphQL URL from `/.well-known/config` when it connects.
+Both services must be reachable from the device. Use HTTPS for real family
+data.
+
+In a browser, select **Open server** to sign in on the chosen site. Both
+browser sign-ins remember this choice on the original site. Returning to
+that site lets you open the saved address or change it if it is unavailable.
+Accounts, passkeys and offline data stay with their own site.
+
+For an Android emulator and a local stack using the documented default
+ports, reverse both ports and select `http://localhost:3000` in Bubsie.
+
+```sh
+adb reverse tcp:3000 tcp:3000
+adb reverse tcp:4000 tcp:4000
+```
+
+For local magic links, open Mailpit on the development machine, copy the
+link and paste it into **Use a link** in the app. Use the same web origin as
+the link, including the port. If the link opens in a browser, copying it
+before opening it avoids consuming the single-use token there.
+
+Phones share invitations, station QR codes and history weeks using
+`/dashboard/join`, `/auth/approve` and `/history/week`. These pages also work
+on installations that predate the Rune browser build. The canvas app keeps
+its shared links under `/rune`.
+
+## Privacy and deletion
+
+The policy is available offline on the sign-in screen and in Settings.
+The web page and the Rune apps use the same text. Rebuild the browser
+bundle and both mobile apps when changing it. A self-hosted server
+operator controls its own email, storage, backups and retention.
+
+Deploy the API migration, API and web app before distributing a build.
+Verify that `/privacy` and `/account/delete` open over HTTPS while signed
+out. Account deletion requires an email code and explicit confirmation.
+The API stores a keyed digest, expires it after 15 minutes, allows five
+attempts and limits new codes to one per minute. Entering a new code
+requires a fresh confirmation. Signing in after deletion creates a new
+account.
+
+Deletion revokes the account’s access on every device. The current app
+also clears its saved journal, sign-in and unsent changes for that
+caregiver. Other devices may still have offline copies. A shared family
+keeps its baby profiles and other caregivers’ records with a new invite
+code. The last caregiver’s deletion removes the family and its records.
+
+## Downloading test builds
+
+When you run the **CI** workflow manually in GitHub Actions, the Android
+and iOS jobs keep their build artifacts for seven days. **Bubsie-Android**
+includes an ARM64 debug APK and an unsigned release App Bundle.
+**Bubsie-iOS** includes an ARM64 simulator app and an unsigned device IPA.
+Extract `Bubsie-Simulator.zip` and drag `Bubsie.app` onto an open iOS
+Simulator. An iPhone requires a signed build as described below.
+
+## Android
+
+Allow notifications to control running sleep, feed and pump timers. Expand a
+timer to pause, resume, finish or switch sides where applicable. Each side
+change or pause ends the current interval. Resuming starts a new interval,
+so breaks do not count toward totals.
+
+In Quick Settings, tap Edit and drag Sleep, Start feed and Wet diaper into
+the active tiles. Check the selected baby's name before tapping. Sleep
+toggles a timer, Start feed begins breastfeeding and Wet diaper logs one
+wet diaper. Unlock before using tiles. When several babies or timers could
+make a redacted notification ambiguous, unlock to choose the right one.
+Android's notification and lock screen settings control visibility.
+
+Add Bubsie from the Android widget picker after signing in. The home widget
+follows the selected baby and server. Tap Diaper, Feed, Sleep or Wake to open
+Rune and record the action through its journal. Tap the panel to refresh.
+On a lock-screen host the panel only offers to open Bubsie after unlock.
+Android versions and launchers vary in their support for lock-screen widgets.
+If Android delays or misses the unlock broadcast, the home widget can stay
+hidden. After unlocking, tap the hidden widget to restore cached data. Bubsie
+checks the lock and widget host again before displaying details. Open the app
+to sync with the server.
+
+Feed and diaper times include the date. The sleep total is for the local day
+shown next to it. The timer counts from the last known start. If Rune is
+suspended, changes from other caregivers appear when Rune syncs again. On
+redraw the widget hides timers from snapshots at least 30 minutes old.
+Android can defer periodic redraws.
+
+Install JDK 17 or 21 and Android command-line tools. Set `ANDROID_HOME`
+and put `sdkmanager` and `adb` on your path.
+
+```sh
+rustup target add aarch64-linux-android
+sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+pnpm rune:android
+adb install -r apps/rune/android/build/outputs/apk/debug/Bubsie-debug.apk
+```
+
+`pnpm rune:android` produces an ARM64 debug APK for Android 8.0 (API 26)
+or later. For an Intel emulator, install the `x86_64-linux-android` Rust
+target and pass `-Pabis=x86_64` to Gradle. To include ARM64, x86-64 and
+32-bit ARM in the release APK and App Bundle, run
+
+```sh
+rustup target add x86_64-linux-android armv7-linux-androideabi
+cd apps/rune/android
+./gradlew assembleRelease bundleRelease -Pabis=arm64-v8a,x86_64,armeabi-v7a -PbuildNumber=2
+```
+
+The unsigned APK and App Bundle are in `build/outputs/apk/release` and
+`build/outputs/bundle/release`. Sign with the intended distribution key.
+Set `-PwebHost=family.example.com` to change the verified app-link host.
+
+## iOS
+
+On an Apple silicon Mac, you can run the shared suite and the iOS
+AuthenticationServices request tests with the macOS SDK and Mac Catalyst.
+These tests leave the system passkey prompt closed.
+
+```sh
+rustup target add aarch64-apple-ios-macabi
+IPHONEOS_DEPLOYMENT_TARGET=16.0 TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --target aarch64-apple-ios-macabi --lib
+```
+
+Open [Bubsie.xcodeproj](ios/Bubsie.xcodeproj) on a Mac with full Xcode.
+Select Xcode under Settings → Locations → Command Line Tools and install
+the matching iOS runtime under Settings → Components. The command-line
+equivalent after first launch is `xcodebuild -downloadPlatform iOS`.
+Apple's asset catalog compiler needs this runtime for device builds too.
+
+The iOS 16+ Xcode target compiles Bubsie and Rune as a static library
+using Cargo. It links the app against UIKit and Metal and packages the
+icons, scene configuration and privacy manifest. Install the Rust targets
+before building in Xcode or from the repository root.
+
+```sh
+rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+pnpm rune:ios --target sim --out apps/rune/target/simulator
+pnpm rune:ios --target device --release --ipa --out apps/rune/target/device
+```
+
+For an Intel Mac, use `x86_64-apple-ios` and `--target sim-x86_64`.
+Simulator bundles are ad hoc signed. A release device build also saves
+`Bubsie.xcarchive` and its matching dSYM alongside the app. Without
+signing options the IPA and archive are unsigned. To install directly on
+a phone, use a development or Ad Hoc signing identity and a provisioning
+profile for `app.bubsie.mobile` that includes the device and Associated
+Domains. Use a second profile for `app.bubsie.mobile.timers` on the same team.
+
+```sh
+pnpm rune:ios --target device --release --ipa --build-number 2 \
+  --sign "$IOS_SIGNING_IDENTITY" --provisioning-profile "$IOS_PROFILE" \
+  --timer-profile "$IOS_TIMER_PROFILE" --out apps/rune/target/device
+```
+
+### Siri, Shortcuts and timers
+
+Sign in, select a baby and let recent logs load. Say “Start sleep in Bubsie”
+or open Shortcuts → Bubsie to log diapers, bottles or pumped milk, start
+breastfeeding or pumping, switch sides, finish sleep or ask about care.
+Actions open Bubsie and require authentication. Amounts are in milliliters.
+
+On iOS 17 or later, allow Live Activities to see running timers on the Lock
+Screen or hold the Dynamic Island to stop a timer or switch nursing sides.
+On iOS 18 or later, open Control Center → Add a Control → Bubsie for Start
+sleep and Log wet diaper.
+
+Care questions use [the shared assistant](ASSISTANT.md) with the selected
+baby’s recent logs, pending changes, device time zone and volume preference.
+“What did I miss” starts at your last recorded entry. Answers can omit older
+history and changes that haven’t synced to this device.
+
+### TestFlight
+
+Use an enrolled Apple Developer team. For an organization, the Account
+Holder starts [Apple enrollment](https://developer.apple.com/enroll/) with
+two-factor authentication and selects **Company / Organization**. Match
+the registered name to [Apple’s D‑U‑N‑S lookup](https://developer.apple.com/enroll/duns-lookup/).
+Apple verifies the organization, work contact and authority to sign before
+the agreement and membership purchase. Use the organization’s team in
+Xcode and App Store Connect after activation.
+
+Register `app.bubsie.mobile` with
+Associated Domains and create the Bubsie iOS app record in App Store
+Connect if it doesn't already exist. Choose the team under Signing &
+Capabilities, select Any iOS Device, then use Product → Archive and
+Distribute App → App Store Connect. Choose a build number higher than
+the last upload for this version.
+
+For a command-line upload, sign in to Xcode or set `ASC_KEY_PATH` to
+the absolute path of an App Store Connect team API key and provide
+`ASC_KEY_ID` and `ASC_ISSUER_ID`. Keep the private key outside this
+checkout. The team needs access to signing and App Store Connect.
+This command requests automatic signing and uploads the build to Apple.
+
+```sh
+pnpm rune:ios --target device --release --build-number 2 \
+  --team-id "$APPLE_TEAM_ID" --testflight
+```
+
+The upload leaves the App Store release unpublished. Keep the archive
+and dSYM for crash reports. Use the [TestFlight guide](ios/TestFlight.md)
+for the beta description, tester instructions, review access and public
+invitation. Apple reviews the first build before external testing.
+
+When testing email sign-in on a host without verified links, copy the
+emailed URL before opening it and paste it into **Use a link** in
+Bubsie. Opening the URL in the browser can consume the sign-in token.
+
+## Verified links and native passkeys
+
+Both apps use `app.bubsie.mobile`. The web service returns empty association
+lists until configured. Set these optional environment variables on the
+installation serving the app, then restart the services.
+
+| Variable                                | Value                                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------------------- |
+| `BUBSIE_WEB_APPLE_TEAM_ID`              | The signing team’s 10-character Apple Developer Team ID                               |
+| `BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256` | The Android app signing certificate SHA-256 fingerprint, 32 colon-separated hex bytes |
+| `BUBSIE_API_ANDROID_CERTIFICATE_SHA256` | The same fingerprint, used to verify the Android passkey origin                       |
+
+Use the Play app signing certificate for Play-distributed builds. Keep
+debug certificates out of production. The iOS signer derives `applinks`
+and `webcredentials` from `BUBSIE_MOBILE_WEB_URL`. Check that the host
+matches `BUBSIE_API_WEB_URL` and the Android `webHost` setting. Serve
+`/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`
+as JSON over HTTPS without redirects. Email links remain usable on servers
+without these associations.
+
+## Offline storage and testing
+
+Apply the event sync migration and deploy the API before upgrading the apps.
+An app that is newer than its server keeps new logs on the device and says
+the server needs an update. They sync once the API is deployed.
+The iOS app and widget profiles both need the `group.app.bubsie.mobile`
+App Group. Extensions pass scoped actions to the host. Only the host holds
+the journal and credentials. Android jobs and iOS background refresh request
+replay when the OS allows it. Opening the app also wakes replay.
+
+On the first native launch, Bubsie imports `journal.json` into `queue.json`
+and removes the old file after committing the new one. Unsent edits without
+a trustworthy revision need review. A conflict stops that entry’s queue.
+Work for a removed child stays attached to that child until discarded.
+
+Switching sides, resuming after a pause or restarting a timer can create
+several entries while offline. A new timer waits for the previous one of
+the same kind for that baby to stop or be deleted on the server. If the stop
+conflicts with another caregiver’s edit, Rune shows the server timer and
+keeps the unsynced changes for review. **Use server copy** lists the linked
+entries before you confirm. Confirming discards their local changes together.
+Cancel to keep them. Refresh before making a new edit. On every platform,
+the last known server timers remain available offline until the next refresh.
+
+See the [protocol and bounded model](../../docs/offline-sync/README.md).
+Run `cargo test --locked --manifest-path crates/offline-sync/Cargo.toml`
+from the repository root for the replay traces and storage crash test.
+
+Native credentials use Rune’s system credential store. The app saves a
+local journal before syncing event changes. Both mobile apps exclude
+this journal from device backups, so sync pending changes before
+replacing a device or uninstalling Bubsie. The browser keeps a separate
+Rune session, a local snapshot and a queue for each tab. An open tab can
+recover a closed tab’s changes by acquiring its Web Lock. The Rune worker
+caches the versioned app shell only. Account setup, passkeys, invitations
+and saving growth measurements require a connection.
+
+```sh
+cd apps/rune
+node --test scripts/testflight.test.mjs
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+TZ=America/New_York cargo test --locked --lib
+```
+
+With an **isolated** local database, API, Mailpit and built browser app,
+run the end-to-end suites from the repository root. They create disposable
+test families, pair a station, write sample records and delete test accounts.
+To also test switching servers, start a second web and API service with
+its own database and signing key, then set `BUBSIE_TEST_SECOND_WEB` to
+its web origin before running both suites.
+
+```sh
+export BUBSIE_TEST_WEB=http://localhost:3000
+export BUBSIE_TEST_MAIL=http://127.0.0.1:8025
+TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --lib --features live-tests
+pnpm exec playwright install chromium webkit firefox
+BASE_URL="$BUBSIE_TEST_WEB" MAILPIT_URL="$BUBSIE_TEST_MAIL" pnpm exec playwright test --config=e2e/rune.config.ts --workers=2
+```
+
+Browser tests exercise a normal canvas, the accessible tree, browser
+history and offline recovery on Chromium, Firefox and WebKit, including
+mobile Chrome and Safari emulation. Chromium also exercises a virtual
+WebAuthn authenticator. Signed app links, native credentials and assistive
+technology should also be checked on provisioned devices before distribution.
+
+### Checking the entry editor
+
+The [browser tests](../../e2e/rune.test.ts) open the same sleep entry in
+the original dashboard and in Rune. At 320, 390 and 449 CSS pixels wide,
+the sheet and its Close, Notes, Delete and Save controls must match within
+one CSS pixel. The [Rune tests](src/runtime_tests.rs) also check the
+slide-up motion, reduced motion, keyboard clearance and scroll position
+after dismissal. To run just the browser editor checks on the isolated
+stack above, use
+
+```sh
+BASE_URL="$BUBSIE_TEST_WEB" MAILPIT_URL="$BUBSIE_TEST_MAIL" \
+  pnpm exec playwright test -c e2e/rune.config.ts --workers=2 \
+  -g 'matches the web sleep editor|editing on Home slides'
+```
+
+For a local screenshot with sample data, run the optional Rune scene
+runner from the repository root. The scene starts without opening your
+saved family log. Use `nap` for the same screen with the sheet closed.
+Other examples include `edit-feed`, `edit-diaper`, `quick`, `week`,
+`station`, `growth`, `privacy` and `delete-account`.
+
+```sh
+cargo run --manifest-path apps/rune/Cargo.toml --locked --features scenes --bin bubsie -- \
+  --scene edit-sleep --size 449x910 --scale 2 --settle --snap /tmp/bubsie-edit.png
+```

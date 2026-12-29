@@ -151,6 +151,15 @@ describe("last-event lines under the home summary", () => {
     });
   });
 
+  it("shows when solids were logged even without an end time", () => {
+    const solid = event("snack", "feed", { method: "solid" }, 5, null);
+    expect(lastEventDetails([solid], NOW, "ml").feed).toStrictEqual({
+      active: false,
+      ago: "5m ago",
+      detail: "Solid",
+    });
+  });
+
   it("says asleep while a sleep runs, even after an earlier nap ended", () => {
     const events = [
       event("nap", "sleep", {}, 120, 90),

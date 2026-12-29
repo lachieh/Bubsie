@@ -11,3 +11,6 @@ smtpFrom: noreply@localhost
 # smtpUser: ""
 # smtpPass: ""
 # port: 4000
+# Optional for Android passkeys. Use the signing certificate fingerprint from
+# the distributed app and set the same value on the web service.
+# androidCertificateSha256: "32 colon-separated hexadecimal bytes"

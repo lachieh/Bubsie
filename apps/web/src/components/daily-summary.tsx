@@ -14,6 +14,8 @@ import {
 } from "@/lib/daily-totals";
 import { formatVolume, useVolumeUnit } from "@/lib/use-volume-unit";
 
+import blobShapes from "./blob-shapes.json";
+
 type SummaryType = "feed" | "sleep" | "diaper";
 
 export const cardBg: Record<SummaryType, string> = {
@@ -28,15 +30,7 @@ const activeDot: Record<SummaryType, string> = {
   sleep: "bg-sleep-500",
 };
 
-export const blobShapes = [
-  "60% 40% 45% 55% / 55% 60% 40% 45%",
-  "50% 50% 45% 55% / 45% 55% 50% 50%",
-  "45% 55% 60% 40% / 50% 45% 55% 50%",
-  "55% 45% 40% 60% / 48% 52% 58% 42%",
-  "42% 58% 52% 48% / 58% 44% 56% 42%",
-  "52% 48% 58% 42% / 42% 56% 44% 58%",
-  "48% 52% 44% 56% / 60% 46% 54% 40%",
-];
+export { blobShapes };
 
 interface SummaryColumn {
   active: boolean;

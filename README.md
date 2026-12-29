@@ -98,6 +98,36 @@ happened and what may be coming next.
 
 No password required. Sign in by email magic link or passkey.
 
+## Bubsie with Rune
+
+Open `/rune` on your Bubsie server to use the same app as iOS and Android.
+Rune draws the browser view on a canvas and exposes the app’s headings,
+forms, controls and live updates to assistive technology. The original
+Next.js app remains available at `/auth/login`. Both use the same family
+records and have separate sign-ins on each device.
+
+To use your own installation, open **Advanced** on the sign-in screen,
+enter its web address in **Server URL** and select **Save server**. The
+choice survives restarts and sign-out. In a browser, choose **Open server**
+to continue on the selected site.
+
+See the [Rune build guide](apps/rune/README.md) for local development,
+Android APKs, Xcode archives, TestFlight, passkeys and verified links.
+
+## Privacy and account deletion
+
+Read the policy at `/privacy` on your Bubsie server, or open **Privacy
+policy** in the app. To delete your account, choose **Delete account** in
+your profile or settings. You can also visit `/account/delete` after
+uninstalling the app. Enter the eight-digit code sent to your account
+email and confirm. The code expires after 15 minutes.
+
+Deletion removes your sign-in details, entries and measurements. Other
+caregivers keep the baby profiles and their own entries. Share the new
+invitation code if someone else needs to join. When the last caregiver
+deletes their account, Bubsie also removes the family and baby profiles.
+Clear local copies on other devices, including saved passkeys.
+
 ## Self-hosting
 
 ![Self-hosting section of the Bubsie homepage](docs/screenshots/home-self-host.png)
@@ -178,6 +208,39 @@ pnpm turbo build --filter=@bubsie/api^... --filter=@bubsie/web^...
 - GraphQL API: http://localhost:4000/graphql
 - Mailpit (magic-link emails): http://localhost:8025
 
+`pnpm build` also compiles the browser version of Rune. Install the
+[Rust and WebAssembly prerequisites](apps/rune/README.md#browser) first.
+For local development, run `pnpm rune:web` once before visiting `/rune` and
+again after changing the shared app.
+
 ## License
 
 [MIT](LICENSE)
+
+### Removing and restoring a child
+
+In Settings, choose **Remove** beside the child's name. Read the warning,
+choose **Continue** and enter the name exactly, including capitalization.
+Outer whitespace is ignored. Cancel to clear the entry. Choose **Remove** to
+stop running timers and hide the child for both caregivers. Restore from
+**Removed children** in Settings or from setup after removing the last child.
+Restoration keeps the original ID, logs and measurements. Stopped timers stay
+stopped. Account deletion still follows its separate retention rules.
+
+Deploy the database migration and API before the clients. Both household
+members have equal rights. Magic-link and passkey sign-ins grant management
+access. Device-code sessions and sessions issued before the migration lack
+that grant even after refresh. Sign in again as a caregiver to enable it.
+Switching a signed-in caregiver's display to station mode hides controls but
+does not change their credential. Pair shared devices with a device code.
+
+Clients refresh household membership on foreground and periodic refresh.
+Offline devices may show stale data until reconnecting. Child-bound queued
+writes stay on the device while a child is absent. Review failed entries after
+restoring. Sync before signing out or clearing app data. Older web entries without a child ID stay on the device until you assign them to a child.
+
+MCP summaries and assistant tools use the active child list and the same
+server-side access checks. Widgets, notifications, Live Activities and voice
+shortcuts must reconcile against that list on refresh, clear removed IDs and
+stop displaying timers. Never redirect a saved action to another child.
+There is no push invalidation for disconnected devices in this release.

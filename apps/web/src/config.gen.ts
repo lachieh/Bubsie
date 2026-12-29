@@ -3,6 +3,10 @@
 
 
 export interface Config {
+  /** SHA-256 fingerprint of the trusted Bubsie Android signing certificate */
+  androidCertificateSha256?: string;
+  /** Apple Developer Team ID for Bubsie universal links and passkeys */
+  appleTeamId?: string;
   /** Public URL of the GraphQL API */
   apiUrl: string;
   /** Source code link shown on the homepage (hidden if unset) */

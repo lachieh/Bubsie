@@ -4,6 +4,10 @@
 
 declare global {
   interface ProcessEnv {
+    /** SHA-256 fingerprint of the trusted Bubsie Android signing certificate */
+    BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256: string;
+    /** Apple Developer Team ID for Bubsie universal links and passkeys */
+    BUBSIE_WEB_APPLE_TEAM_ID: string;
     /** Public URL of the GraphQL API */
     BUBSIE_WEB_API_URL: string;
     /** Source code link shown on the homepage (hidden if unset) */
@@ -11,6 +15,10 @@ declare global {
   }
 
   interface ImportMetaEnv {
+    /** SHA-256 fingerprint of the trusted Bubsie Android signing certificate */
+    readonly BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256: string;
+    /** Apple Developer Team ID for Bubsie universal links and passkeys */
+    readonly BUBSIE_WEB_APPLE_TEAM_ID: string;
     /** Public URL of the GraphQL API */
     readonly BUBSIE_WEB_API_URL: string;
     /** Source code link shown on the homepage (hidden if unset) */

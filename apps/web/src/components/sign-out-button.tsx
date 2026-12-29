@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 
 import { unsavedTotal } from "@/lib/event-outbox";
 import {
+  currentUserOwnsOutbox,
   forgetOutbox,
   getOutboxState,
   sendBeforeSignOut,
@@ -21,11 +22,13 @@ export const SignOutButton = ({ onSignOut }: { onSignOut: () => void }) => {
   const [phase, setPhase] = useState<"idle" | "saving" | number>("idle");
 
   const signOut = useCallback(() => {
+    if (!currentUserOwnsOutbox()) return;
     forgetOutbox();
     onSignOut();
   }, [onSignOut]);
 
   const handleTap = useCallback(async () => {
+    if (!currentUserOwnsOutbox()) return;
     if (unsavedTotal(getOutboxState()) === 0) {
       signOut();
       return;

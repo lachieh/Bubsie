@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 
@@ -11,10 +12,12 @@ import { useMeasurementUnit } from "@/lib/use-measurement-unit";
 import { useVolumeUnit } from "@/lib/use-volume-unit";
 
 import { AddDeviceSheet } from "./add-device-sheet";
+import { ChildArchive } from "./child-archive";
 import { EditBabySheet } from "./edit-baby-sheet";
 import { PasskeysSheet } from "./passkeys-sheet";
 import { Sheet } from "./sheet";
 import { SignOutButton } from "./sign-out-button";
+import { UnassignedEntries } from "./unassigned-entries";
 
 const InstallAppSection = () => {
   const { canInstall, install, isInstalled } = useInstallPrompt();
@@ -81,6 +84,7 @@ const PROFILE_QUERY = `
   query ProfileData {
     me { id email name }
     myHousehold { id inviteCode }
+    archivedBabies { id name } canManageBabies
     myBabies { id name birthDate birthWeightG gender }
     householdMembers { id email name }
   }
@@ -451,6 +455,8 @@ const ProfileContent = ({
         </div>
       </section>
 
+      {me && <UnassignedEntries active={babies} userId={me.id} />}
+
       {/* Baby */}
       {babies.length > 0 && (
         <section>
@@ -690,6 +696,25 @@ const ProfileContent = ({
         </div>
       </section>
 
+      <section>
+        <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-neutral-400">
+          Account and privacy
+        </h3>
+        <div className="divide-y divide-neutral-200 rounded-xl bg-neutral-50 px-4">
+          <Link
+            className="flex min-h-11 items-center text-sm font-medium text-primary-ink"
+            href="/privacy"
+          >
+            Privacy policy
+          </Link>
+          <Link
+            className="flex min-h-11 items-center text-sm font-medium text-danger-500"
+            href="/account/delete"
+          >
+            Delete account
+          </Link>
+        </div>
+      </section>
       <SignOutButton onSignOut={onSignOut} />
     </div>
   );
@@ -712,6 +737,9 @@ export const ProfileSheet = ({
   >({});
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [removed, setRemoved] = useState<{ id: string; name: string }[] | null>(
+    null
+  );
   const [editingBaby, setEditingBaby] = useState<BabyInfo | null>(null);
   const [editBabyOpen, setEditBabyOpen] = useState(false);
   const [addDeviceOpen, setAddDeviceOpen] = useState(false);
@@ -722,18 +750,25 @@ export const ProfileSheet = ({
     if (!open) return;
     setLoading(true);
 
+    let generation = 0;
     const fetchProfile = async () => {
+      generation += 1;
+      const version = generation;
       try {
         const data = await gqlRequest<{
           householdMembers: UserInfo[];
-          me: UserInfo;
+          me: UserInfo | null;
+          archivedBabies: { id: string; name: string }[];
+          canManageBabies: boolean;
           myBabies: BabyInfo[];
           myHousehold: HouseholdInfo;
         }>(PROFILE_QUERY);
 
+        if (version !== generation) return;
         setMe(data.me);
         setHousehold(data.myHousehold);
         setBabies(data.myBabies);
+        setRemoved(data.canManageBabies ? data.archivedBabies : null);
         setMembers(data.householdMembers);
 
         // Fetch latest measurement for each baby
@@ -755,15 +790,22 @@ export const ProfileSheet = ({
             weightMap[baby.id] = null;
           }
         }
-        setLatestWeights(weightMap);
+        if (version === generation) setLatestWeights(weightMap);
       } catch {
         // Silently fail — profile is non-critical
       } finally {
-        setLoading(false);
+        if (version === generation) setLoading(false);
       }
     };
 
     fetchProfile();
+    const interval = setInterval(fetchProfile, 15_000);
+    window.addEventListener("focus", fetchProfile);
+    return () => {
+      generation += 1;
+      clearInterval(interval);
+      window.removeEventListener("focus", fetchProfile);
+    };
   }, [open, fetchKey]);
 
   const handleShareLink = useCallback(async () => {
@@ -833,20 +875,29 @@ export const ProfileSheet = ({
             <div className="h-8 w-8 animate-breathe rounded-full bg-primary-200" />
           </div>
         ) : (
-          <ProfileContent
-            me={me}
-            household={household}
-            babies={babies}
-            members={members}
-            latestWeights={latestWeights}
-            copied={copied}
-            onAddDevice={handleAddDeviceOpen}
-            onEditBaby={handleEditBaby}
-            onManagePasskeys={handlePasskeysOpen}
-            onShare={handleShareLink}
-            onSignOut={handleSignOut}
-            onUseAsStation={handleUseAsStation}
-          />
+          <>
+            <ProfileContent
+              me={me}
+              household={household}
+              babies={babies}
+              members={members}
+              latestWeights={latestWeights}
+              copied={copied}
+              onAddDevice={handleAddDeviceOpen}
+              onEditBaby={handleEditBaby}
+              onManagePasskeys={handlePasskeysOpen}
+              onShare={handleShareLink}
+              onSignOut={handleSignOut}
+              onUseAsStation={handleUseAsStation}
+            />
+            {removed && (
+              <ChildArchive
+                key={JSON.stringify(babies.map(({ id, name }) => [id, name]))}
+                active={babies}
+                removed={removed}
+              />
+            )}
+          </>
         )}
       </Sheet>
 

@@ -37,21 +37,11 @@ jobs:
       - run: pnpm typecheck
 
   build:
-    name: Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-      - run: pnpm build
-
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-
+    name: Build and exercise Rune
+    # Playwright 1.58 has no Chromium headless shell for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     services:
-      postgres:
+      postgres: &postgres
         image: postgres:17
         env:
           POSTGRES_DB: bubsie
@@ -64,6 +54,147 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+      mailpit:
+        image: axllent/mailpit
+        ports:
+          - 1025:1025
+          - 8025:8025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Install the Rune browser toolchain
+        run: |
+          rustup target add wasm32-unknown-unknown
+          sh apps/rune/scripts/install-wasm-bindgen.sh
+      - name: Check the shared app and browser host
+        working-directory: apps/rune
+        run: |
+          node --test scripts/testflight.test.mjs
+          cargo test --locked --manifest-path ../../crates/offline-sync/Cargo.toml
+          cargo clippy --locked --manifest-path ../../crates/offline-sync/Cargo.toml --all-targets -- -D warnings
+          cargo fmt --all --check
+          cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Test the shared app and the production canvas against local services
+        env:
+          DATABASE_URL: postgresql://bubsie:bubsie@localhost:5432/bubsie
+          BUBSIE_API_WEB_URL: http://localhost:3000
+          BUBSIE_API_SMTP_HOST: 127.0.0.1
+          BUBSIE_API_SMTP_FROM: noreply@localhost
+          BUBSIE_WEB_API_URL: http://localhost:4000/graphql
+          BUBSIE_TEST_WEB: http://localhost:3000
+          BUBSIE_TEST_SECOND_WEB: http://localhost:3001
+          BUBSIE_TEST_MAIL: http://127.0.0.1:8025
+        run: |
+          pnpm db:migrate
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE bubsie_second'
+          second_database="${DATABASE_URL%/*}/bubsie_second"
+          DATABASE_URL="$second_database" pnpm db:migrate
+          export BUBSIE_API_DATABASE_URL="$DATABASE_URL"
+          BUBSIE_API_JWT_SECRET="$(openssl rand -hex 32)"
+          export BUBSIE_API_JWT_SECRET
+          node apps/api/dist/index.js &
+          api=$!
+          BUBSIE_API_DATABASE_URL="$second_database" BUBSIE_API_WEB_URL="$BUBSIE_TEST_SECOND_WEB" \
+            BUBSIE_API_PORT=4001 BUBSIE_API_JWT_SECRET="$(openssl rand -hex 32)" node apps/api/dist/index.js &
+          second_api=$!
+          web=apps/web/.next/standalone/apps/web
+          ln -s "$PWD/apps/web/public" "$web/public"
+          ln -s "$PWD/apps/web/.next/static" "$web/.next/static"
+          HOSTNAME=127.0.0.1 PORT=3000 node "$web/server.js" &
+          server=$!
+          BUBSIE_WEB_API_URL=http://localhost:4001/graphql HOSTNAME=127.0.0.1 PORT=3001 node "$web/server.js" &
+          second_server=$!
+          trap 'kill "$api" "$server" "$second_api" "$second_server" || true' EXIT
+          for site in "$BUBSIE_TEST_WEB" "$BUBSIE_TEST_SECOND_WEB"; do
+            curl -fsS --retry-connrefused --retry 8 --retry-max-time 60 "$site/readyz"
+          done
+          TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --lib --features live-tests
+          BASE_URL="$BUBSIE_TEST_WEB" API_URL="$BUBSIE_WEB_API_URL" MAILPIT_URL="$BUBSIE_TEST_MAIL" \
+            pnpm exec playwright test --workers=2 --reporter=list
+
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Check Android and build the APK and release bundle
+        working-directory: apps/rune/android
+        run: |
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+          ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug assembleRelease bundleRelease
+      - name: Keep the ARM64 test APK and unsigned release bundle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Bubsie-Android
+          path: |
+            apps/rune/android/build/outputs/apk/debug/Bubsie-debug.apk
+            apps/rune/android/build/outputs/bundle/release/Bubsie-release.aab
+          if-no-files-found: error
+          retention-days: 7
+
+  ios:
+    name: iOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Exercise UIKit and native passkey requests on the Mac runner
+        working-directory: apps/rune
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+          TZ: America/New_York
+        run: |
+          rustup target add aarch64-apple-ios-macabi
+          cargo test --locked --target aarch64-apple-ios-macabi --lib
+      - name: Package simulator and unsigned device apps with Xcode
+        working-directory: apps/rune
+        run: |
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+          python3 scripts/ios.py --target sim --out target/simulator
+          codesign --verify --strict target/simulator/Bubsie.app
+          test -s target/simulator/Bubsie.app/Assets.car
+          python3 scripts/ios.py --target device --release --ipa --out target/device
+          plutil -lint target/device/Bubsie.app/Info.plist target/device/Bubsie.app/PrivacyInfo.xcprivacy
+          test -s target/device/Bubsie.app/Assets.car
+          unzip -t target/device/Bubsie.ipa
+          archive=target/device/Bubsie.xcarchive
+          plutil -lint "$archive/Info.plist"
+          executable="$archive/Products/Applications/Bubsie.app/Bubsie"
+          symbols="$archive/dSYMs/Bubsie.app.dSYM"
+          uuid=$(xcrun dwarfdump --uuid "$executable" | awk '{print $2}')
+          test -n "$uuid"
+          test "$uuid" = "$(xcrun dwarfdump --uuid "$symbols" | awk '{print $2}')"
+      - name: Preserve the simulator executable and codesign files
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: apps/rune/target
+        run: ditto -c -k --keepParent simulator/Bubsie.app Bubsie-Simulator.zip
+      - name: Keep the ARM64 simulator app and unsigned device IPA
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Bubsie-iOS
+          path: |
+            apps/rune/target/Bubsie-Simulator.zip
+            apps/rune/target/device/Bubsie.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres: *postgres
 
     env:
       DATABASE_URL: postgresql://bubsie:bubsie@localhost:5432/bubsie

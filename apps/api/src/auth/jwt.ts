@@ -5,12 +5,17 @@ import { config } from "../env";
 const secret = new TextEncoder().encode(config.jwtSecret);
 
 export interface JwtPayload {
+  caregiver?: boolean;
   sub: string;
   email: string;
 }
 
-export const signToken = (userId: string, email: string): Promise<string> =>
-  new SignJWT({ email })
+export const signToken = (
+  userId: string,
+  email: string,
+  caregiver = true
+): Promise<string> =>
+  new SignJWT({ caregiver, email })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
     .setIssuedAt()
@@ -23,6 +28,7 @@ export const verifyToken = async (
   try {
     const { payload } = await jwtVerify(token, secret);
     return {
+      caregiver: payload.caregiver === true,
       email: payload.email as string,
       sub: payload.sub as string,
     };

@@ -1,6 +1,6 @@
 import { test as base, expect } from "@playwright/test";
 
-import { clearMailpit, extractMagicLinkToken } from "./mailpit";
+import { extractMagicLinkToken } from "./mailpit";
 
 /**
  * Extended Playwright test fixture that provides magic-link authentication
@@ -15,9 +15,6 @@ export const test = base.extend<{
 }>({
   signInWithMagicLink: async ({ page }, use) => {
     const signIn = async (email: string) => {
-      // Clear previous emails
-      await clearMailpit();
-
       // Navigate to login
       await page.goto("/auth/login");
       await page.getByPlaceholder("you@example.com").fill(email);
@@ -42,6 +39,7 @@ export const test = base.extend<{
   },
 
   testEmail: async ({}, use) => {
+    // Each test reads its own recipient. Other workers may still need their links.
     const id = Math.random().toString(36).slice(2, 10);
     await use(`test-${id}@bubsie.test`);
   },

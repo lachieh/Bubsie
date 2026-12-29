@@ -1,6 +1,5 @@
 import type { BabyEvent } from "./baby-context";
-
-const DURATION_EVENT_TYPES = new Set(["feed", "pump", "sleep"]);
+import { parseMeta } from "./event-meta";
 
 export interface TimeRange {
   end: number;
@@ -17,8 +16,18 @@ export function dayRange(date: Date): TimeRange {
   return { end: end.getTime(), start: start.getTime() };
 }
 
+export type EntryShape = "instant" | "span";
+
+export function entryShape(type: string, method?: unknown): EntryShape {
+  if (type === "sleep" || type === "pump") return "span";
+  if (type === "feed") return method === "solid" ? "instant" : "span";
+  return "instant";
+}
+
 export function isDurationEvent(event: BabyEvent): boolean {
-  return DURATION_EVENT_TYPES.has(event.type);
+  const method =
+    event.type === "feed" ? parseMeta(event.metadata).method : undefined;
+  return entryShape(event.type, method) === "span";
 }
 
 function effectiveEnd(event: BabyEvent, now: number): number {
@@ -52,14 +61,6 @@ export function eventsOverlappingDay(
   return events.filter((event) => eventOverlapsRange(event, range, now));
 }
 
-export type EntryShape = "instant" | "span";
-
-export function entryShape(type: string, method?: unknown): EntryShape {
-  if (type === "sleep" || type === "pump") return "span";
-  if (type === "feed") return method === "solid" ? "instant" : "span";
-  return "instant";
-}
-
 export type TimeChoice =
   | { kind: "ago"; minutes: number }
   | { kind: "at"; local: string };
@@ -73,6 +74,7 @@ interface StoredTiming {
 
 export interface EntryTiming {
   end: TimeChoice;
+  existing?: boolean;
   running: boolean;
   start: TimeChoice;
   /** The saved times, kept verbatim until a timing field changes. */
@@ -88,6 +90,9 @@ export function changeTiming(
 }
 
 export type TimingField = "start" | "end";
+
+export const instantEdge = (timing: EntryTiming): TimingField =>
+  timing.existing ? "start" : "end";
 
 export type ResolvedTiming =
   | { ok: true; endedAt: string | null; startedAt: string }
@@ -129,15 +134,16 @@ export function resolveEntryTiming(
   now = Date.now()
 ): ResolvedTiming {
   if (timing.stored) return { ok: true, ...timing.stored };
-  const end = resolveTime(timing.end, now);
 
   if (shape === "instant") {
-    const error = pastTimeError(timing.end, now);
-    if (error) return fail("end", error);
-    const iso = new Date(end).toISOString();
+    const edge = instantEdge(timing);
+    const error = pastTimeError(timing[edge], now);
+    if (error) return fail(edge, error);
+    const iso = new Date(resolveTime(timing[edge], now)).toISOString();
     return { endedAt: iso, ok: true, startedAt: iso };
   }
 
+  const end = resolveTime(timing.end, now);
   const start = resolveTime(timing.start, now);
   if (!Number.isFinite(start)) return fail("start", "Pick a start time.");
   if (start > now + FUTURE_TOLERANCE_MS) {
@@ -164,14 +170,14 @@ export function timingFromEvent(
     kind: "at",
     local: toLocalInput(event.startedAt),
   };
-  if (shape === "instant") {
-    return { end: start, running: false, start, stored };
+  const saved = { existing: true, start, stored };
+  if (event.endedAt) {
+    const end: TimeChoice = { kind: "at", local: toLocalInput(event.endedAt) };
+    return { ...saved, end, running: false };
   }
-  if (!event.endedAt) {
-    return { end: NOW, running: true, start, stored };
-  }
-  const end: TimeChoice = { kind: "at", local: toLocalInput(event.endedAt) };
-  return { end, running: false, start, stored };
+  return shape === "instant"
+    ? { ...saved, end: start, running: false }
+    : { ...saved, end: NOW, running: true };
 }
 
 export function durationWithinRange(

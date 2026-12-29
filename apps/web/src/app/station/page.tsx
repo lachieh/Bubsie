@@ -111,6 +111,12 @@ export default function StationPage() {
         <div className="h-8 w-8 animate-breathe rounded-full bg-primary-200" />
       </div>
     );
+  } else if (!baby) {
+    mainContent = (
+      <p className="p-6 text-center">
+        Waiting for a caregiver to add or restore a child.
+      </p>
+    );
   } else if (tileCount === 0) {
     mainContent = <EmptyState onOpenSettings={handleOpenSettings} />;
   } else {

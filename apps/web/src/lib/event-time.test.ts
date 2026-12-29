@@ -1,4 +1,5 @@
 import type { BabyEvent } from "./baby-context";
+import { isRunning } from "./event-outbox";
 import {
   changeTiming,
   dayRange,
@@ -6,6 +7,7 @@ import {
   entryShape,
   eventOverlapsRange,
   eventsOverlappingDay,
+  instantEdge,
   logTimes,
   pastTimeError,
   resolveEntryTiming,
@@ -98,6 +100,34 @@ describe("event time ranges", () => {
     ).toStrictEqual([]);
   });
 
+  it("never turns instant entries without an end time into running timers", () => {
+    const start = new Date(2026, 7, 14, 23, 30);
+    const nextDay = new Date(2026, 7, 15, 8);
+    for (const type of ["feed", "note", "diaper"]) {
+      const point = event({
+        type,
+        endedAt: null,
+        metadata: type === "feed" ? JSON.stringify({ method: "solid" }) : "{}",
+        startedAt: start.toISOString(),
+      });
+      expect(isRunning(point)).toBeFalsy();
+      expect(eventsOverlappingDay([point], start)).toStrictEqual([point]);
+      expect(eventsOverlappingDay([point], nextDay)).toStrictEqual([]);
+      expect(durationWithinRange(point, dayRange(start))).toBe(0);
+    }
+    for (const method of ["breast", "bottle", "formula"]) {
+      expect(
+        isRunning(
+          event({
+            type: "feed",
+            endedAt: null,
+            metadata: JSON.stringify({ method }),
+          })
+        )
+      ).toBeTruthy();
+    }
+  });
+
   it("ignores invalid negative durations", () => {
     const sleep = event({
       endedAt: "2026-08-14T09:00:00.000Z",
@@ -125,7 +155,7 @@ describe("entry timing", () => {
   const now = new Date("2026-08-14T12:00:00Z").getTime();
   const minutesAgo = (m: number) => new Date(now - m * 60_000).toISOString();
 
-  it("treats bottle, formula and solid feeds as instant and breast as a span", () => {
+  it("times milk feeds and treats solids as a single moment", () => {
     expect(entryShape("feed", "bottle")).toBe("span");
     expect(entryShape("feed", "formula")).toBe("span");
     expect(entryShape("feed", "solid")).toBe("instant");
@@ -232,10 +262,33 @@ describe("entry timing", () => {
       )
     ).toStrictEqual({
       end: { kind: "at", local: toLocalInput(minutesAgo(10)) },
+      existing: true,
       running: false,
       start: { kind: "at", local: toLocalInput(minutesAgo(30)) },
       stored: { endedAt: minutesAgo(10), startedAt: minutesAgo(30) },
     });
+  });
+
+  it("files an existing meal under its start and keeps its recorded end", () => {
+    const meal = { endedAt: minutesAgo(10), startedAt: minutesAgo(30) };
+    const at = (iso: string) => ({
+      kind: "at" as const,
+      local: toLocalInput(iso),
+    });
+    const opened = timingFromEvent(meal, "instant");
+    expect(opened[instantEdge(opened)]).toStrictEqual(at(meal.startedAt));
+
+    const earlier = changeTiming(opened, { start: at(minutesAgo(40)) });
+    const minute = (iso: string | null) => iso && toLocalInput(iso);
+    const span = resolveEntryTiming("span", earlier, now);
+    if (!span.ok) throw new Error(span.message);
+    expect(minute(span.startedAt)).toBe(toLocalInput(minutesAgo(40)));
+    expect(minute(span.endedAt)).toBe(toLocalInput(meal.endedAt));
+
+    const instant = resolveEntryTiming("instant", earlier, now);
+    if (!instant.ok) throw new Error(instant.message);
+    expect(minute(instant.startedAt)).toBe(toLocalInput(minutesAgo(40)));
+    expect(instant.endedAt).toBe(instant.startedAt);
   });
 
   it("reads a saved running span back as running", () => {

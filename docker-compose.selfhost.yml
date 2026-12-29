@@ -34,6 +34,7 @@ services:
       BUBSIE_API_SMTP_USER: ${BUBSIE_API_SMTP_USER:-}
       BUBSIE_API_SMTP_PASS: ${BUBSIE_API_SMTP_PASS:-}
       BUBSIE_API_SMTP_FROM: ${BUBSIE_API_SMTP_FROM:?set BUBSIE_API_SMTP_FROM}
+      BUBSIE_API_ANDROID_CERTIFICATE_SHA256:
     depends_on:
       postgres:
         condition: service_healthy
@@ -45,8 +46,11 @@ services:
       - "3000:3000"
     environment:
       BUBSIE_WEB_API_URL: ${BUBSIE_WEB_API_URL:?set BUBSIE_WEB_API_URL to the public API URL, ending in /graphql}
+      BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256:
+      BUBSIE_WEB_APPLE_TEAM_ID:
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

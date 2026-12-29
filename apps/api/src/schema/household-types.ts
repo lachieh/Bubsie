@@ -82,11 +82,13 @@ export const BabyEventType = builder.objectRef<{
   metadata: unknown;
   startedAt: Date;
   type: string;
+  version: number;
 }>("BabyEvent");
 
 BabyEventType.implement({
   fields: (t) => ({
     babyId: t.exposeString("babyId"),
+    version: t.exposeInt("version", { nullable: false }),
     createdAt: t.field({
       resolve: (parent) => parent.createdAt.toISOString(),
       type: "String",

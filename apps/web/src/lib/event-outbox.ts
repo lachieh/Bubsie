@@ -13,9 +13,12 @@
  * changes the server has not yet confirmed.
  */
 
+import { isDurationEvent } from "./event-time";
+
 export type SyncState = "pending" | "failed";
 
 export interface BabyEvent {
+  babyId?: string;
   id: string;
   type: string;
   startedAt: string;
@@ -24,10 +27,8 @@ export interface BabyEvent {
   syncState?: SyncState;
 }
 
-/** A timer still going. Diapers are instant, though older ones were saved
- * without an end. */
 export const isRunning = (event: BabyEvent) =>
-  event.endedAt === null && event.type !== "diaper";
+  event.endedAt === null && isDurationEvent(event);
 
 export interface EventChanges {
   startedAt?: string;
@@ -80,12 +81,16 @@ export interface EventsState {
   source: "none" | "device" | "server";
   outbox: Record<string, OutboxEntry>;
   hidden: string[];
-  lastWriteAt: number;
 }
 
 export type EventsAction =
-  | { type: "loaded"; events: BabyEvent[]; requestedAt?: number }
+  | {
+      type: "loaded";
+      events: BabyEvent[];
+      confirmedDuringRead?: ReadonlySet<string>;
+    }
   | { type: "restored"; events: BabyEvent[] }
+  | { type: "assign"; id: string; babyId: string }
   | { type: "create"; event: BabyEvent }
   | { type: "update"; id: string; changes: EventChanges; eventType?: string }
   | { type: "delete"; id: string }
@@ -97,7 +102,6 @@ export type EventsAction =
       id: string;
       requestId: string;
       result: BabyEvent | null;
-      at?: number;
     }
   | {
       type: "send-failed";
@@ -114,7 +118,6 @@ export type EventsAction =
 
 export const initialEventsState: EventsState = {
   hidden: [],
-  lastWriteAt: 0,
   outbox: {},
   server: [],
   source: "none",
@@ -363,14 +366,30 @@ const readyWhere = (
   return next;
 };
 
-const wroteAt = (
-  before: EventsState,
-  after: EventsState,
-  at: number | undefined
-): EventsState =>
-  after !== before && at !== undefined && at > after.lastWriteAt
-    ? { ...after, lastWriteAt: at }
-    : after;
+const reconcile = (
+  server: BabyEvent[],
+  { events, confirmedDuringRead }: Extract<EventsAction, { type: "loaded" }>
+) => {
+  if (!confirmedDuringRead?.size) return events;
+  return [
+    ...server.filter((event) => confirmedDuringRead.has(event.id)),
+    ...events.filter((event) => !confirmedDuringRead.has(event.id)),
+  ];
+};
+
+const assignChild = (
+  state: EventsState,
+  action: Extract<EventsAction, { type: "assign" }>
+) => {
+  const entry = state.outbox[action.id];
+  if (!entry || entry.op !== "create" || entry.event.babyId || !action.babyId)
+    return state;
+  return putEntry(state, {
+    ...entry,
+    event: { ...entry.event, babyId: action.babyId },
+    status: "ready",
+  });
+};
 
 export const eventsReducer = (
   state: EventsState,
@@ -378,20 +397,19 @@ export const eventsReducer = (
 ): EventsState => {
   switch (action.type) {
     case "loaded": {
-      const stale =
-        action.requestedAt !== undefined &&
-        action.requestedAt < state.lastWriteAt;
-      if (stale) {
-        return state.source === "server"
-          ? state
-          : { ...state, source: "server" };
-      }
-      return { ...state, server: action.events, source: "server" };
+      return {
+        ...state,
+        server: reconcile(state.server, action),
+        source: "server",
+      };
     }
     case "restored": {
       return state.source === "server"
         ? state
         : { ...state, server: action.events, source: "device" };
+    }
+    case "assign": {
+      return assignChild(state, action);
     }
     case "create": {
       return putEntry(state, newEntry(action.event, "create", {}));
@@ -418,10 +436,9 @@ export const eventsReducer = (
       return startSend(state, action.id, action.requestId);
     }
     case "send-ok": {
-      const next = onReply(state, action.id, action.requestId, (entry) =>
+      return onReply(state, action.id, action.requestId, (entry) =>
         settle(state, entry, action.result)
       );
-      return wroteAt(state, next, action.at);
     }
     case "send-failed": {
       return onReply(state, action.id, action.requestId, (entry) =>

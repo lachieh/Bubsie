@@ -1,4 +1,5 @@
 import type { BabyEvent } from "@/lib/baby-context";
+import { isDurationEvent } from "@/lib/event-time";
 
 export interface WeekEventsResponse {
   eventsOverlappingRange: BabyEvent[];
@@ -49,8 +50,6 @@ export function weekDayIndex(date: Date, weekStart: Date): number {
   return Math.round((day - start) / MS_PER_DAY);
 }
 
-const INSTANT_TYPES = new Set(["diaper", "note"]);
-
 export interface WeekMark {
   id: string;
   event: BabyEvent;
@@ -73,7 +72,7 @@ interface Span {
 function resolveSpan(event: BabyEvent, now: number): Span | null {
   const start = new Date(event.startedAt).getTime();
   if (!Number.isFinite(start)) return null;
-  if (INSTANT_TYPES.has(event.type)) {
+  if (!isDurationEvent(event)) {
     return { end: start, running: false, start };
   }
   if (event.endedAt === null) {

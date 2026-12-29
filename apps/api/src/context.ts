@@ -1,5 +1,6 @@
-import { db } from "@bubsie/db";
+import { db, users } from "@bubsie/db";
 import type { Database } from "@bubsie/db";
+import { eq } from "drizzle-orm";
 import type { YogaInitialContext } from "graphql-yoga";
 
 import { verifyToken } from "./auth/jwt";
@@ -18,7 +19,18 @@ export const createContext = async (
 
   if (header?.startsWith("Bearer ")) {
     const token = header.slice(7);
-    currentUser = await verifyToken(token);
+    const verified = await verifyToken(token);
+    if (verified) {
+      // A deleted account must lose access before its last JWT expires.
+      const [active] = await db
+        .select({ email: users.email, sub: users.id })
+        .from(users)
+        .where(eq(users.id, verified.sub))
+        .limit(1);
+      currentUser = active
+        ? { ...active, caregiver: verified.caregiver }
+        : null;
+    }
   }
 
   return { currentUser, db };

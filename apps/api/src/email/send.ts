@@ -12,11 +12,33 @@ const transport = createTransport({
   secure: config.smtpPort === 465,
 });
 
+const verificationLink = (token: string, rune: boolean, join?: string) => {
+  const url = new URL(rune ? "/rune" : "/auth/verify", config.webUrl);
+  url.searchParams.set("token", token);
+  if (join) url.searchParams.set("join", join);
+  return url.href;
+};
+
+export const sendDeletionCode = async (email: string, code: string) => {
+  await transport.sendMail({
+    from: config.smtpFrom,
+    subject: "Confirm account deletion in Bubsie",
+    text: [
+      "You requested permanent deletion of your Bubsie account.",
+      `Your account deletion code is ${code}. It expires in 15 minutes.`,
+      "Return to Bubsie to enter this code and confirm deletion. This will permanently remove your entries and measurements, including those shared with other caregivers.",
+      "If you didn’t request this, ignore this message. Your account will stay active. Never share this code.",
+    ].join("\n\n"),
+    to: email,
+  });
+};
+
 export const sendMagicLinkEmail = async (
   email: string,
-  token: string
+  token: string,
+  rune = false
 ): Promise<void> => {
-  const link = `${config.webUrl}/auth/verify?token=${token}`;
+  const link = verificationLink(token, rune);
 
   await transport.sendMail({
     from: config.smtpFrom,
@@ -35,9 +57,10 @@ export const sendMagicLinkEmail = async (
 export const sendPartnerInviteEmail = async (
   email: string,
   token: string,
-  inviteCode: string
+  inviteCode: string,
+  rune = false
 ): Promise<void> => {
-  const link = `${config.webUrl}/auth/verify?token=${token}&join=${inviteCode}`;
+  const link = verificationLink(token, rune, inviteCode);
 
   await transport.sendMail({
     from: config.smtpFrom,

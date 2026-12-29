@@ -80,6 +80,15 @@ describe(fullyCoveredDays, () => {
     expect(fullyCoveredDays({ events, limit: 3, maxDays: 14, today })).toBe(4);
   });
 
+  it("does not count days between an older running timer and the recent page", () => {
+    const events = [
+      at(new Date(2026, 10, 21, 9)),
+      { ...at(new Date(2026, 10, 10, 12)), type: "sleep" },
+      at(new Date(2026, 10, 19, 12)),
+    ];
+    expect(fullyCoveredDays({ events, limit: 2, maxDays: 14, today })).toBe(2);
+  });
+
   it("never exceeds the requested window or drops below today", () => {
     const old = [
       at(new Date(2026, 9, 1), "1"),

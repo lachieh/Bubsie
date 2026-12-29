@@ -24,6 +24,15 @@ const event = (
 const detail = (e: BabyEvent) => formatEventParts(e).detail;
 
 describe("duration text", () => {
+  it("shows just the meal time when a timed feed was changed to solid", () => {
+    const meal = event("feed", { foodDesc: "Pear", method: "solid" }, 20);
+    expect(detail(meal)).toBe("Solid, pear");
+    expect(formatEventTimes(meal)).toMatchObject({
+      distinctEnd: null,
+      inProgress: false,
+    });
+  });
+
   it("uses min under an hour and h/m above", () => {
     expect(formatDuration(at(0), at(20), "feed")).toBe("20 min");
     expect(formatDuration(at(0), at(90), "sleep")).toBe("1h 30m");

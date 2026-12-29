@@ -1,0 +1,59 @@
+{
+  "updated": "December 29, 2026",
+  "contact": "accounts@hellotimber.com",
+  "intro": "Hellotimber, LLC operates Bubsie, a shared baby care log for parents and caregivers. This policy explains how the Bubsie apps and the service at bubsie.app handle your family’s information.",
+  "sections": [
+    {
+      "title": "Who can see your log",
+      "paragraphs": [
+        "You and the caregivers who join your family can see each other’s names and email addresses. Everyone in the family can view the baby profiles, care entries, notes and growth measurements, and can make changes to the shared log.",
+        "A station you pair can use your account to read and record care. Only share invitations and pairing codes with people you trust. Sign out of shared devices when you finish using them."
+      ]
+    },
+    {
+      "title": "What we collect and why",
+      "paragraphs": [
+        "We use your email address, account ID and any name you provide to identify you, sign you in and connect you to your family. We use an invited caregiver’s email address to send their invitation.",
+        "You choose what to record. A baby’s profile includes a name and birth date, and can include gender and birth weight. Care entries can include feeds, sleep, diapers, pumping, times, amounts, notes and who logged them. Growth records can include weight, length and head circumference. We use these details to sync your log, run timers and show history, summaries and growth charts.",
+        "Bubsie is for adult caregivers. Only enter information about children whose care you are authorized to manage. A nickname is enough for a baby profile."
+      ]
+    },
+    {
+      "title": "Sign-in and device storage",
+      "paragraphs": [
+        "We use email links, verification codes, session identifiers and device pairing records to control access. If you add a passkey, we keep its public key, credential ID, device type, backup status, use history and optional nickname. Your device handles face, fingerprint and PIN checks. Bubsie does not receive your biometric data or PIN.",
+        "The app and your browser store sign-in details, preferences, recent family data and unsent changes so you can reopen the log and record care offline. The app may sync in the background when you reconnect. Clearing app or browser data before syncing can erase unsent entries.",
+        "Widgets, notifications, Live Activities and shortcuts can show care information outside the app. People nearby may see a timer or hear a spoken answer. Review your device’s lock screen, notification and assistant settings before using these features on a shared device. Your device provider processes voice requests under its own privacy policy."
+      ]
+    },
+    {
+      "title": "Services we use",
+      "paragraphs": [
+        "The hosting service processes requests, including your IP address and technical details needed to deliver the app. Our email service processes addresses and message contents to deliver sign-in links, invitations and account deletion codes. If you contact support, we use your address and message to respond.",
+        "Bubsie does not sell family data, use it for advertising or track you across other apps and websites. We may disclose information when required by law."
+      ]
+    },
+    {
+      "title": "If you use your own server",
+      "paragraphs": [
+        "Your selected server stores your account and family log. Its operator controls hosting, email delivery, access, backups and retention. Ask the operator about their practices or to exercise your privacy rights. If you redirect a station through another server, that server receives the pairing code and the address of the server you select."
+      ]
+    },
+    {
+      "title": "Your choices and account deletion",
+      "paragraphs": [
+        "You can review the log, edit profiles and entries, remove entries and measurements, and revoke passkeys in Bubsie. Removing a child from the family list archives the profile and history so a caregiver can restore them. We keep removal and restoration dates with the profile so timers recorded offline stop at the right time. Uninstalling the app does not delete your account.",
+        "We keep account and care records until you delete them. To prevent duplicate or lost changes when devices reconnect, the server also keeps a record of sync requests. These records can include earlier versions of entries, even after you edit or remove them from the log. We delete the associated sync records when the caregiver who made the request or logged the entry deletes their account. We keep deletion markers with record IDs and version numbers until the child’s profile is permanently deleted.",
+        "Choose Delete account in your profile or settings, or open the account deletion page on your Bubsie server. Enter the code sent to your account email and confirm. Once confirmed, Bubsie deletes your account, sign-in records, entries and measurements from the active database and ends server access on all devices.",
+        "If another caregiver remains, they keep the baby profiles and the entries and measurements they created, including edits and notes you added to those records. The family’s invitation code changes. When the last caregiver deletes their account, Bubsie deletes the family, baby profiles and remaining records.",
+        "Deletion cannot recall emails or copies that others saved. Offline devices may still have local data. Clear app and browser data on those devices and remove any saved passkey from your password manager. Copies in server backups or technical logs may remain until the operator’s retention period ends."
+      ]
+    },
+    {
+      "title": "Questions or requests",
+      "paragraphs": [
+        "For the hosted service, contact Bubsie to request access, correction or deletion, withdraw consent, or ask about your privacy. We may need to verify your identity. Please keep baby details and sign-in codes out of support emails. We publish changes to this policy here and update the date above."
+      ]
+    }
+  ]
+}

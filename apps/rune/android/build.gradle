@@ -1,0 +1,100 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application' version '8.13.2'
+    id 'org.jetbrains.kotlin.android' version '2.2.21'
+}
+
+// Compile the Kotlin host and the Rust library from the very same Rune revision.
+def metadata = new JsonSlurper().parseText(providers.exec {
+    workingDir '..'
+    commandLine 'cargo', 'metadata', '--locked', '--format-version', '1', '--filter-platform', 'aarch64-linux-android'
+}.standardOutput.asText.get())
+def runeHost = new File(file(metadata.packages.find { it.name == 'rune' }.manifest_path).parentFile, 'android')
+def cargoOutput = file(metadata.target_directory)
+def targets = [
+    'arm64-v8a': 'aarch64-linux-android',
+    'x86_64': 'x86_64-linux-android',
+    'armeabi-v7a': 'armv7-linux-androideabi',
+]
+def abis = providers.gradleProperty('abis').getOrElse('arm64-v8a').split(',') as List
+if (!targets.keySet().containsAll(abis)) {
+    throw new GradleException("Choose Android ABIs from ${targets.keySet()}")
+}
+
+android {
+    namespace 'app.bubsie.mobile'
+    compileSdk 36
+    buildToolsVersion "36.0.0"
+    ndkVersion '29.0.14206865'
+
+    defaultConfig {
+        applicationId 'app.bubsie.mobile'
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        minSdk 26
+        targetSdk 36
+        versionCode providers.gradleProperty('buildNumber').getOrElse('1').toInteger()
+        versionName metadata.packages.find { it.name == 'bubsie' }.version
+        manifestPlaceholders = [webHost: providers.gradleProperty('webHost').getOrElse('bubsie.app')]
+        ndk { abiFilters.addAll(abis) }
+    }
+
+    sourceSets.main.java.srcDir(new File(runeHost, 'src/main/java'))
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                new File(runeHost, 'proguard-rules.pro'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+    testImplementation "junit:junit:4.13.2"
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+}
+
+def ndk = androidComponents.sdkComponents.ndkDirectory
+android.buildTypes.each { variant ->
+    def profile = variant.name == 'release' ? 'release' : 'debug'
+    def stage = layout.buildDirectory.dir("rust/${variant.name}")
+    def buildRust = tasks.register("build${variant.name.capitalize()}Rust") {
+        // Cargo tracks all Rust, embedded assets, and environment inputs.
+        doLast {
+            def bin = new File(ndk.get().asFile, 'toolchains/llvm/prebuilt').listFiles().find { it.isDirectory() }.toPath().resolve('bin')
+            def ext = System.getProperty('os.name').startsWith('Windows') ? '.cmd' : ''
+            delete stage
+            abis.each { abi ->
+                def target = targets[abi]
+                def compiler = target.replace('armv7-', 'armv7a-')
+                def cc = bin.resolve("${compiler}26-clang${ext}").toString()
+                def suffix = target.replace('-', '_')
+                providers.exec {
+                    workingDir '..'
+                    environment "CC_${suffix}", cc
+                    environment "AR_${suffix}", bin.resolve('llvm-ar').toString()
+                    environment "CARGO_TARGET_${suffix.toUpperCase()}_LINKER", cc
+                    commandLine 'cargo', 'build', '--locked', '--lib', '--target', target
+                    if (profile == 'release') args '--release'
+                }.result.get().assertNormalExitValue()
+                copy {
+                    from new File(cargoOutput, "${target}/${profile}/libbubsie.so")
+                    into stage.get().dir(abi)
+                }
+            }
+        }
+    }
+    android.sourceSets.getByName(variant.name).jniLibs.srcDir(stage)
+    tasks.configureEach {
+        if (name == "pre${variant.name.capitalize()}Build") dependsOn buildRust
+    }
+}

@@ -34,10 +34,10 @@ const setUp = async () => {
   });
 };
 
-const removeWorkers = async () => {
+const removeRootWorker = async () => {
   try {
-    const registrations = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(registrations.map((r) => r.unregister()));
+    const root = await navigator.serviceWorker.getRegistration("/");
+    await root?.unregister();
   } catch {
     /* nothing to remove */
   }
@@ -49,7 +49,7 @@ export const registerServiceWorker = () => {
   }
 
   if (process.env.NODE_ENV === "development") {
-    void removeWorkers();
+    void removeRootWorker();
     return;
   }
 

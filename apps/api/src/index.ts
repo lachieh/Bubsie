@@ -14,6 +14,7 @@ app.use(
   "/graphql",
   cors({
     credentials: true,
+    exposeHeaders: ["Date"],
     origin: (origin) => {
       if (origin === config.webUrl) return origin;
       return null;
@@ -27,6 +28,7 @@ const yoga = createApiYoga(createContext);
 
 app.on(["GET", "POST"], "/graphql", async (c) => {
   const response = await yoga.fetch(c.req.raw, {});
+  response.headers.set("Date", new Date().toUTCString());
   return new Response(response.body, {
     headers: response.headers,
     status: response.status,

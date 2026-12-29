@@ -28,9 +28,7 @@ internal class TimerStarterWidget : HomeWidget() {
         frame.begin(views, backdrop)
         val buttons = frame.view.actions.map { it to if (frame.hidden) Face.Ready else TimerTaps.face(it, taps[it.kind], now) }
         val plan = TimerLayout.plan(frame.width, frame.height - frame.top, buttons.size, frame.top)
-        val last = plan.buttons.last()
-        val painter = frame.painter(last.right - plan.buttons[0].left, last.bottom - plan.buttons[0].top, 1)
-        frame.image(views, R.id.drawing) { painter.buttons(buttons, plan, it, frame.hidden) }
+        val painter = frame.painter(plan.width, plan.height, buttons.size)
         views.removeAllViews(R.id.slots)
         fun slot(layout: Int, box: Box, set: RemoteViews.() -> Unit) {
             val slot = RemoteViews(context.packageName, layout)
@@ -44,6 +42,10 @@ internal class TimerStarterWidget : HomeWidget() {
         }
         buttons.forEachIndexed { i, (action, face) ->
             val box = plan.buttons[i]
+            // One drawing each, so a clock stays with its card if the launcher's view is a little small.
+            views.addView(R.id.slots, RemoteViews(context.packageName, R.layout.timer_button).apply {
+                frame.image(this, R.id.button) { painter.button(action, face, box, plan, it, frame.hidden) }
+            })
             fun send(op: Op, event: String? = null): PendingIntent {
                 val data = Uri.Builder().scheme("bubsie-timer").authority(frame.view.scope)
                     .appendPath(op.name).appendPath(action.kind).appendPath(event ?: "new").build()

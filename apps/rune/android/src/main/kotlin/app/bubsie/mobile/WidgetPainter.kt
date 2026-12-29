@@ -164,17 +164,11 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
         }
     }
 
-    fun buttons(actions: List<Pair<Action, Face>>, plan: TimerLayout.Plan, colors: Palette, hidden: Boolean): Drawing {
-        val first = plan.buttons.first()
-        val last = plan.buttons.last()
-        return draw(first.left, first.top, last.right - first.left, last.bottom - first.top) {
-            actions.forEachIndexed { i, (action, face) ->
-                val box = plan.buttons[i]
-                if (hidden || face == Face.Ready) button(action, box, plan, colors, hidden)
-                else card(action, face, box, plan, colors)
-            }
+    fun button(action: Action, face: Face, box: Box, plan: TimerLayout.Plan, colors: Palette, hidden: Boolean) =
+        draw(box.left, box.top, box.width, box.height) {
+            if (hidden || face == Face.Ready) button(action, box, plan, colors, hidden)
+            else card(action, face, box, plan, colors)
         }
-    }
 
     private fun Canvas.button(action: Action, box: Box, plan: TimerLayout.Plan, colors: Palette, hidden: Boolean) {
         val ink = colors.ink(action.kind)

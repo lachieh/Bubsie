@@ -17,6 +17,8 @@ the keyboard. Use [src/platform](src/platform) and the native hosts for
 OS integrations. Send their actions through [src/app](src/app) so they
 follow the same validation, offline saving and sync rules as the screens.
 
+See [Caregiver queries](ASSISTANT.md) for spoken answers, handovers and undo.
+
 Run the commands below from the repository root. Use a current stable Rust
 toolchain (1.99 or newer) with rustup. Cargo pins Rune and its dependencies in
 `Cargo.lock`. The first build fetches the pinned Git revision.
@@ -206,10 +208,10 @@ Screen or hold the Dynamic Island to stop a timer or switch nursing sides.
 On iOS 18 or later, open Control Center → Add a Control → Bubsie for Start
 sleep and Log wet diaper.
 
-The local `answer()` in [shortcuts.rs](src/app/shortcuts.rs) is temporary.
-“What did I miss” counts events started in the past four hours. Once the
-handover branch lands, follow `apps/rune/ASSISTANT.md` to route questions
-through `Log.ask` and return `Answer.spoken`.
+Care questions use [the shared assistant](ASSISTANT.md) with the selected
+baby’s recent logs, pending changes, device time zone and volume preference.
+“What did I miss” starts at your last recorded entry. Answers can omit older
+history and changes that haven’t synced to this device.
 
 ### TestFlight
 

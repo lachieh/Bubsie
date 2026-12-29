@@ -123,6 +123,8 @@ impl State {
         if self.station_note
             && self.page == Page::Station
             && self.log(Event {
+                logged_by_id: None,
+                created_at: None,
                 id: Id::new_v4(),
                 baby_id,
                 started_at: self.now,
@@ -149,6 +151,8 @@ impl State {
         };
         let details = self.suggested(kind, &self.events());
         let event = Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id,
             started_at: self.now,
@@ -158,7 +162,7 @@ impl State {
         self.log(event);
     }
 
-    pub(super) fn log(&mut self, event: Event) -> bool {
+    pub(super) fn log(&mut self, mut event: Event) -> bool {
         if !self.ready() || Some(event.baby_id) != self.journal.selected {
             self.warn("Wait for your baby’s recent logs to load.");
             return false;
@@ -176,6 +180,8 @@ impl State {
         }
         self.variants.remove(&kind);
         let action = if event.running() { "started" } else { "logged" };
+        event.logged_by_id = self.journal.profile.as_ref().map(|profile| profile.me.id);
+        event.created_at = Some(self.now);
         self.journal.queue(Change::Create(event), self.now);
         self.persist();
         self.toast(format!("{} {action}", kind.label()), Some(Undo::Logged(id)));

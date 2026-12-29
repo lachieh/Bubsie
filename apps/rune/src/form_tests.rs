@@ -22,6 +22,8 @@ fn changing_only_notes_preserves_recorded_milliseconds_and_millilitres() {
         ..Default::default()
     };
     let original = Event {
+        logged_by_id: None,
+        created_at: None,
         id: Id::new_v4(),
         baby_id: Id::new_v4(),
         started_at: now() - TimeDelta::minutes(8),
@@ -57,6 +59,8 @@ fn edits_keep_legacy_timing_until_a_time_control_changes() {
         (Kind::Feed, now(), Some(now())),
     ] {
         let original = Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id: Id::new_v4(),
             started_at: start,
@@ -203,6 +207,8 @@ fn only_recent_stopped_timers_prompt_in_order_of_completion() {
     let mut s = State::default();
     scenes::today(&mut s);
     let pump = |started, ended| Event {
+        logged_by_id: None,
+        created_at: None,
         id: Id::new_v4(),
         baby_id: s.journal.selected.unwrap(),
         started_at: s.now - TimeDelta::minutes(started),

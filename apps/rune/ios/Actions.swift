@@ -155,7 +155,7 @@ struct AskCare: AppIntent {
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
   @Parameter(title: "Question") var question: Question
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run(question.rawValue)
+    let answer = await Journal.run(question.rawValue, TimeZone.current.identifier)
     return .result(value: answer, dialog: "\(answer)")
   }
 }

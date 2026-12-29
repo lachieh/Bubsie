@@ -1,6 +1,5 @@
-use super::{Details, Event, Id, Kind, Side, State, local_day};
-use crate::model::{Feed, duration};
-use chrono::TimeDelta;
+use super::{Details, Event, Id, Kind, Side, State};
+use crate::assistant::{Data, Feed, Log, Query, Timer};
 
 fn breast(event: &Event) -> Option<Side> {
     match event.details {
@@ -12,55 +11,47 @@ fn breast(event: &Event) -> Option<Side> {
     }
 }
 
-fn answer(state: &State, events: &[Event], question: &str) -> String {
-    let elapsed = |e: &Event| duration((state.now - e.started_at).max(TimeDelta::zero()));
-    match question {
-        "lastFeed" => events.iter().find(|e| e.kind() == Kind::Feed).map_or_else(
-            || "No recent feed recorded.".into(),
-            |e| format!("The last feed started {} ago.", elapsed(e)),
-        ),
-        "lastSide" => events.iter().find_map(breast).map_or_else(
-            || "No recent side recorded.".into(),
-            |s| format!("Last breastfeed: {}.", s.label()),
-        ),
+fn answer(state: &State, question: &str, zone: &str) -> String {
+    let Some(profile) = &state.journal.profile else {
+        return "Open Bubsie and select a baby.".into();
+    };
+    let Ok(zone) = zone.parse() else {
+        return "Bubsie couldn’t read your time zone.".into();
+    };
+    let log = Log {
+        babies: &profile.my_babies,
+        caller: profile.me.id,
+        entries: &state.events(),
+        now: state.now,
+        zone,
+        ounces: state.journal.prefs.ounces,
+    };
+    let ask = |query| log.ask(state.journal.selected, query);
+    let unavailable = "Open Bubsie to refresh the selected baby’s logs.";
+    let query = match question {
+        "lastFeed" => Query::LastFeed,
+        "lastSide" => Query::LastSide,
+        "diapers" => Query::DiapersToday,
+        "missed" => Query::SinceLastEntry,
         "elapsed" => {
-            let timers: Vec<_> = events
-                .iter()
-                .filter(|e| e.running())
-                .map(|e| format!("{}: {}", e.kind().label(), elapsed(e)))
-                .collect();
-            if timers.is_empty() {
+            let mut active = Vec::new();
+            for kind in [Timer::Feed, Timer::Sleep, Timer::Pump] {
+                let Ok(answer) = ask(Query::Timer { kind }) else {
+                    return unavailable.into();
+                };
+                if matches!(answer.data, Data::Timer { .. }) {
+                    active.push(answer.spoken);
+                }
+            }
+            return if active.is_empty() {
                 "No timers running.".into()
             } else {
-                timers.join(". ")
-            }
+                active.join(" ")
+            };
         }
-        "diapers" => format!(
-            "Diapers today: {}.",
-            events
-                .iter()
-                .filter(|e| e.kind() == Kind::Diaper && local_day(e.started_at) == state.today())
-                .count()
-        ),
-        "missed" => {
-            let recent: Vec<_> = events
-                .iter()
-                .filter(|e| e.started_at >= state.now - TimeDelta::hours(4))
-                .collect();
-            let counts = Kind::ALL
-                .iter()
-                .map(|k| {
-                    format!(
-                        "{}: {}",
-                        k.label(),
-                        recent.iter().filter(|e| e.kind() == *k).count()
-                    )
-                })
-                .collect::<Vec<_>>();
-            format!("In the past four hours. {}.", counts.join(". "))
-        }
-        _ => "Unknown action.".into(),
-    }
+        _ => return "Unknown action.".into(),
+    };
+    ask(query).map_or_else(|_| unavailable.into(), |answer| answer.spoken)
 }
 
 impl State {
@@ -127,6 +118,8 @@ impl State {
         self.queue_stop(timer);
         self.journal.queue(
             crate::journal::Change::Create(Event {
+                logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
+                created_at: Some(self.now),
                 id: Id::new_v4(),
                 baby_id,
                 started_at: self.now,
@@ -197,11 +190,13 @@ impl State {
                     notes: None,
                 }
             }
-            _ => return answer(self, &self.events(), action),
+            _ => return answer(self, action, value),
         };
         let kind = details.kind();
         let instant = matches!(action, "milk" | "bottle" | "diaper");
         if self.log(Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id,
             started_at: self.now,
@@ -400,6 +395,11 @@ mod tests {
             .unwrap()
             .1;
         assert_eq!(breast(&feed), Some(Side::Right));
+        assert_eq!(
+            feed.logged_by_id,
+            Some(s.journal.profile.as_ref().unwrap().me.id)
+        );
+        assert_eq!(feed.created_at, Some(s.now));
         s.shortcut("stop", &feed.id.to_string());
         assert_eq!(s.journal.selected, Some(second));
         assert_eq!(s.care_timers().len(), 1);
@@ -422,8 +422,24 @@ mod tests {
         s.shortcut("stop", &id);
         assert!(s.events()[0].running());
         assert_eq!(s.events().iter().filter(|e| e.running()).count(), 1);
-        assert!(s.shortcut("lastSide", "").contains("Right"));
+        assert!(
+            s.shortcut("lastSide", "America/New_York")
+                .contains("the right")
+        );
     }
+    #[test]
+    fn questions_use_visible_entries_and_the_callers_last_entry() {
+        let mut s = State::default();
+        crate::scenes::today(&mut s);
+        let zone = "America/New_York";
+        s.shortcut("bottle", "90");
+        assert!(s.shortcut("lastFeed", zone).contains("90 ml"));
+        s.shortcut("diaper", "wet");
+        assert!(s.shortcut("diapers", zone).contains("Today Olive had"));
+        assert!(s.shortcut("missed", zone).contains("Since your last entry"));
+        assert!(s.shortcut("diapers", "invalid").contains("time zone"));
+    }
+
     #[test]
     fn direct_logs_are_finished_and_validate_amounts() {
         let mut s = State::default();
@@ -438,7 +454,13 @@ mod tests {
         s.shortcut("sleep", "");
         s.shortcut("pump", "");
         s.shortcut("finishSleep", "");
-        assert!(s.shortcut("elapsed", "").contains("Pump"));
-        assert!(!s.shortcut("elapsed", "").contains("Sleep"));
+        assert!(
+            s.shortcut("elapsed", "America/New_York")
+                .contains("pump timer")
+        );
+        assert!(
+            !s.shortcut("elapsed", "America/New_York")
+                .contains("sleep timer")
+        );
     }
 }

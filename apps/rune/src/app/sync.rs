@@ -14,6 +14,10 @@ use crate::{
     storage::{Local, Vault},
 };
 
+#[cfg(test)]
+#[path = "timer_transition_tests.rs"]
+mod timer_transition_tests;
+
 impl Request {
     fn changes_session(&self) -> bool {
         matches!(
@@ -345,14 +349,18 @@ impl State {
             changed |= super::shortcuts::bridge::poll(self, changed);
         }
         #[cfg(target_os = "android")]
-        if !self.widget_loading()
+        if let Some(engine) = &self.engine
+            && self.recovering()
+        {
+            crate::platform::clear_widget(&engine.inbox);
+        } else if !self.widget_loading()
             && (changed || self.now.timestamp() != previous.timestamp() || self.saving)
+            && let Some(engine) = &self.engine
         {
             let snapshot = serde_json::to_string(&self.widget()).unwrap_or_default();
-            if let Some(command) = crate::platform::exchange_widget(&snapshot)
-                && let Some((action, scope)) = command.split_once('\n')
-            {
-                changed |= self.widget_action(scope, action);
+            if let Some(command) = crate::platform::exchange_widget(&engine.inbox, &snapshot) {
+                self.handle_widget_command(&command);
+                changed = true;
             }
         }
         self.dispatch();
@@ -479,14 +487,7 @@ impl State {
     pub fn replay_pending(&self) -> bool {
         self.owner.is_some()
             && (matches!(&self.current, Some(Request::Write(op, _)) if self.journal.active_child(&op.change))
-                || self.journal.outbox.iter().any(|p| {
-                    p.error.is_none()
-                        && self.journal.active_child(&p.change)
-                        && self
-                            .journal
-                            .pending(p.change.event().id)
-                            .is_some_and(|head| head.id == p.id)
-                }))
+                || self.journal.replayable().next().is_some())
     }
 
     pub fn focused(&mut self, focused: bool) {
@@ -690,8 +691,10 @@ impl State {
             super::shortcuts::bridge::membership_changed(self);
             #[cfg(target_os = "android")]
             {
-                if old != self.journal.selected {
-                    let _ = crate::platform::exchange_widget("null");
+                if old != self.journal.selected
+                    && let Some(engine) = &self.engine
+                {
+                    crate::platform::clear_widget(&engine.inbox);
                 }
                 let mut controls = self.controls();
                 controls["receipts"] = serde_json::json!([]);
@@ -1174,6 +1177,11 @@ impl State {
                 }
             } else {
                 self.journal.reject(op.id, error.message());
+                if error.message().starts_with("SYNC_CONFLICT")
+                    && self.journal.active_child(&op.change)
+                {
+                    self.enqueue(Request::Recent(op.change.event().baby_id));
+                }
                 self.persist();
                 if self.journal.outbox.iter().any(|p| p.id == op.id) {
                     self.warn(if matches!(op.change, Change::Delete(_)) {

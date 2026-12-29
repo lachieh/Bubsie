@@ -4,7 +4,7 @@ use super::{copy, kit::*};
 use crate::{
     State,
     app::{Confirm, Page},
-    model::{Baby, Kind, Theme, User, age},
+    model::{Baby, Id, Kind, Theme, User, age, clock, local_day},
 };
 
 pub fn page(s: &State, p: Paint, screen: Page) -> El {
@@ -773,6 +773,40 @@ fn passkeys(s: &State, p: Paint) -> El {
         .child(section(p, "Add a passkey", enroll))
         .child(section(p, "Your passkeys", list))
 }
+
+fn conflict_detail(s: &State, id: Id) -> String {
+    let entries = s.journal.conflict_entries(id);
+    let [first, _, ..] = entries.as_slice() else {
+        return "This removes all unsynced changes to this entry on this device. The server copy will be kept.".into();
+    };
+    let child = s
+        .journal
+        .profile
+        .as_ref()
+        .and_then(|p| {
+            p.my_babies
+                .iter()
+                .chain(&p.archived_babies)
+                .find(|b| b.id == first.baby_id)
+        })
+        .map(|baby| format!(" for {}", baby.name))
+        .unwrap_or_default();
+    let mut detail = format!(
+        "This discards unsynced changes to {} linked {} entries{child}. The server copy will be kept.\n",
+        entries.len(),
+        first.kind().key()
+    );
+    for e in entries {
+        detail.push_str(&format!(
+            "\n{} at {} · {}",
+            local_day(e.started_at).format("%b %-d"),
+            clock(e.started_at),
+            e.description(&s.journal.prefs)
+        ));
+    }
+    detail
+}
+
 fn confirm(s: &State, p: Paint, action: Confirm) -> El {
     let account_detail;
     let (title, detail, button) = match action {
@@ -837,11 +871,14 @@ fn confirm(s: &State, p: Paint, action: Confirm) -> El {
             );
             ("Remove child?", account_detail.as_str(), "Continue")
         }
-        Confirm::Resolve(_) => (
-            "Discard local changes?",
-            "This removes all unsynced changes to this entry on this device. The server copy will be kept.",
-            "Discard local changes",
-        ),
+        Confirm::Resolve(id) => {
+            account_detail = conflict_detail(s, id);
+            (
+                "Discard local changes?",
+                account_detail.as_str(),
+                "Discard local changes",
+            )
+        }
         Confirm::Passkey(_) => (
             "Remove this passkey?",
             "You’ll still be able to sign in by email.",

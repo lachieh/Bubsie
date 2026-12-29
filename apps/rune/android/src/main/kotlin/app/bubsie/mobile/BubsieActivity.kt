@@ -24,8 +24,6 @@ import dev.rune.RuneActivity
 import java.util.concurrent.Executor
 
 class BubsieActivity : RuneActivity() {
-    fun exchangeWidget(snapshot: String): String? = CareWidget.exchange(this, snapshot)
-
     private external fun bindActivity()
     private external fun finishPasskey(id: Long, response: String?, error: String? = null)
 
@@ -49,9 +47,15 @@ class BubsieActivity : RuneActivity() {
     }
 
     override fun onResume() {
+        Controls.setResumed(this, true)
         super.onResume()
         Controls.render()
         CareWidget.refresh(this)
+    }
+
+    override fun onPause() {
+        Controls.setResumed(this, false)
+        super.onPause()
     }
 
     override fun onDestroy() {

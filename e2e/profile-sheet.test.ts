@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import { test, expect } from "./fixtures/auth";
 import { extractMagicLinkToken } from "./fixtures/mailpit";
 
@@ -10,7 +12,7 @@ const ADD_BABY = `
   }
 `;
 
-async function provisionBaby(token: string): Promise<void> {
+async function provisionBaby(token: string) {
   const post = (query: string, variables?: Record<string, unknown>) =>
     fetch(API_URL, {
       body: JSON.stringify({ query, variables }),
@@ -28,12 +30,13 @@ async function provisionBaby(token: string): Promise<void> {
     });
 
   await post(CREATE_HOUSEHOLD);
-  await post(ADD_BABY, {
+  const { addBaby } = await post(ADD_BABY, {
     birthDate: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 10),
     name: "Test Baby",
   });
+  return { firstId: addBaby.id, post };
 }
 
 test.describe("Profile sheet — overflow handling", () => {
@@ -311,31 +314,25 @@ test("a visible station resumes after the last child returns", async ({
   await expect(page.getByText("Test Baby", { exact: true })).toBeVisible();
 });
 
-test("unassigned offline timers remain hidden across reload until the caregiver assigns them", async ({
-  page,
-  signInWithMagicLink,
-  testEmail,
-}) => {
-  await signInWithMagicLink(testEmail);
-  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
-  if (!token) throw new Error("No token after sign-in");
-  await provisionBaby(token);
-  await page.goto("/dashboard");
-  await expect(
-    page.getByRole("heading", { name: "Log Activity" })
-  ).toBeVisible();
-  await page.evaluate(() => {
+async function seedUnassignedEntry(
+  page: Page,
+  type: "note" | "sleep" = "note"
+) {
+  await expect(page.getByRole("heading", { name: "Test Baby" })).toBeVisible();
+  return page.evaluate((eventType) => {
     const cache = Object.keys(localStorage).find(
       (key) => key.startsWith("bubsie_cache:") && key.endsWith(":baby")
     );
     if (!cache) throw new Error("Child cache missing");
     const id = crypto.randomUUID();
+    const startedAt = new Date().toISOString();
     const event = {
       id,
-      startedAt: new Date().toISOString(),
-      endedAt: null,
-      metadata: "{}",
-      type: "sleep",
+      startedAt,
+      endedAt: eventType === "note" ? startedAt : null,
+      metadata:
+        eventType === "note" ? JSON.stringify({ text: "First smile" }) : "{}",
+      type: eventType,
     };
     const entry = {
       event,
@@ -355,7 +352,24 @@ test("unassigned offline timers remain hidden across reload until the caregiver 
       `bubsie_outbox:${cache.split(":")[1]}:legacy`,
       JSON.stringify({ v: 1, hidden: [], outbox: { [id]: entry } })
     );
-  });
+    return id;
+  }, type);
+}
+
+test("unassigned offline timers remain hidden across reload until the caregiver assigns them", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  await provisionBaby(token);
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("heading", { name: "Log Activity" })
+  ).toBeVisible();
+  await seedUnassignedEntry(page, "sleep");
   await page.goto("/history/list");
   const empty = page.getByText(/Nothing logged yet/u);
   await expect(empty).toBeVisible();
@@ -374,4 +388,188 @@ test("unassigned offline timers remain hidden across reload until the caregiver 
   await expect(
     page.getByRole("button", { name: /sleep/i }).first()
   ).toBeVisible();
+});
+
+// A paired session has the same canManageBabies=false as a refreshed
+// pre-migration login. Leaving station mode does not change that permission.
+async function pairStation(
+  page: Page,
+  post: Awaited<ReturnType<typeof provisionBaby>>["post"]
+) {
+  await page.goto("/auth/device");
+  const code = await page.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/u).innerText();
+  const approval = await post(
+    "mutation($code:String!){approveDeviceCode(code:$code)}",
+    { code }
+  );
+  expect(approval.approveDeviceCode).toBe(true);
+  await expect(page).toHaveURL(/\/station$/u, { timeout: 10_000 });
+}
+
+test("a non-manager can choose the second child for an offline entry after leaving station mode", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  const { firstId, post } = await provisionBaby(token);
+  const { addBaby: second } = await post(ADD_BABY, {
+    birthDate: "2026-10-01",
+    name: "Aspen",
+  });
+  const records = () =>
+    post(
+      "query($a:String!,$b:String!){first:recentEvents(babyId:$a){id} second:recentEvents(babyId:$b){id babyId}}",
+      { a: firstId, b: second.id }
+    );
+  await pairStation(page, post);
+  const id = await seedUnassignedEntry(page);
+  // Force a real refresh of the short-lived access token on reload.
+  await page.clock.setFixedTime(new Date(Date.now() + 60 * 60 * 1000));
+  const refresh = page.waitForResponse(
+    (response) =>
+      response.url() === API_URL &&
+      response.request().postData()?.includes("mutation RefreshToken") === true
+  );
+  await page.reload();
+  const result = await (await refresh).json();
+  expect(Boolean(result.data?.refreshToken?.token)).toBe(true);
+  await page.clock.setFixedTime(new Date());
+  await expect(page.getByText("1 entry needs a child")).toBeVisible();
+  const save = page.getByRole("button", { name: "Save for Aspen" });
+  await page.goto("/history/list");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByText(testEmail)).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await page.goto("/station");
+  await page.getByRole("button", { name: "Station settings" }).click();
+  await expect(save).toHaveCount(0);
+  await page.getByRole("button", { name: "Exit station mode" }).click();
+  await expect(
+    page.getByText("Choose a child in Settings to save 1 entry")
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByText(testEmail)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^(Remove|Restore) /u })
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("button", { name: "Stay signed in" }).click();
+  expect(await records()).toEqual({ first: [], second: [] });
+  await expect(
+    page.getByRole("button", { name: "Save for Test Baby" })
+  ).toBeVisible();
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await expect
+    .poll(records)
+    .toEqual({ first: [], second: [{ id, babyId: second.id }] });
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByText(testEmail)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^(Save for|Remove|Restore) /u })
+  ).toHaveCount(0);
+  expect(await records()).toEqual({
+    first: [],
+    second: [{ id, babyId: second.id }],
+  });
+});
+
+test("a legacy entry waits for an active child and a fresh choice after removal", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  const { firstId, post } = await provisionBaby(token);
+  const archive = (archived: boolean) =>
+    post(
+      'mutation($id:String!,$archived:Boolean!){setBabyArchived(id:$id,name:"Test Baby",confirmedName:"Test Baby",archived:$archived)}',
+      { id: firstId, archived }
+    );
+  await pairStation(page, post);
+  const id = await seedUnassignedEntry(page);
+  await page.reload();
+  await page.getByRole("button", { name: "Station settings" }).click();
+  await page.getByRole("button", { name: "Exit station mode" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const save = page.getByRole("button", { name: "Save for Test Baby" });
+  await expect(save).toBeVisible();
+  await archive(true);
+  await save.click();
+  await expect(
+    page.getByText(/This child is no longer available/u)
+  ).toBeVisible();
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/dashboard\/setup$/u);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Tell us about your little one" })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^(Save for|Restore|Remove) /u })
+  ).toHaveCount(0);
+  await archive(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("heading", { name: "Test Baby" })).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(save).toBeVisible();
+  const records = () =>
+    post("query($id:String!){recentEvents(babyId:$id){id}}", { id: firstId });
+  expect(await records()).toEqual({ recentEvents: [] });
+  await save.click();
+  await expect.poll(records).toEqual({ recentEvents: [{ id }] });
+});
+
+test("a different parent in the same household cannot assign or discard an entry", async ({
+  context,
+  page,
+  signInWithMagicLink,
+  testEmail,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  const { post } = await provisionBaby(token);
+  await page.goto("/dashboard");
+  const id = await seedUnassignedEntry(page);
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  const save = page.getByRole("button", { name: "Save for Test Baby" });
+  await expect(save).toBeVisible();
+  const { myHousehold } = await post("query { myHousehold { inviteCode } }");
+  const email = `partner-${testEmail}`;
+  await post("mutation($email:String!){requestMagicLink(email:$email)}", {
+    email,
+  });
+  const magic = await extractMagicLinkToken(email);
+  const partner = await context.newPage();
+  await partner.goto(
+    `/auth/verify?token=${magic.token}&join=${myHousehold.inviteCode}`
+  );
+  await expect(
+    partner.getByRole("heading", { name: "Test Baby" })
+  ).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await expect(page.getByText(/Choose a child in Settings/u)).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/auth\/login$/u);
+  const pending = await page.evaluate((entryId) => {
+    const key = Object.keys(localStorage).find((item) =>
+      item.startsWith("bubsie_outbox:")
+    );
+    return (
+      key &&
+      JSON.parse(localStorage.getItem(key) ?? "{}").outbox[entryId]?.event
+    );
+  }, id);
+  expect(pending?.id).toEqual(id);
+  expect(pending).not.toHaveProperty("babyId");
 });

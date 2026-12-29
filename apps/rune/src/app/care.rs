@@ -171,6 +171,10 @@ impl State {
         }
         let kind = event.kind();
         let id = event.id;
+        if event.running() && self.journal.timer_conflict(event.baby_id, kind) {
+            self.warn("Resolve the previous timer’s sync conflict before starting another.");
+            return false;
+        }
         if event.running()
             && self
                 .events()

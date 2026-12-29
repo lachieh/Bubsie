@@ -15,13 +15,28 @@ internal object WidgetPolicy {
 internal class WidgetCommands {
     private var pending: Pair<String, Long>? = null
 
+    @Synchronized
+    fun clear() {
+        pending = null
+    }
+
+    @Synchronized
+    fun invalidate() {
+        // Preserve only a rejection until the Activity can show feedback.
+        pending = pending?.let { "" to it.second }
+    }
+
+    @Synchronized
     fun offer(action: String, scope: String, now: Long) {
         if (scope.isNotEmpty() && pending == null) pending = "$action\n$scope" to now
     }
 
-    fun take(locked: Boolean, now: Long): String? {
+    @Synchronized
+    fun take(locked: Boolean, now: Long, resumed: Boolean): String? {
+        if (locked) clear()
+        if (!resumed) return null
         val (command, issued) = pending ?: return null
         pending = null
-        return command.takeIf { !locked && now - issued in 0..TimeUnit.MINUTES.toMillis(1) }
+        return if (now - issued in 0..TimeUnit.MINUTES.toMillis(1)) command else ""
     }
 }

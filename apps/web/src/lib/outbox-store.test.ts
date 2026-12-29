@@ -5,9 +5,11 @@ const sent = vi.hoisted(() => [] as Record<string, unknown>[]);
 /** How the API answers: by default, never. */
 const api = vi.hoisted(() => ({
   answer: null as null | ((variables: Record<string, unknown>) => unknown),
+  user: "parent-a" as string | null,
 }));
 
 vi.mock(import("./gql-request"), () => ({
+  currentUserId: () => api.user,
   RequestRefusedError: class extends Error {},
   gqlRequest: (_query: string, variables?: Record<string, unknown>) => {
     sent.push(variables ?? {});
@@ -154,6 +156,32 @@ describe("outbox store", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     api.answer = null;
+    api.user = USER;
+  });
+
+  it("holds an assigned entry until its own parent is signed in again", async () => {
+    sent.length = 0;
+    const local = fakeStorage();
+    local.items.set(keyFor("closed"), persisted({ old: pendingEntry("old") }));
+    const store = await loadStore({ local, locks: fakeLocks() });
+    store.setOutboxBaby("child");
+    store.dispatchOutbox({ type: "assign", id: "old", babyId: "child" });
+
+    // Another tab changes the account before this tab sends the assignment.
+    api.user = "parent-b";
+    await settle();
+    expect(sent).toHaveLength(0);
+    api.user = null;
+    store.resumeOutbox();
+    await settle();
+    expect(sent).toHaveLength(0);
+    expect(store.getOutboxState().outbox.old.event.babyId).toBe("child");
+
+    api.user = USER;
+    store.setOutboxBaby("child");
+    await settle();
+    expect(sent).toMatchObject([{ id: "old", babyId: "child" }]);
+    sent.length = 0;
   });
 
   it("keeps removed child creates separate while another child syncs", async () => {

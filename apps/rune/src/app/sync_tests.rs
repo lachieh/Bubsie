@@ -731,10 +731,8 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
     };
     s.journal.recent.insert(baby_id, vec![event]);
     let switch = s.controls()["pump"]["switch"].as_str().unwrap().to_owned();
-    s.journal = serde_json::from_value(
-        serde_json::to_value(s.journal.snapshot_for_controls(true)).unwrap(),
-    )
-    .unwrap();
+    s.journal =
+        serde_json::from_value(serde_json::to_value(s.journal.snapshot()).unwrap()).unwrap();
     s.offline = true;
     let server = s.owner.as_ref().unwrap().server.clone();
     s.owner.as_mut().unwrap().server.api = server.api.join("/different").unwrap();
@@ -1003,6 +1001,62 @@ fn live_activity_commands_reject_wrong_scope_and_repeated_stop() {
     let count = s.journal.outbox.len();
     s.shortcut("liveStop", &command);
     assert_eq!(s.journal.outbox.len(), count);
+}
+
+#[test]
+fn queued_widget_tap_cannot_follow_a_removed_child_to_the_next_child() {
+    let mut s = signed_in();
+    let tap = format!("diaper\n{}", s.widget().unwrap().scope);
+    let mut profile = s.journal.profile.clone().unwrap();
+    let removed = profile.my_babies.remove(0);
+    let mut next = removed.clone();
+    next.id = Id::new_v4();
+    next.name = "River".into();
+    let next_id = next.id;
+    profile.archived_babies.push(removed);
+    profile.my_babies.push(next);
+    reply(&mut s, Request::Profile, Reply::Profile(profile));
+    assert_eq!(s.journal.selected, Some(next_id));
+    assert!(s.widget_loading());
+    assert!(s.widget().is_none());
+    reply(&mut s, Request::Recent(next_id), Reply::Events(vec![]));
+    assert!(!s.widget_loading());
+    s.handle_widget_command(&tap);
+    assert!(s.journal.outbox.is_empty());
+    assert!(s.toast.as_ref().unwrap().text.contains("Nothing logged"));
+    let fresh = s.widget().unwrap().scope;
+    assert!(s.widget_action(&fresh, "diaper"));
+    assert_eq!(s.journal.outbox[0].change.event().baby_id, next_id);
+}
+
+#[test]
+fn background_sleep_invalidates_the_old_diaper_tap_and_publishes_a_working_one() {
+    let mut s = signed_in();
+    s.journal.recent.insert(s.journal.selected.unwrap(), vec![]);
+    let stale = s.widget().unwrap().scope;
+    let sleep = s.controls()["sleep"]["create"].as_str().unwrap().to_owned();
+    assert!(s.control(&sleep));
+    let fresh = s.widget().unwrap().scope;
+    assert_ne!(stale, fresh);
+    s.handle_widget_command(&format!("diaper\n{stale}"));
+    assert_eq!(s.journal.outbox.len(), 1);
+    assert!(s.toast.as_ref().unwrap().text.contains("Nothing logged"));
+    let tap = format!("diaper\n{fresh}");
+    s.handle_widget_command(&tap);
+    s.handle_widget_command(&tap);
+    assert_eq!(s.journal.outbox.len(), 2);
+    assert_eq!(
+        s.events()
+            .iter()
+            .filter(|e| e.kind() == Kind::Diaper)
+            .count(),
+        1
+    );
+    assert!(
+        s.events()
+            .iter()
+            .any(|e| e.kind() == Kind::Sleep && e.running())
+    );
 }
 
 #[test]

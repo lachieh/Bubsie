@@ -20,10 +20,10 @@ or use the current selection to redirect it.
    directory and syncing the parent. Read the latest state under lock before
    changing it. Acknowledge storage errors visibly and keep the previous durable
    state recoverable. Preserve running timers and suspended accounts on migration.
-2. Send the oldest unresolved command for an event. Different events can
-   proceed independently. Transport failures retain the command with capped
-   exponential jitter. Foreground, network recovery and OS scheduling can wake
-   replay. A suspended process has no progress guarantee. Correct new device
+2. Send the oldest unresolved command for an event. Independent events can
+   proceed while a command waits. Transport failures retain the command with
+   capped exponential jitter. Foreground, network recovery and OS scheduling
+   can wake replay. A suspended process has no progress guarantee. Correct new device
    times using server time samples. Ordering and conflicts never depend on clocks.
 3. Deliver authenticates and checks access. Serialize by operation and event.
    Atomically commit the outcome receipt and mutation. A replay must match
@@ -39,6 +39,24 @@ or use the current selection to redirect it.
 5. Legacy journal entries keep their original IDs. An edit with no trustworthy
    revision requires reconciliation before sending. Never guess the current
    revision for a stale write.
+
+## Timer transitions in Rune
+
+Rune derives an extra ordering rule from the stored queue. Before sending a
+timer start, Rune waits for the server to acknowledge earlier commands that stop
+or delete a running timer of the same kind for the same child. This includes
+switches, resumes and restarts across different event IDs. The new event
+starts at revision zero. The API predecessor still refers only to a write
+on the same event. Finished logs, other kinds and other children can proceed
+during backoff or conflict.
+
+A conflicting stop, or a conflict earlier in that event’s queue, removes
+the optimistic transition from the view. The journal retains the changes,
+including later edits to linked segments, until the caregiver reviews and
+discards them together. A refresh alone cannot release the start. This rule
+orders one client’s commands. It cannot make writes from different clients
+atomic. The Rust tests in `apps/rune/src/app/timer_transition_tests.rs`
+cover these cross-event cases outside the single-event model below.
 
 ## Bounded experiment
 

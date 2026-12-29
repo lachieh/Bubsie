@@ -78,6 +78,18 @@ impl State {
         self.page == super::Page::Loading || self.waiting_for_recent.is_some()
     }
 
+    pub(super) fn handle_widget_command(&mut self, command: &str) {
+        if !command
+            .split_once('\n')
+            .is_some_and(|(action, scope)| self.widget_action(scope, action))
+        {
+            self.toast(
+                "Nothing logged. Check the current activity and try again.",
+                None,
+            );
+        }
+    }
+
     pub(crate) fn widget_action(&mut self, scope: &str, action: &str) -> bool {
         let Some(view) = self.widget().filter(|v| v.scope == scope) else {
             return false;

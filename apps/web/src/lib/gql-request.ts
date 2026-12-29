@@ -278,12 +278,13 @@ export const gqlRequest = async <T = unknown>(
   variables?: Record<string, unknown>,
   hasRetried = false
 ): Promise<T> => {
+  const session = currentSession();
   // Ensure runtime config is loaded before the first request (client-side only)
   if (typeof window !== "undefined" && !getRuntimeConfig()) {
     await loadRuntimeConfig();
+    if (currentSession() !== session) throw new Error("Signed out");
   }
   const apiUrl = getApiUrl();
-  const session = currentSession();
   const token = getToken();
   const res = await fetch(apiUrl, {
     body: JSON.stringify({ query, variables }),

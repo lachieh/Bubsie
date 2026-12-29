@@ -768,14 +768,7 @@ impl State {
                 }
             }
             Confirm::Resolve(id) => {
-                if let Some(op) = self
-                    .journal
-                    .outbox
-                    .iter()
-                    .find(|p| p.id == id && p.error.is_some())
-                {
-                    let event = op.change.event().id;
-                    self.journal.outbox.retain(|p| p.change.event().id != event);
+                if self.journal.discard_conflict(id) {
                     self.persist();
                     self.refresh();
                 }

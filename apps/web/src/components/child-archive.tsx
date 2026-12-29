@@ -1,13 +1,64 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import type { MouseEvent, ChangeEvent } from "react";
 
 import { gqlRequest } from "@/lib/gql-request";
+import {
+  dispatchOutbox,
+  getOutboxState,
+  getServerOutboxState,
+  subscribeOutbox,
+} from "@/lib/outbox-store";
 
 interface Child {
   id: string;
   name: string;
+}
+
+function UnassignedEntries({ active }: { active: Child[] }) {
+  const { outbox } = useSyncExternalStore(
+    subscribeOutbox,
+    getOutboxState,
+    getServerOutboxState
+  );
+  const entries = Object.values(outbox).filter(
+    (entry) => entry.op === "create" && !entry.event.babyId
+  );
+  const assign = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const { value, dataset } = event.currentTarget;
+      if (dataset.entry && active.some((child) => child.id === value)) {
+        dispatchOutbox({ type: "assign", id: dataset.entry, babyId: value });
+      }
+    },
+    [active]
+  );
+  if (!entries.length || !active.length) return null;
+  return (
+    <section className="space-y-3">
+      <h3 className="font-semibold">Offline entries without a child</h3>
+      {entries.map(({ event }) => (
+        <div key={event.id}>
+          <p>
+            {event.type} · {new Date(event.startedAt).toLocaleString()}
+          </p>
+          {active.map((child) => (
+            <button
+              type="button"
+              key={child.id}
+              className="block min-h-11 font-semibold text-primary-700"
+              data-entry={event.id}
+              value={child.id}
+              onClick={assign}
+            >
+              Save for {child.name}
+            </button>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
 }
 
 export function ChildArchive({
@@ -124,6 +175,7 @@ export function ChildArchive({
         </div>
       ) : (
         <>
+          <UnassignedEntries active={active} />
           {active.map((child) => (
             <button
               type="button"

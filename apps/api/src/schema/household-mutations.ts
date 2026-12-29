@@ -8,6 +8,11 @@ import { builder } from "./builder";
 import { notAuthenticated, refuse } from "./errors";
 import { isInstantEventType, normalizeEventEndTime } from "./event-times";
 import {
+  requireAuth,
+  requireHousehold,
+  requireBabyAccess,
+} from "./household-access";
+import {
   BabyEventType,
   BabyType,
   DiaperMetadataInput,
@@ -19,45 +24,6 @@ import {
   PumpMetadataInput,
   SleepMetadataInput,
 } from "./household-types";
-
-const requireAuth = (ctx: Context): string => {
-  if (!ctx.currentUser) throw notAuthenticated();
-  return ctx.currentUser.sub;
-};
-
-const requireHousehold = async (
-  ctx: Context,
-  store: Pick<Context["db"], "select"> = ctx.db
-): Promise<{ userId: string; householdId: string }> => {
-  const userId = requireAuth(ctx);
-  const [user] = await store
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-  if (!user?.householdId) throw refuse("No household");
-  return { householdId: user.householdId, userId };
-};
-
-const requireBabyAccess = async (
-  ctx: Pick<Context, "currentUser"> & { db: Pick<Context["db"], "select"> },
-  babyId: string,
-  householdId: string
-): Promise<void> => {
-  const [baby] = await ctx.db
-    .select({ id: babies.id })
-    .from(babies)
-    .where(
-      and(
-        isNull(babies.archivedAt),
-        eq(babies.id, babyId),
-        eq(babies.householdId, householdId)
-      )
-    )
-    .limit(1)
-    .for("update");
-  if (!baby) throw refuse("Baby not found in household");
-};
 
 // --- Household ---
 
@@ -176,7 +142,7 @@ builder.mutationField("updateBaby", (t) =>
     resolve: (_root, args, ctx) =>
       ctx.db.transaction(async (tx) => {
         const { householdId } = await requireHousehold(ctx, tx);
-        await requireBabyAccess({ ...ctx, db: tx }, args.id, householdId);
+        await requireBabyAccess(tx, args.id, householdId);
 
         const updates: Record<string, unknown> = {};
         if (args.name !== undefined && args.name !== null)
@@ -285,7 +251,7 @@ builder.mutationField("logEvent", (t) =>
           throw refuse("Event id must be a UUID");
         }
         const { householdId, userId } = await requireHousehold(ctx, tx);
-        await requireBabyAccess({ ...ctx, db: tx }, args.babyId, householdId);
+        await requireBabyAccess(tx, args.babyId, householdId);
 
         const queuedMs = args.queuedMs ?? 0;
         const receivedAt = Date.now();
@@ -361,11 +327,7 @@ builder.mutationField("updateEvent", (t) =>
           .where(eq(events.id, args.id))
           .limit(1);
         if (!existing) throw refuse("Event not found");
-        await requireBabyAccess(
-          { ...ctx, db: tx },
-          existing.babyId,
-          householdId
-        );
+        await requireBabyAccess(tx, existing.babyId, householdId);
 
         const updates: Record<string, unknown> = {};
         const startedAt =
@@ -428,11 +390,7 @@ builder.mutationField("deleteEvent", (t) =>
           .limit(1);
         // Already gone: a resent delete has nothing left to do.
         if (!existing) return true;
-        await requireBabyAccess(
-          { ...ctx, db: tx },
-          existing.babyId,
-          householdId
-        );
+        await requireBabyAccess(tx, existing.babyId, householdId);
 
         await tx.delete(events).where(eq(events.id, args.id));
 

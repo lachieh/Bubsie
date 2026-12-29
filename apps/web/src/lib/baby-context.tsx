@@ -212,7 +212,11 @@ export const BabyContextProvider = ({
   const events = useMemo(
     () =>
       deriveEvents(state).filter(
-        (e) => baby && (!e.babyId || e.babyId === baby.id)
+        (e) =>
+          baby &&
+          (e.babyId
+            ? e.babyId === baby.id
+            : state.outbox[e.id]?.op !== "create")
       ),
     [state, baby]
   );

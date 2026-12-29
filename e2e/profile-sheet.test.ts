@@ -1,4 +1,5 @@
 import { test, expect } from "./fixtures/auth";
+import { extractMagicLinkToken } from "./fixtures/mailpit";
 
 const API_URL = process.env.API_URL || "http://localhost:4000/graphql";
 
@@ -191,4 +192,75 @@ test("remove and restore the last child from Settings", async ({
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(remove).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("restored.png") });
+});
+
+test("a caregiver change closes the original draft and exits setup on restoration", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+  request,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  await provisionBaby(token);
+  const post = async (
+    query: string,
+    auth: string,
+    variables: Record<string, unknown> = {}
+  ) => {
+    const response = await request.post(API_URL, {
+      headers: { Authorization: `Bearer ${auth}` },
+      data: { query, variables },
+    });
+    const result = await response.json();
+    expect(result.errors).toBeUndefined();
+    return result.data;
+  };
+  const family = await post(
+    "query{myHousehold{inviteCode} myBabies{id}}",
+    token
+  );
+  const email = `partner-${testEmail}`;
+  await post("mutation($email:String!){requestMagicLink(email:$email)}", "", {
+    email,
+  });
+  const magic = await extractMagicLinkToken(email);
+  const session = await post(
+    "mutation($token:String!){verifyMagicLink(token:$token){token}}",
+    "",
+    { token: magic.token }
+  );
+  const partner = session.verifyMagicLink.token;
+  await post(
+    "mutation($code:String!){joinHousehold(inviteCode:$code){id}}",
+    partner,
+    { code: family.myHousehold.inviteCode }
+  );
+  const sibling = await post(ADD_BABY, partner, {
+    name: "Aspen",
+    birthDate: "2026-10-01",
+  });
+  const change = async (id: string, name: string, archived: boolean) => {
+    await post(
+      "mutation($id:String!,$name:String!,$archive:Boolean!){setBabyArchived(id:$id,name:$name,confirmedName:$name,archived:$archive)}",
+      partner,
+      { id, name, archive: archived }
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  await page.goto("/history/list");
+  await page.getByRole("button", { name: "Add past entry" }).click();
+  const draft = page.getByRole("dialog", { name: "Add entry" });
+  await expect(draft).toBeVisible();
+  await change(family.myBabies[0].id, "Test Baby", true);
+  await expect(draft).toHaveCount(0);
+  await change(sibling.addBaby.id, "Aspen", true);
+  await expect(
+    page.getByRole("button", { name: "Restore Aspen" })
+  ).toBeVisible();
+  await change(sibling.addBaby.id, "Aspen", false);
+  await expect(
+    page.getByRole("heading", { name: "Log Activity" })
+  ).toBeVisible();
 });

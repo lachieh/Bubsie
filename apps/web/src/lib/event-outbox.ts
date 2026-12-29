@@ -87,6 +87,7 @@ export interface EventsState {
 export type EventsAction =
   | { type: "loaded"; events: BabyEvent[]; requestedAt?: number }
   | { type: "restored"; events: BabyEvent[] }
+  | { type: "assign"; id: string; babyId: string }
   | { type: "create"; event: BabyEvent }
   | { type: "update"; id: string; changes: EventChanges; eventType?: string }
   | { type: "delete"; id: string }
@@ -373,6 +374,20 @@ const wroteAt = (
     ? { ...after, lastWriteAt: at }
     : after;
 
+const assignChild = (
+  state: EventsState,
+  action: Extract<EventsAction, { type: "assign" }>
+) => {
+  const entry = state.outbox[action.id];
+  if (!entry || entry.op !== "create" || entry.event.babyId || !action.babyId)
+    return state;
+  return putEntry(state, {
+    ...entry,
+    event: { ...entry.event, babyId: action.babyId },
+    status: "ready",
+  });
+};
+
 export const eventsReducer = (
   state: EventsState,
   action: EventsAction
@@ -393,6 +408,9 @@ export const eventsReducer = (
       return state.source === "server"
         ? state
         : { ...state, server: action.events, source: "device" };
+    }
+    case "assign": {
+      return assignChild(state, action);
     }
     case "create": {
       return putEntry(state, newEntry(action.event, "create", {}));

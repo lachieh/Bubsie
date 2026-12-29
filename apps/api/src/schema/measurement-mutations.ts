@@ -1,49 +1,10 @@
-import { babies, measurements, users } from "@bubsie/db";
-import { and, isNull, desc, eq } from "drizzle-orm";
+import { measurements } from "@bubsie/db";
+import { desc, eq } from "drizzle-orm";
 
-import type { Context } from "../context";
 import { builder } from "./builder";
-import { notAuthenticated, refuse } from "./errors";
+import { refuse } from "./errors";
+import { requireHousehold, requireBabyAccess } from "./household-access";
 import { MeasurementType } from "./measurement-types";
-
-const requireAuth = (ctx: Context): string => {
-  if (!ctx.currentUser) throw notAuthenticated();
-  return ctx.currentUser.sub;
-};
-
-const requireHousehold = async (
-  ctx: Context,
-  store: Pick<Context["db"], "select"> = ctx.db
-): Promise<{ userId: string; householdId: string }> => {
-  const userId = requireAuth(ctx);
-  const [user] = await store
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-  if (!user?.householdId) throw refuse("No household");
-  return { householdId: user.householdId, userId };
-};
-
-const requireBabyAccess = async (
-  ctx: Pick<Context, "currentUser"> & { db: Pick<Context["db"], "select"> },
-  babyId: string,
-  householdId: string
-): Promise<void> => {
-  const [baby] = await ctx.db
-    .select({ id: babies.id })
-    .from(babies)
-    .where(
-      and(
-        isNull(babies.archivedAt),
-        eq(babies.id, babyId),
-        eq(babies.householdId, householdId)
-      )
-    )
-    .limit(1)
-    .for("update");
-  if (!baby) throw refuse("Baby not found in household");
-};
 
 // --- Queries ---
 
@@ -56,7 +17,7 @@ builder.queryField("measurements", (t) =>
     resolve: (_root, args, ctx) =>
       ctx.db.transaction(async (tx) => {
         const { householdId } = await requireHousehold(ctx, tx);
-        await requireBabyAccess({ ...ctx, db: tx }, args.babyId, householdId);
+        await requireBabyAccess(tx, args.babyId, householdId);
 
         return tx
           .select()
@@ -84,7 +45,7 @@ builder.mutationField("addMeasurement", (t) =>
     resolve: (_root, args, ctx) =>
       ctx.db.transaction(async (tx) => {
         const { householdId, userId } = await requireHousehold(ctx, tx);
-        await requireBabyAccess({ ...ctx, db: tx }, args.babyId, householdId);
+        await requireBabyAccess(tx, args.babyId, householdId);
 
         const [measurement] = await tx
           .insert(measurements)
@@ -127,11 +88,7 @@ builder.mutationField("updateMeasurement", (t) =>
           .where(eq(measurements.id, args.id))
           .limit(1);
         if (!existing) throw refuse("Measurement not found");
-        await requireBabyAccess(
-          { ...ctx, db: tx },
-          existing.babyId,
-          householdId
-        );
+        await requireBabyAccess(tx, existing.babyId, householdId);
 
         const updates: Record<string, unknown> = {};
         if (args.weightG !== undefined) updates.weightG = args.weightG;
@@ -169,11 +126,7 @@ builder.mutationField("deleteMeasurement", (t) =>
           .where(eq(measurements.id, args.id))
           .limit(1);
         if (!existing) throw refuse("Measurement not found");
-        await requireBabyAccess(
-          { ...ctx, db: tx },
-          existing.babyId,
-          householdId
-        );
+        await requireBabyAccess(tx, existing.babyId, householdId);
 
         await tx.delete(measurements).where(eq(measurements.id, args.id));
         return true;

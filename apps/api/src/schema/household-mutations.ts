@@ -1,4 +1,10 @@
-import { babies, events, households, users } from "@bubsie/db";
+import {
+  babies,
+  babyArchivePeriods,
+  events,
+  households,
+  users,
+} from "@bubsie/db";
 import { and, isNull, sql, notInArray, eq } from "drizzle-orm";
 
 import { invitePartner } from "../auth/magic-link";
@@ -410,6 +416,12 @@ builder.mutationField("setBabyArchived", (t) =>
                 notInArray(events.type, ["diaper", "note"])
               )
             );
+        } else if (baby.archivedAt) {
+          await tx.insert(babyArchivePeriods).values({
+            archivedAt: baby.archivedAt,
+            babyId: baby.id,
+            restoredAt: now,
+          });
         }
         await tx
           .update(babies)

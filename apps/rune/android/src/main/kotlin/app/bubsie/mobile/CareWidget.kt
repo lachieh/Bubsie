@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -31,6 +32,14 @@ class WidgetAction : Activity() {
 }
 
 class CareWidget : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == REFRESH) {
+            refresh(context)
+            return
+        }
+        super.onReceive(context, intent)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         for (id in ids) render(context, manager, id)
     }
@@ -40,6 +49,7 @@ class CareWidget : AppWidgetProvider() {
     }
 
     companion object {
+        private const val REFRESH = "app.bubsie.mobile.REFRESH_WIDGET"
         private var listening = false
         private val commands = WidgetCommands()
 
@@ -109,10 +119,26 @@ class CareWidget : AppWidgetProvider() {
         ): RemoteViews {
             val showDetails = WidgetPolicy.showDetails(category, locked)
             val views = RemoteViews(context.packageName, R.layout.care_widget)
-            val open = PendingIntent.getActivity(context, 0, Intent(context, BubsieActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-            views.setOnClickPendingIntent(R.id.panel, open)
+            val recover = locked && category == WIDGET_CATEGORY_HOME_SCREEN && snapshot.has("scope")
+            val tap = if (recover) {
+                PendingIntent.getBroadcast(
+                    context, 0, Intent(context, CareWidget::class.java).setAction(REFRESH),
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getActivity(
+                    context, 0, Intent(context, BubsieActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            val prompt = when {
+                recover -> R.string.widget_refresh
+                showDetails -> R.string.widget_open
+                else -> R.string.widget_private
+            }
+            views.setOnClickPendingIntent(R.id.panel, tap)
             views.setTextViewText(R.id.baby, "")
-            views.setTextViewText(R.id.feed, context.getString(R.string.widget_private))
+            views.setTextViewText(R.id.feed, context.getString(prompt))
             views.setTextViewText(R.id.diaper, "")
             views.setTextViewText(R.id.sleep, "")
             views.setTextViewText(R.id.nap, context.getString(R.string.widget_nap))

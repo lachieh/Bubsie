@@ -25,17 +25,20 @@ class CareWidgetTest {
              "sleeping":true,"feeding":true,"feed":"Bottle · 90 ml",
              "diaper":"Wet","sleep":"1h","observed":"Dec 28 9:53 PM"}
         """)
-        fun views(category: Int, locked: Boolean) =
-            CareWidget.buildViews(context, snapshot, "test", now, category, locked)
+        fun views(category: Int, locked: Boolean, data: JSONObject = snapshot) =
+            CareWidget.buildViews(context, data, "test", now, category, locked)
 
         instrumentation.runOnMainSync {
             val home = views(WIDGET_CATEGORY_HOME_SCREEN, false)
             val panel = home.apply(context, FrameLayout(context))
             fun text(id: Int) = panel.findViewById<TextView>(id).text.toString()
-            for (privateView in listOf(
-                views(WIDGET_CATEGORY_KEYGUARD, false),
-                views(WIDGET_CATEGORY_HOME_SCREEN, true),
-                views(0, false)
+            for ((privateView, prompt) in listOf(
+                views(WIDGET_CATEGORY_KEYGUARD, false) to R.string.widget_private,
+                views(WIDGET_CATEGORY_KEYGUARD, true) to R.string.widget_private,
+                views(WIDGET_CATEGORY_HOME_SCREEN, true) to R.string.widget_refresh,
+                views(WIDGET_CATEGORY_HOME_SCREEN, true, JSONObject()) to R.string.widget_private,
+                views(WIDGET_CATEGORY_HOME_SCREEN, false, JSONObject()) to R.string.widget_open,
+                views(0, false) to R.string.widget_private
             )) {
                 home.reapply(context, panel)
                 assertEquals("River", text(R.id.baby))
@@ -44,7 +47,7 @@ class CareWidgetTest {
                 assertEquals(View.VISIBLE, panel.findViewById<View>(R.id.timer).visibility)
                 privateView.reapply(context, panel)
                 assertEquals("", text(R.id.baby))
-                assertEquals(context.getString(R.string.widget_private), text(R.id.feed))
+                assertEquals(context.getString(prompt), text(R.id.feed))
                 assertEquals("", text(R.id.diaper))
                 assertEquals("", text(R.id.sleep))
                 assertEquals("Sleep", text(R.id.nap))

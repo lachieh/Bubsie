@@ -1,4 +1,6 @@
 <resources>
+    <string name="widget_refresh">Tap after unlocking to refresh</string>
+    <string name="widget_open">Open Bubsie</string>
     <string name="widget_private">Unlock and open Bubsie to see activity</string>
     <string name="widget_sleep">Sleep · %1$s as of %2$s</string>
     <string name="widget_feed">Feed · %1$s</string>

@@ -1177,7 +1177,9 @@ impl State {
                 }
             } else {
                 self.journal.reject(op.id, error.message());
-                if error.message().starts_with("SYNC_CONFLICT")
+                if error.message().starts_with("SYNC_REMOVED") {
+                    self.enqueue(Request::Profile);
+                } else if error.message().starts_with("SYNC_CONFLICT")
                     && self.journal.active_child(&op.change)
                 {
                     self.enqueue(Request::Recent(op.change.event().baby_id));

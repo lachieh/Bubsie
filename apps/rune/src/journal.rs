@@ -175,6 +175,11 @@ impl Journal {
             let key = (e.baby_id, e.kind());
             if conflict(op) {
                 failed.insert(e.id);
+                // Keep rejected starts and edits for review. Only the server
+                // snapshot can supply a live timer for this event now.
+                if e.running() {
+                    timers.conflicts.entry(e.id).or_insert(e.id);
+                }
             }
             if op.change.closes_timer() {
                 let stop = timers.closing.entry(key).or_default();

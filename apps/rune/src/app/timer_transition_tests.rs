@@ -131,6 +131,90 @@ fn stop_copy(server: &Event, now: crate::model::Instant) -> Event {
 }
 
 #[test]
+fn restored_child_shows_only_the_server_sleep_and_keeps_the_rejected_start_for_review() {
+    for native in [true, false] {
+        let (mut s, _) = feeding();
+        s.quick(Kind::Sleep);
+        let start = next(&s);
+        let id = start.id;
+        let local = start.change.event().clone();
+        s.edit(local.id);
+        s.fields.set("notes", "In the crib");
+        s.save_entry();
+        s.failed(
+            Request::Write(Box::new(start), s.now),
+            Error::Refused("SYNC_REMOVED Child has been removed".into()),
+        );
+        let profile = s.journal.profile.clone().unwrap();
+        let mut archived = profile.clone();
+        archived.my_babies.clear();
+        s.journal.set_profile(archived);
+        reload(&mut s, native);
+        s.journal.set_profile(profile);
+        let server = Event {
+            id: Id::new_v4(),
+            version: Some(1),
+            started_at: s.now + TimeDelta::minutes(2),
+            ..local.clone()
+        };
+        s.now += TimeDelta::minutes(5);
+        s.respond(
+            Request::Recent(server.baby_id),
+            Reply::Events(vec![server.clone()]),
+            &mut Tx::default(),
+        );
+        reload(&mut s, native);
+        s.retry(None);
+        assert_eq!(s.events(), std::slice::from_ref(&server));
+        assert!(s.requests.iter().any(|r| matches!(r, Request::Profile)));
+        assert!(s.journal.ready(s.now).is_none());
+        let entries = s.journal.conflict_entries(id);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, local.id);
+        assert_eq!(entries[0].details.notes(), Some("In the crib"));
+        let snapshot: serde_json::Value =
+            serde_json::from_str(&crate::app::shortcuts::bridge::activity_snapshot(&s)).unwrap();
+        assert_eq!(snapshot["timers"].as_array().unwrap().len(), 1);
+        assert_eq!(snapshot["timers"][0]["id"], server.id.to_string());
+        control(&mut s, Kind::Sleep, "finish");
+        let stop = next(&s);
+        assert_eq!(stop.change.event().id, server.id);
+        s.quick(Kind::Diaper);
+        s.confirm(Confirm::Resolve(id));
+        assert_eq!(next(&s).id, stop.id);
+        let saved = stop_copy(&server, s.now);
+        written(&mut s, stop, Some(saved));
+        assert_eq!(next(&s).change.event().kind(), Kind::Diaper);
+        assert!(!s.events().iter().any(Event::running));
+    }
+}
+
+#[test]
+fn a_rejected_running_edit_cannot_resurrect_a_deleted_server_timer() {
+    let (mut s, feed) = feeding();
+    s.edit(feed.id);
+    s.fields.set("notes", "In the nursery");
+    s.save_entry();
+    let edit = next(&s);
+    let id = edit.id;
+    s.failed(
+        Request::Write(Box::new(edit), s.now),
+        Error::Refused("SYNC_CONFLICT Event was deleted".into()),
+    );
+    s.respond(
+        Request::Recent(feed.baby_id),
+        Reply::Events(vec![]),
+        &mut Tx::default(),
+    );
+    reload(&mut s, true);
+    assert!(s.events().is_empty());
+    assert_eq!(
+        s.journal.conflict_entries(id)[0].details.notes(),
+        Some("In the nursery")
+    );
+}
+
+#[test]
 fn older_timer_survives_an_unrelated_write_and_relaunch_until_stopped() {
     let (mut s, mut feed) = feeding();
     feed.started_at = s.now - TimeDelta::days(4);

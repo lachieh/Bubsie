@@ -409,8 +409,6 @@ impl Event {
         self.effective_end().is_none()
     }
 
-    // Changing a feed to solids preserves the stored timestamps for edits.
-    // Its duration and calendar placement follow the current method.
     pub fn effective_end(&self) -> Option<Instant> {
         if self.details.instant() {
             Some(self.started_at)

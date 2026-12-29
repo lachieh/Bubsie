@@ -119,6 +119,30 @@ fn editing_the_feeding_method_alone_does_not_erase_a_saved_duration() {
 }
 
 #[test]
+fn a_solid_changed_back_to_a_timed_feed_keeps_its_recorded_end_when_the_start_moves() {
+    let mut s = State::default();
+    scenes::today(&mut s);
+    let feed = s
+        .events()
+        .into_iter()
+        .find(|e| e.kind() == Kind::Feed && e.ended_at.is_some_and(|end| end > e.started_at))
+        .unwrap();
+    let Details::Feed { feed: method, .. } = feed.details.clone() else {
+        unreachable!()
+    };
+    s.edit(feed.id);
+    s.set_feed(Feed::Solid { food_desc: None });
+    s.save_entry();
+    s.edit(feed.id);
+    s.set_feed(method);
+    Edge::Start.fill(&mut s.fields, feed.started_at - TimeDelta::minutes(5));
+    s.save_entry();
+    let changed = s.event(feed.id).unwrap();
+    assert!(changed.started_at < feed.started_at);
+    assert_eq!(changed.ended_at, feed.ended_at);
+}
+
+#[test]
 fn only_unfinished_timers_can_be_running_after_an_edit() {
     let mut s = State::default();
     scenes::today(&mut s);

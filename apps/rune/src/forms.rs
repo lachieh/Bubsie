@@ -375,6 +375,10 @@ impl Default for Entry {
     }
 }
 
+fn recorded_end(event: &Event, now: Instant) -> Instant {
+    event.ended_at.unwrap_or_else(|| event.end(now))
+}
+
 impl Entry {
     pub fn asking_amount(&self) -> bool {
         self.quick && !self.running && self.details.takes_amount()
@@ -419,7 +423,7 @@ impl Entry {
         fields.set_amount(prefs, self.details.amount());
         let start = self.original.as_ref().map_or(now, |e| e.started_at);
         Edge::Start.fill(fields, start);
-        let end = self.original.as_ref().map_or(now, |e| e.end(now));
+        let end = self.original.as_ref().map_or(now, |e| recorded_end(e, now));
         Edge::End.fill(fields, end);
     }
 
@@ -466,7 +470,8 @@ impl Entry {
             && Edge::Start.parse(fields, Some(old.started_at)) == Ok(old.started_at)
             && (self.running
                 || (self.end == When::Exact
-                    && Edge::End.parse(fields, Some(old.end(now))) == Ok(old.end(now))))
+                    && Edge::End.parse(fields, Some(recorded_end(old, now)))
+                        == Ok(recorded_end(old, now))))
         {
             return Ok((old.started_at, old.ended_at));
         }

@@ -117,7 +117,7 @@ const GET_MY_BABIES = `
 const GET_RECENT_EVENTS = `
   query RecentEvents($babyId: String!, $limit: Int) {
     recentEvents(babyId: $babyId, limit: $limit) {
-      id type startedAt endedAt metadata
+      id babyId type startedAt endedAt metadata
     }
   }
 `;
@@ -209,7 +209,13 @@ export const BabyContextProvider = ({
   const babyRequestRef = useRef<Promise<Baby | null> | null>(null);
   const pendingDiscardRef = useRef<string | null>(null);
 
-  const events = useMemo(() => deriveEvents(state), [state]);
+  const events = useMemo(
+    () =>
+      baby
+        ? deriveEvents(state).filter((event) => event.babyId === baby.id)
+        : [],
+    [state, baby]
+  );
   const eventsRef = useRef(events);
   useEffect(() => {
     eventsRef.current = events;
@@ -225,7 +231,20 @@ export const BabyContextProvider = ({
           );
           const first = data?.myBabies[0] ?? null;
           // Someone else signed in meanwhile: this answer is not theirs.
-          if (first && currentUserId() === user) {
+          if (data && currentUserId() === user) {
+            setOutboxBaby(
+              first?.id ?? null,
+              data.myBabies.map((child) => child.id)
+            );
+            if (!first) {
+              writeDevice(user, BABY_CACHE, null);
+              babyRef.current = null;
+              setBaby(null);
+              if (!window.location.pathname.startsWith("/station"))
+                window.location.replace("/dashboard/setup");
+              return null;
+            }
+            if (babyRef.current?.id !== first.id) setUndoableAction(null);
             babyRef.current = first;
             writeDevice(user, BABY_CACHE, first);
             setBaby((prev) => keepIfUnchanged(prev, first));
@@ -265,7 +284,7 @@ export const BabyContextProvider = ({
         GET_RECENT_EVENTS,
         { babyId: baby.id, limit: RECENT_EVENTS_LIMIT }
       );
-      if (data) {
+      if (data && babyRef.current?.id === baby.id) {
         dispatch({ events: data.recentEvents, requestedAt, type: "loaded" });
         // The server answered, so whatever was waiting can go now.
         resumeOutbox();
@@ -291,9 +310,9 @@ export const BabyContextProvider = ({
   // Load events when baby is known
   useEffect(() => {
     if (!baby) return;
-    setOutboxBaby(baby.id);
+    if (!babyRequestRef.current && baby === cachedBaby) setOutboxBaby(baby.id);
     refreshEvents();
-  }, [baby, refreshEvents]);
+  }, [baby, refreshEvents, cachedBaby]);
 
   // Active events = in-progress timers (endedAt is null).
   // Exclude instant event types (diaper) which may have endedAt=null from legacy data.
@@ -301,27 +320,36 @@ export const BabyContextProvider = ({
 
   // Poll faster when there are active events (15s) vs idle (60s)
   useEffect(() => {
-    if (!baby) return;
     const interval = activeEvents.length > 0 ? 15_000 : 60_000;
-    const id = setInterval(refreshEvents, interval);
-    return () => clearInterval(id);
-  }, [baby, refreshEvents, activeEvents.length]);
+    const refresh = () => {
+      void loadBaby();
+      void refreshEvents();
+    };
+    const id = setInterval(refresh, interval);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refreshEvents, activeEvents.length, loadBaby]);
 
   useEffect(() => {
     const handleVisible = () => {
       if (document.visibilityState !== "visible") return;
+      void loadBaby();
       adoptClosedTabs();
       resumeOutbox();
     };
     document.addEventListener("visibilitychange", handleVisible);
     return () =>
       document.removeEventListener("visibilitychange", handleVisible);
-  }, []);
+  }, [loadBaby]);
 
   useEffect(() => {
     setOnline(navigator.onLine);
     const handleOnline = () => {
       setOnline(true);
+      void loadBaby();
       resumeOutbox();
       refreshEvents();
     };
@@ -332,7 +360,7 @@ export const BabyContextProvider = ({
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [refreshEvents]);
+  }, [refreshEvents, loadBaby]);
 
   const commitDiscard = useCallback(() => {
     const id = pendingDiscardRef.current;
@@ -474,7 +502,10 @@ export const BabyContextProvider = ({
     (type: string, meta: Record<string, unknown>): Promise<BabyEvent> => {
       // Extract timing overrides from meta (set by timer flows)
       const { _startedAt, _endedAt, ...cleanMeta } = meta;
+      if (!baby || babyRef.current?.id !== baby.id)
+        return Promise.reject(new NotRecordedError("no active child"));
       const event: BabyEvent = {
+        babyId: baby.id,
         endedAt: typeof _endedAt === "string" ? _endedAt : null,
         // The event's id for good: the server stores the row under it.
         id: randomUUID(),
@@ -489,7 +520,7 @@ export const BabyContextProvider = ({
       showToast(event, event.endedAt === null ? "started" : "saved", true);
       return Promise.resolve({ ...event, syncState: "pending" });
     },
-    [showToast]
+    [baby, showToast]
   );
 
   const retryEvent = useCallback((id: string) => {
@@ -564,7 +595,7 @@ export const BabyContextProvider = ({
   );
 
   return (
-    <BabyContext.Provider value={value}>
+    <BabyContext.Provider key={baby?.id ?? "empty"} value={value}>
       {children}
       <SyncStatus />
     </BabyContext.Provider>

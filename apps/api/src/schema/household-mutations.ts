@@ -1,5 +1,5 @@
-import { babies, households, users } from "@bubsie/db";
-import { and, eq } from "drizzle-orm";
+import { babies, events, households, users } from "@bubsie/db";
+import { and, isNull, sql, notInArray, eq } from "drizzle-orm";
 
 import { invitePartner } from "../auth/magic-link";
 import type { Context } from "../context";
@@ -8,6 +8,11 @@ import { builder } from "./builder";
 import { notAuthenticated, refuse } from "./errors";
 import { writeEvent } from "./event-sync";
 import { isInstantEventType, normalizeEventEndTime } from "./event-times";
+import {
+  requireAuth,
+  requireHousehold,
+  requireBabyAccess,
+} from "./household-access";
 import {
   BabyEventType,
   BabyType,
@@ -20,37 +25,6 @@ import {
   PumpMetadataInput,
   SleepMetadataInput,
 } from "./household-types";
-
-const requireAuth = (ctx: Context): string => {
-  if (!ctx.currentUser) throw notAuthenticated();
-  return ctx.currentUser.sub;
-};
-
-const requireHousehold = async (
-  ctx: Context
-): Promise<{ userId: string; householdId: string }> => {
-  const userId = requireAuth(ctx);
-  const [user] = await ctx.db
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-  if (!user?.householdId) throw refuse("No household");
-  return { householdId: user.householdId, userId };
-};
-
-const requireBabyAccess = async (
-  ctx: Context,
-  babyId: string,
-  householdId: string
-): Promise<void> => {
-  const [baby] = await ctx.db
-    .select({ id: babies.id })
-    .from(babies)
-    .where(and(eq(babies.id, babyId), eq(babies.householdId, householdId)))
-    .limit(1);
-  if (!baby) throw refuse("Baby not found in household");
-};
 
 // --- Household ---
 
@@ -166,36 +140,37 @@ builder.mutationField("updateBaby", (t) =>
       id: t.arg.string({ required: true }),
       name: t.arg.string({ required: false }),
     },
-    resolve: async (_root, args, ctx) => {
-      const { householdId } = await requireHousehold(ctx);
-      await requireBabyAccess(ctx, args.id, householdId);
+    resolve: (_root, args, ctx) =>
+      ctx.db.transaction(async (tx) => {
+        const { householdId } = await requireHousehold(ctx, tx);
+        await requireBabyAccess(tx, args.id, householdId);
 
-      const updates: Record<string, unknown> = {};
-      if (args.name !== undefined && args.name !== null)
-        updates.name = args.name;
-      if (args.birthDate !== undefined && args.birthDate !== null)
-        updates.birthDate = args.birthDate;
-      if (args.birthWeightG !== undefined)
-        updates.birthWeightG = args.birthWeightG;
-      if (args.gender !== undefined) updates.gender = args.gender;
+        const updates: Record<string, unknown> = {};
+        if (args.name !== undefined && args.name !== null)
+          updates.name = args.name;
+        if (args.birthDate !== undefined && args.birthDate !== null)
+          updates.birthDate = args.birthDate;
+        if (args.birthWeightG !== undefined)
+          updates.birthWeightG = args.birthWeightG;
+        if (args.gender !== undefined) updates.gender = args.gender;
 
-      if (Object.keys(updates).length === 0) {
-        const [existing] = await ctx.db
-          .select()
-          .from(babies)
+        if (Object.keys(updates).length === 0) {
+          const [existing] = await tx
+            .select()
+            .from(babies)
+            .where(eq(babies.id, args.id))
+            .limit(1);
+          return existing;
+        }
+
+        const [updated] = await tx
+          .update(babies)
+          .set(updates)
           .where(eq(babies.id, args.id))
-          .limit(1);
-        return existing;
-      }
+          .returning();
 
-      const [updated] = await ctx.db
-        .update(babies)
-        .set(updates)
-        .where(eq(babies.id, args.id))
-        .returning();
-
-      return updated;
-    },
+        return updated;
+      }),
     type: BabyType,
   })
 );
@@ -380,5 +355,68 @@ builder.mutationField("deleteEvent", (t) =>
       return true;
     },
     type: "Boolean",
+  })
+);
+
+builder.mutationField("setBabyArchived", (t) =>
+  t.boolean({
+    args: {
+      archived: t.arg.boolean({ required: true }),
+      confirmedName: t.arg.string({ required: false }),
+      id: t.arg.string({ required: true }),
+      name: t.arg.string({ required: true }),
+    },
+    resolve: (_root, args, ctx) => {
+      const userId = requireAuth(ctx);
+      if (!ctx.currentUser?.caregiver)
+        throw refuse("Sign in as a caregiver to manage children");
+      return ctx.db.transaction(async (tx) => {
+        const [user] = await tx
+          .select()
+          .from(users)
+          .where(eq(users.id, userId))
+          .for("share");
+        if (!user?.householdId) throw refuse("No household");
+        const [baby] = await tx
+          .select()
+          .from(babies)
+          .where(
+            and(
+              eq(babies.id, args.id),
+              eq(babies.householdId, user.householdId)
+            )
+          )
+          .for("update");
+        if (!baby || baby.name !== args.name)
+          throw refuse("Child details changed. Refresh and try again.");
+        if (
+          args.archived &&
+          (!args.confirmedName?.trim() ||
+            args.confirmedName.trim() !== baby.name.trim())
+        )
+          throw refuse("Enter the current child name to remove");
+        if (Boolean(baby.archivedAt) === args.archived) return true;
+        const now = new Date();
+        if (args.archived) {
+          await tx
+            .update(events)
+            .set({
+              endedAt: sql`greatest(${events.startedAt}, ${now.toISOString()}::timestamptz)`,
+            })
+            .where(
+              and(
+                eq(events.babyId, baby.id),
+                isNull(events.endedAt),
+                notInArray(events.type, ["diaper", "note"])
+              )
+            );
+        }
+        await tx
+          .update(babies)
+          .set({ archivedAt: args.archived ? now : null })
+          .where(eq(babies.id, baby.id));
+        return true;
+      });
+    },
   })
 );

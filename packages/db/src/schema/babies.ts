@@ -10,6 +10,7 @@ import {
 import { households } from "./households";
 
 export const babies = pgTable("babies", {
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
   birthDate: date("birth_date").notNull(),
   birthWeightG: integer("birth_weight_g"),
   createdAt: timestamp("created_at", { withTimezone: true })

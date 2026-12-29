@@ -499,3 +499,28 @@ fn offline_timer_start_and_stop_use_the_same_clock_after_sync() {
         assert_eq!(edit["endedAt"], json!(start + TimeDelta::minutes(5)));
     }
 }
+
+#[test]
+fn removal_invalidates_questions_and_undo_even_with_a_stale_snapshot() {
+    let mut feed = event(44, "2026-03-08T11:00:00Z", BOTTLE);
+    feed.logged_by_id = Some(ME);
+    let entries = [feed];
+    let mut remaining = family();
+    remaining[0].id = OTHER;
+    let current = log(&remaining, &entries);
+    for question in [
+        Query::LastFeed,
+        Query::Overnight,
+        Query::SinceLastEntry,
+        Query::UndoTarget,
+    ] {
+        assert!(matches!(
+            current.ask(Some(OLIVE), question),
+            Err(Error::UnknownBaby)
+        ));
+    }
+    assert!(matches!(
+        current.undo(OLIVE, entries[0].id, |_| panic!("removed child")),
+        Err(Error::UnknownBaby)
+    ));
+}

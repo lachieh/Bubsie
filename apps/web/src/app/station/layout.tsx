@@ -34,7 +34,7 @@ export default function StationLayout({
           myHousehold: { id: string } | null;
         }>(CHECK_HOUSEHOLD);
 
-        if (!data.myHousehold || data.myBabies.length === 0) {
+        if (!data.myHousehold) {
           router.replace("/dashboard/setup");
           return;
         }

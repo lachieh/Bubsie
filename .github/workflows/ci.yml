@@ -38,7 +38,8 @@ jobs:
 
   build:
     name: Build and exercise Rune
-    runs-on: ubuntu-latest
+    # Playwright 1.58 has no Chromium headless shell for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     services:
       postgres: &postgres
         image: postgres:17

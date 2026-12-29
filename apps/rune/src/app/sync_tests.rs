@@ -632,6 +632,23 @@ fn newly_added_baby_receives_pending_history_link_after_onboarding() {
 }
 
 #[test]
+fn removing_the_last_child_opens_restore_and_restoring_reselects_it() {
+    let mut s = signed_in();
+    let mut profile = s.journal.profile.clone().unwrap();
+    let baby = profile.my_babies.remove(0);
+    profile.archived_babies.push(baby.clone());
+    reply(&mut s, Request::Profile, Reply::Profile(profile.clone()));
+    assert_eq!(s.journal.selected, None);
+    assert_eq!(s.page, Page::Settings);
+    assert!(!s.journal.recent.contains_key(&baby.id));
+    profile.archived_babies.clear();
+    profile.my_babies.push(baby.clone());
+    reply(&mut s, Request::Profile, Reply::Profile(profile));
+    assert_eq!(s.page, Page::Home);
+    assert_eq!(s.journal.selected, Some(baby.id));
+}
+
+#[test]
 fn android_commands_are_bound_to_selection_and_timer_segment() {
     let mut s = signed_in();
     s.journal.recent.values_mut().for_each(Vec::clear);
@@ -1054,6 +1071,41 @@ fn widget_resumes_the_paused_feed_and_rejects_stale_starts() {
 }
 
 #[test]
+fn removal_clears_native_surfaces_and_rejects_stale_commands_before_refresh() {
+    use crate::app::shortcuts::bridge::activity_snapshot;
+    let mut s = signed_in();
+    let id = s.journal.selected.unwrap();
+    s.journal.recent.values_mut().for_each(Vec::clear);
+    s.quick(Kind::Sleep);
+    let timer = s.events()[0].id;
+    let widget = s.widget().unwrap().scope;
+    let controls = s.controls();
+    let finish = controls["sleep"]["finish"].as_str().unwrap();
+    let create = controls["diaper"]["create"].as_str().unwrap();
+    assert!(activity_snapshot(&s).contains(&timer.to_string()));
+    s.journal.paused.insert(timer);
+    let before = s.journal.outbox.len();
+    reply(
+        &mut s,
+        Request::Archive(id, "Olive".into(), Some("Olive".into())),
+        Reply::Ok,
+    );
+    assert!(s.widget().is_none());
+    assert!(s.controls()["timers"].as_object().unwrap().is_empty());
+    assert!(!s.journal.paused.contains(&timer));
+    assert!(!activity_snapshot(&s).contains(&timer.to_string()));
+    assert!(!s.widget_action(&widget, "wake"));
+    assert!(!s.control(finish));
+    assert!(!s.control(create));
+    assert!(
+        s.shortcut("stop", &timer.to_string())
+            .contains("isn’t running")
+    );
+    assert_eq!(s.journal.outbox.len(), before);
+    assert!(s.journal.ready(s.now).is_none());
+}
+
+#[test]
 fn network_failure_delays_only_that_event_and_reconnect_preserves_undo() {
     let mut s = signed_in();
     s.quick(Kind::Diaper);
@@ -1156,4 +1208,23 @@ fn delayed_receipt_cannot_restore_a_moved_event_to_an_empty_period() {
     assert_eq!(s.cached_ranges[0].events, vec![newer.clone()]);
     assert!(s.journal.recent[&newer.baby_id].contains(&newer));
     assert!(s.journal.outbox.is_empty());
+}
+
+#[test]
+fn archived_writes_sleep_until_their_child_returns() {
+    let mut s = signed_in();
+    let profile = s.journal.profile.clone().unwrap();
+    s.quick(Kind::Diaper);
+    let pending = s.journal.outbox[0].clone();
+    assert!(s.replay_pending());
+    let mut empty = profile.clone();
+    empty.my_babies.clear();
+    s.journal.set_profile(empty);
+    assert!(!s.replay_pending());
+    s.current = Some(Request::Write(Box::new(pending.clone()), s.now));
+    assert!(!s.replay_pending());
+    s.current = None;
+    s.journal.set_profile(profile);
+    assert!(s.replay_pending());
+    assert_eq!(s.journal.ready(s.now).unwrap().id, pending.id);
 }

@@ -79,3 +79,12 @@ Timer starts and stops use the device clock so sync preserves their duration.
 Explicit activity times stay unchanged. Queries exclude future starts, so a
 timer on a fast device may appear later on another caregiver’s device. Older servers that reject this argument receive a compatible
 retry and use receipt time, so delayed sync can change entry order there.
+
+### Removal during a question
+
+Build each log from the latest active profiles. Retain the requested ID
+through asynchronous reads. Before speaking, showing a handover or committing
+an undo, check the answer's ID against the current active list again. Discard
+the answer and pending confirmation if the child has been removed. Never
+retry that request with the newly selected child. The shared Rust API stores
+no answer history. Adapters must invalidate their own cached responses.

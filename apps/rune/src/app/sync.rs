@@ -478,9 +478,10 @@ impl State {
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     pub fn replay_pending(&self) -> bool {
         self.owner.is_some()
-            && (matches!(self.current, Some(Request::Write(..)))
+            && (matches!(&self.current, Some(Request::Write(op, _)) if self.journal.active_child(&op.change))
                 || self.journal.outbox.iter().any(|p| {
                     p.error.is_none()
+                        && self.journal.active_child(&p.change)
                         && self
                             .journal
                             .pending(p.change.event().id)
@@ -636,6 +637,25 @@ impl State {
         }
         let old = self.journal.selected;
         let family = profile.my_household.is_some();
+        if let Page::Confirm(super::Confirm::ArchiveName(id) | super::Confirm::Archive(id)) =
+            self.page
+        {
+            let previous = self
+                .journal
+                .profile
+                .as_ref()
+                .and_then(|p| p.my_babies.iter().find(|b| b.id == id));
+            if previous.map(|b| &b.name)
+                != profile
+                    .my_babies
+                    .iter()
+                    .find(|b| b.id == id)
+                    .map(|b| &b.name)
+            {
+                self.fields.set("archive-name", "");
+                self.back();
+            }
+        }
         let changed = self.journal.profile.as_ref() != Some(&profile);
         let loading = self.page == Page::Loading;
         #[cfg(any(test, target_os = "ios"))]
@@ -650,7 +670,34 @@ impl State {
                 self.timer_gaps.insert(baby.id, TimerGap::Unconfirmed);
             }
         }
+        let removed = self.journal.profile.as_ref().is_some_and(|previous| {
+            previous
+                .my_babies
+                .iter()
+                .any(|old| !profile.my_babies.iter().any(|b| b.id == old.id))
+        });
         self.journal.set_profile(profile);
+        if removed {
+            self.requests.retain(|request| match request {
+                Request::Recent(id) | Request::Growth(id) => self
+                    .journal
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| p.my_babies.iter().any(|b| b.id == *id)),
+                _ => true,
+            });
+            #[cfg(target_os = "ios")]
+            super::shortcuts::bridge::membership_changed(self);
+            #[cfg(target_os = "android")]
+            {
+                if old != self.journal.selected {
+                    let _ = crate::platform::exchange_widget("null");
+                }
+                let mut controls = self.controls();
+                controls["receipts"] = serde_json::json!([]);
+                crate::platform::publish_controls(&controls.to_string());
+            }
+        }
         if loading || old != self.journal.selected {
             self.reset_ranges();
             self.variants.clear();
@@ -658,15 +705,22 @@ impl State {
             self.cancel_station_note();
             if !family {
                 self.root(Page::Family);
+            } else if self.journal.prefs.station {
+                self.root(Page::Station);
             } else if self.journal.selected.is_none() {
-                self.root(Page::Family);
-                self.baby_form(None);
-            } else {
-                self.root(if self.journal.prefs.station {
-                    Page::Station
+                if self
+                    .journal
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| !p.archived_babies.is_empty())
+                {
+                    self.root(Page::Settings);
                 } else {
-                    Page::Home
-                });
+                    self.root(Page::Family);
+                    self.baby_form(None);
+                }
+            } else {
+                self.root(Page::Home);
             }
             if let Some(code) = self.join.take()
                 && !family
@@ -788,6 +842,14 @@ impl State {
                 self.toast("Server saved", None);
             }
             Reply::Profile(profile) => {
+                #[cfg(target_os = "ios")]
+                if self
+                    .owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.user == profile.me.id)
+                {
+                    super::shortcuts::bridge::profile_received();
+                }
                 if self.page != Page::Loading
                     && self.pending_link.is_none()
                     && self.journal.profile.as_ref() == Some(&profile)
@@ -1032,6 +1094,20 @@ impl State {
                 } else {
                     self.toast("Another link is on its way", None);
                 }
+            }
+            Archive(id, _, confirmed) => {
+                self.fields.set("archive-name", "");
+                self.root(Page::Loading);
+                if confirmed.is_some()
+                    && let Some(mut profile) = self.journal.profile.clone()
+                    && let Some(index) = profile.my_babies.iter().position(|b| b.id == id)
+                {
+                    profile
+                        .archived_babies
+                        .push(profile.my_babies.remove(index));
+                    self.show_profile(profile);
+                }
+                self.enqueue(Profile);
             }
             CreateHousehold | Join(_) => {
                 self.join = None;

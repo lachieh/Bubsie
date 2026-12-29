@@ -1940,3 +1940,44 @@ test("the public deletion page works after uninstall and clears only that accoun
     email
   );
 });
+
+test("Rune restores a removed child and their history", async ({
+  page,
+}, testInfo) => {
+  await openLog(page);
+  await button(page, "Diaper").click();
+  const entry = button(page, /^Edit Diaper at /u);
+  await expect(entry).toHaveCount(1);
+  await (await openSetting(page, "Remove River")).click();
+  const dialog = await waitForSheet(page, "Remove child?", "alertdialog");
+  await expect(dialog).toContainText("Remove River");
+  await page.screenshot({ path: testInfo.outputPath("rune-confirm.png") });
+  await button(page, "Cancel").click();
+  await (await scrollToButton(page, "Remove River")).click();
+  await waitForSheet(page, "Remove child?", "alertdialog");
+  const remove = button(page, "Remove child");
+  await expect(remove).toHaveCount(0);
+  await button(page, "Continue").click();
+  const input = field(page, "Enter River to remove");
+  await expect(remove).toBeDisabled();
+  await input.fill("river");
+  await expect(remove).toBeDisabled();
+  await input.fill("River");
+  await expect(remove).toBeEnabled();
+  await button(page, "Cancel").click();
+  await (await scrollToButton(page, "Remove River")).click();
+  await button(page, "Continue").click();
+  await expect(remove).toBeDisabled();
+  await input.fill("  River  ");
+  await expect(remove).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath("rune-typed.png") });
+  await remove.click();
+  await expect(button(page, "Restore River")).toBeVisible();
+  await reloadRune(page);
+  const restore = await scrollToButton(page, "Restore River");
+  await page.screenshot({ path: testInfo.outputPath("rune-removed.png") });
+  await restore.click();
+  await expect(heading(page, "River")).toBeVisible();
+  await expect(entry).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("rune-restored.png") });
+});

@@ -333,7 +333,7 @@ fn conflicts_survive_retry_and_removal_never_redirects_writes() {
             .error
             .as_deref()
             .unwrap()
-            .starts_with("SYNC_REMOVED")
+            .starts_with("SYNC_CONFLICT")
     );
 }
 

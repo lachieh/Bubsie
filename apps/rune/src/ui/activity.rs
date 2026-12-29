@@ -316,6 +316,9 @@ fn tile(s: &State, p: Paint, events: &[Event], kind: Kind) -> El {
 }
 
 fn station(s: &State, p: Paint, events: &[Event], height: f32) -> El {
+    if s.journal.selected.is_none() {
+        return p.help("Waiting for a caregiver to add or restore a child.");
+    }
     let actions: Vec<_> = [
         Kind::Feed,
         Kind::Sleep,

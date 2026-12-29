@@ -753,6 +753,7 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
     profile.my_babies.push(other);
     original.journal.selected = Some(second);
     original.journal.recent.insert(second, vec![]);
+    let scope = original.control_scope(first).unwrap();
     let owner = original.owner.unwrap();
     let local = Local {
         journal: original.journal.snapshot(),
@@ -775,7 +776,7 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
         );
     }
     reply(&mut s, Request::Recent(second), Reply::Events(vec![]));
-    assert!(activity_snapshot(&s).contains(&first.to_string()));
+    assert!(activity_snapshot(&s).contains(&scope));
     reply(
         &mut s,
         Request::Recent(first),
@@ -798,7 +799,7 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
     let mut stopped = timer.clone();
     stopped.ended_at = Some(s.now);
     reply(&mut s, Request::Recent(first), Reply::Events(vec![stopped]));
-    assert!(!activity_snapshot(&s).contains(&first.to_string()));
+    assert!(!activity_snapshot(&s).contains(&scope));
     assert!(
         s.shortcut("stop", &timer.id.to_string())
             .contains("isn’t running")
@@ -817,6 +818,42 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
     let mut profile = s.journal.profile.clone().unwrap();
     profile.my_babies.retain(|b| b.id != first);
     reply(&mut s, Request::Profile, Reply::Profile(profile));
-    assert!(!activity_snapshot(&s).contains(&first.to_string()));
+    assert!(!activity_snapshot(&s).contains(&scope));
     assert!(!activity_snapshot(&s).contains(&timer_id));
+}
+
+#[test]
+fn widget_commands_are_bound_to_the_original_owner_and_consumed_once() {
+    let mut s = signed_in();
+    let snapshot = crate::app::shortcuts::bridge::activity_snapshot(&s);
+    let data: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+    let command = data["commands"]["diaper"].as_str().unwrap();
+    let owner = s.owner.clone().unwrap();
+    assert!(!snapshot.contains(&owner.user.to_string()));
+    assert!(!snapshot.contains(owner.server.web.as_str()));
+    s.owner.as_mut().unwrap().server.api = s.web.join("/another/graphql").unwrap();
+    s.shortcut("widget", command);
+    assert!(s.journal.outbox.is_empty());
+    s.owner = Some(owner);
+    s.shortcut("widget", command);
+    s.shortcut("widget", command);
+    assert_eq!(s.journal.outbox.len(), 1);
+    assert_eq!(s.controls()["replayPending"], true);
+    s.control("replay");
+    assert_eq!(s.journal.outbox.len(), 1);
+}
+
+#[test]
+fn live_activity_commands_reject_wrong_scope_and_repeated_stop() {
+    let mut s = signed_in();
+    s.shortcut("sleep", "");
+    let event = s.events()[0].clone();
+    let command = format!("{}/{}", s.control_scope(event.baby_id).unwrap(), event.id);
+    s.shortcut("liveStop", &format!("other/{}", event.id));
+    assert!(s.events()[0].running());
+    s.shortcut("liveStop", &command);
+    assert!(!s.events()[0].running());
+    let count = s.journal.outbox.len();
+    s.shortcut("liveStop", &command);
+    assert_eq!(s.journal.outbox.len(), count);
 }

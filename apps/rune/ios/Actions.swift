@@ -1,14 +1,18 @@
 import AppIntents
+import BackgroundTasks
+import WidgetKit
 import Foundation
 import UIKit
 
 @_cdecl("install_shortcuts")
 func installShortcuts() {
+  Replay.register()
   bubsie_register { id, pointer in
     guard let pointer else { return }
     let text = String(cString: pointer)
     Task { @MainActor in
       if id == 0 {
+        Replay.receive(text)
         if #available(iOS 17, *) { Activities.shared.receive(text) }
       } else {
         Journal.pending.removeValue(forKey: id)?.resume(returning: text)
@@ -26,7 +30,13 @@ func installShortcuts() {
     let id = sequence
     return await withCheckedContinuation { continuation in
       pending[id] = continuation
-      bubsie_action(id, action, value)
+      let command: String
+      if ["widget", "liveSwitch", "liveStop"].contains(action) {
+        command = action
+      } else {
+        command = "\(SharedControls.commands["scope"] ?? "")/\(action)"
+      }
+      bubsie_action(id, command, value)
       Task { @MainActor in
         try? await Task.sleep(for: .seconds(10))
         guard let waiting = pending.removeValue(forKey: id) else { return }
@@ -188,5 +198,69 @@ struct Shortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: AskCare(), phrases: ["\(\.$question) in \(.applicationName)"],
       shortTitle: "Ask about care", systemImageName: "questionmark.circle")
+  }
+}
+
+@MainActor private enum Replay {
+  nonisolated private static let identifier = "app.bubsie.mobile.replay"
+  private static var active: BGTask?
+  private static var scheduled: Bool?
+
+  nonisolated static func register() {
+    BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
+      MainActor.assumeIsolated {
+        active = task
+        task.expirationHandler = {
+          Task { @MainActor in
+            guard active === task else { return }
+            finish(false)
+          }
+        }
+        scheduled = false
+        schedule(true)
+        bubsie_action(0, "replay", "")
+      }
+    }
+  }
+
+  static func receive(_ text: String) {
+    guard let snapshot = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+    else { return }
+    let commands = (snapshot["commands"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
+    if commands != SharedControls.commands {
+      SharedControls.commands = commands
+      if #available(iOS 18, *) { ControlCenter.shared.reloadAllControls() }
+    }
+    // Storage can be unavailable before first unlock. Keep the retry in that case.
+    guard let pending = snapshot["replayPending"] as? Bool else {
+      finish(false)
+      return
+    }
+    schedule(pending)
+    if !pending { finish(true) }
+  }
+
+  private static func finish(_ success: Bool) {
+    guard let task = active else { return }
+    active = nil
+    task.expirationHandler = nil
+    task.setTaskCompleted(success: success)
+  }
+
+  private static func schedule(_ pending: Bool) {
+    guard scheduled != pending else { return }
+    if !pending {
+      BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+      scheduled = false
+      return
+    }
+    let request = BGProcessingTaskRequest(identifier: identifier)
+    request.requiresNetworkConnectivity = true
+    do {
+      try BGTaskScheduler.shared.submit(request)
+      scheduled = true
+    } catch {
+      scheduled = nil
+    }
   }
 }

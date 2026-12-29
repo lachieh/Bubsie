@@ -1,6 +1,6 @@
 mod amounts;
 mod care;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 mod controls;
 mod links;
 #[cfg(any(test, target_os = "ios"))]

@@ -140,6 +140,8 @@ def installed_profile(path, domains=False):
     )
     if domains and "com.apple.developer.associated-domains" not in data["Entitlements"]:
         raise SystemExit("Enable Associated Domains in the provisioning profile")
+    if "group.app.bubsie.mobile" not in data["Entitlements"].get("com.apple.security.application-groups", []):
+        raise SystemExit("Enable group.app.bubsie.mobile in both provisioning profiles")
     identifier = str(uuid.UUID(data["UUID"])).upper()
     profiles = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
     profiles.mkdir(parents=True, exist_ok=True)

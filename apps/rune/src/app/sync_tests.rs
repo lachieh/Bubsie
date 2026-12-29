@@ -765,8 +765,12 @@ fn ios_shortcuts_wait_for_confirmed_timers_after_offline_restore() {
     original.journal.recent.insert(baby, vec![sleep.clone()]);
     for retain in [false, true] {
         let mut s = State::default();
+        let mut journal = original.journal.snapshot();
+        if !retain {
+            journal.recent.insert(baby, vec![]);
+        }
         let local = Local {
-            journal: original.journal.snapshot_for_controls(retain),
+            journal,
             ..Default::default()
         };
         reply(

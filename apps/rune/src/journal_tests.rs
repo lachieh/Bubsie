@@ -276,18 +276,7 @@ fn a_native_save_replaces_the_snapshot_atomically_and_corruption_is_reported() {
         vault.read().unwrap().journal.outbox[0].change.event(),
         &timer
     );
-    assert!(!dir.path().join("journal.json.tmp").exists());
+    assert!(!dir.path().join("journal.tmp").exists());
     std::fs::write(dir.path().join("journal.json"), b"partial").unwrap();
     assert!(vault.read().is_err());
-}
-
-#[test]
-fn a_clock_rollback_does_not_strand_a_restored_timer() {
-    let (mut s, timer) = sample();
-    let create = s.journal.queue(Change::Create(timer), s.now);
-    let restored = reload(&s.journal.snapshot());
-    assert_eq!(
-        restored.ready(s.now - TimeDelta::hours(1)).unwrap().id,
-        create
-    );
 }

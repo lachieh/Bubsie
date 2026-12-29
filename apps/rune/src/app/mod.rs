@@ -182,7 +182,6 @@ pub struct State {
     next_refresh: Instant,
     next_poll: Instant,
     next_send: Instant,
-    backoff: rune::offline::Backoff,
 
     hold_screen: bool,
     appearance: Option<rune::ColorScheme>,
@@ -255,7 +254,6 @@ impl Default for State {
             next_refresh: now + TimeDelta::minutes(1),
             next_poll: now,
             next_send: now,
-            backoff: Default::default(),
             hold_screen: false,
             appearance: None,
         }

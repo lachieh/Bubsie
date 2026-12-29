@@ -52,7 +52,7 @@ fn session(s: &State, p: Paint, event: &Event) -> El {
             if change.error.is_some() {
                 "Not saved"
             } else {
-                "Pending sync"
+                "Saving…"
             }
             .to_string(),
         );
@@ -96,17 +96,6 @@ fn session(s: &State, p: Paint, event: &Event) -> El {
             p.link("retry", "Retry")
                 .on_press(move |s: &mut State| s.retry(Some(id))),
         );
-    }
-    if let Some(op) = pending
-        && let Some(message) = &op.error
-        && !matches!(op.change, crate::journal::Change::Create(_))
-    {
-        item = item
-            .child(p.label(message.clone(), 13., 400., p.danger).wrap())
-            .child(
-                p.link(&format!("resolve-{id}"), "Discard my changes and reload")
-                    .on_press(move |s: &mut State| s.use_server_version(id)),
-            );
     }
     item.child(p.rule().fill(p.soft))
 }

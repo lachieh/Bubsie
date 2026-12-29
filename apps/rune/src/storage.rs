@@ -1,5 +1,9 @@
 #[cfg(not(target_arch = "wasm32"))]
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::PathBuf,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 use rune::{credentials::Credentials, dirs::AppDirs};
@@ -174,9 +178,18 @@ impl Vault {
     }
 
     pub fn save(&self, local: &Local) -> io::Result<()> {
-        rune::offline::persist(
-            &self.directory.join("journal.json"),
-            &serde_json::to_vec(local)?,
-        )
+        fs::create_dir_all(&self.directory)?;
+        let path = self.directory.join("journal.tmp");
+        let mut options = File::options();
+        options.create(true).write(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&path)?;
+        file.write_all(&serde_json::to_vec(local)?)?;
+        file.sync_all()?;
+        fs::rename(path, self.directory.join("journal.json"))
     }
 }

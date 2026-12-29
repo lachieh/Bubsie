@@ -111,7 +111,7 @@ fn info(p: Paint, event: &Event, detail: &str, saving: bool) -> El {
     }
     for (show, label, color) in [
         (event.running(), "in progress", p.colors.get("primary-400")),
-        (saving, "Pending sync", p.weak),
+        (saving, "Saving…", p.weak),
     ] {
         if show {
             let start = title.len();
@@ -201,17 +201,6 @@ fn log_row(s: &State, p: Paint, event: &Event) -> El {
             )
             .on_press(move |s: &mut State| s.retry(Some(id))),
         );
-    }
-    if let Some(op) = pending
-        && let Some(message) = &op.error
-        && !matches!(op.change, crate::journal::Change::Create(_))
-    {
-        item = item
-            .child(p.label(message.clone(), 13., 400., p.danger).wrap())
-            .child(
-                p.link(&format!("resolve-{id}"), "Discard my changes and reload")
-                    .on_press(move |s: &mut State| s.use_server_version(id)),
-            );
     }
     item.child(p.rule().fill(p.soft))
 }

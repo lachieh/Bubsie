@@ -39,13 +39,6 @@ pub fn start() {
         .font_smoothing(rune::FontSmoothing::Off)
         .on_open_url(|s, url, _| s.open_link(url))
         .on_focus(|s, focus, _| s.focused(focus))
-        .on_network_change(|s, status, _| {
-            if status.is_online() {
-                s.focused(true);
-            } else {
-                s.offline = true;
-            }
-        })
         .run();
 }
 

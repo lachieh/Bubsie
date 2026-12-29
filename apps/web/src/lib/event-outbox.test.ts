@@ -482,7 +482,7 @@ describe("a poll that started before a change was confirmed", () => {
       start("deleted", "r2"),
       ok("deleted", "r2", null),
       {
-        confirmed: new Set(["e1", "deleted"]),
+        confirmedDuringRead: new Set(["e1", "deleted"]),
         events: [feed("e1"), feed("deleted"), feed("theirs")],
         type: "loaded",
       },
@@ -591,7 +591,7 @@ describe("where the shown events came from", () => {
       { event: feed("mine"), type: "create" },
       start("mine", "r1"),
       ok("mine", "r1", feed("mine")),
-      { confirmed: new Set(["mine"]), events: [], type: "loaded" },
+      { confirmedDuringRead: new Set(["mine"]), events: [], type: "loaded" },
     ]);
     expect(state.source).toBe("server");
     expect(shown(state).map((e) => e.id)).toStrictEqual(["mine"]);

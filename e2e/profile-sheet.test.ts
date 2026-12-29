@@ -714,7 +714,6 @@ test.describe("Offline caregiver changes", () => {
       { id: firstId }
     );
 
-    // Return the initial read only after the unrelated write was acknowledged.
     recovering = true;
     try {
       await page.reload();
@@ -787,4 +786,68 @@ test("a different parent in the same household cannot assign or discard an entry
   await expect(
     partner.getByRole("button", { name: "Save for Test Baby" })
   ).toHaveAttribute("data-entry", id);
+});
+
+test("a feed changed to solids is filed by its start and gets its end back", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  const { firstId, post } = await provisionBaby(token);
+  const minute = 60_000;
+  const started = Math.floor(Date.now() / minute - 40) * minute;
+  const ended = started + 20 * minute;
+  await post(
+    `mutation($id: String!, $start: String!, $end: String!) {
+      logEvent(babyId: $id, type: feed, startedAt: $start, endedAt: $end,
+        feedMeta: { method: breast, side: left }) { id }
+    }`,
+    {
+      end: new Date(ended).toISOString(),
+      id: firstId,
+      start: new Date(started).toISOString(),
+    }
+  );
+  const clock = (at: number) =>
+    new RegExp(
+      new Date(at)
+        .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+        .replaceAll(/\s/gu, String.raw`\s`),
+      "u"
+    );
+  const sheet = page.getByRole("dialog", { name: "Edit entry" });
+  const time = (name: string) => sheet.getByRole("slider", { name });
+  const save = async () => {
+    await sheet.getByRole("button", { name: "Save" }).click();
+    await expect(sheet).toBeHidden();
+  };
+
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: /^Feed, Breast/u }).click();
+  await expect(time("Ended")).toHaveAttribute("aria-valuetext", clock(ended));
+  await sheet.getByText("Solid", { exact: true }).click();
+  await expect(time("Time")).toHaveAttribute("aria-valuetext", clock(started));
+  await save();
+
+  await page.getByRole("button", { name: /^Feed, Solid/u }).click();
+  await sheet.getByText("Breast", { exact: true }).click();
+  await expect(time("Ended")).toHaveAttribute("aria-valuetext", clock(ended));
+  await time("Started").fill("-50");
+  await save();
+  await expect
+    .poll(async () => {
+      const { recentEvents } = await post(
+        "query($id:String!){recentEvents(babyId:$id){startedAt endedAt}}",
+        { id: firstId }
+      );
+      const [feed] = recentEvents;
+      return {
+        endedAt: Date.parse(feed.endedAt),
+        startedEarlier: Date.parse(feed.startedAt) < started,
+      };
+    })
+    .toEqual({ endedAt: ended, startedEarlier: true });
 });

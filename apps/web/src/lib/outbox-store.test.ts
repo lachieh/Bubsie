@@ -447,10 +447,70 @@ describe("outbox store", () => {
       await loading;
       expect(deriveEvents(store.getOutboxState())).toStrictEqual([edited]);
 
-      // A read started after the confirmations can replace the edited row.
       api.answer = () => ({ recentEvents: [finished] });
       await read(store);
       expect(deriveEvents(store.getOutboxState())).toStrictEqual([finished]);
+    });
+
+    it("keeps an unloaded running timer that was edited twice during the read", async () => {
+      const store = await loadStore({ local: fakeStorage() });
+      store.setOutboxBaby(babyId);
+      const first = response();
+      const saved = Promise.withResolvers<unknown>();
+      let saves = 0;
+      api.answer = ({ id }) => {
+        if (!id) return first.promise;
+        saves += 1;
+        return saves === 1 ? saved.promise : response().promise;
+      };
+      const loading = read(store);
+      const move = (location: string) =>
+        store.dispatchOutbox({
+          changes: { meta: { location } },
+          eventType: "sleep",
+          id: sleep.id,
+          type: "update",
+        });
+      move("held");
+      await settle();
+      move("carrier");
+      saved.resolve({ updateEvent: { ...sleep, metadata: "{}" } });
+      await settle();
+      first.resolve({ recentEvents: [sleep] });
+      await loading;
+      const state = store.getOutboxState();
+      expect(state.source).toBe("server");
+      expect(deriveEvents(state).filter(isRunning)).toMatchObject([
+        { id: sleep.id, metadata: '{"location":"carrier"}' },
+      ]);
+    });
+
+    it("drops an answer for a child no longer shown", async () => {
+      const store = await loadStore({ local: fakeStorage() });
+      const first = response();
+      api.answer = () => first.promise;
+      let shown = true;
+      const loading = store.loadRecentEvents(babyId, () => shown);
+      shown = false;
+      first.resolve({ recentEvents: [sleep] });
+      await loading;
+      expect(store.getOutboxState().source).toBe("none");
+    });
+
+    it.each([
+      { session: "second", user: "parent-b" },
+      { session: "second", user: USER },
+    ])("drops an answer once $user signs in again", async (next) => {
+      const store = await loadStore({ local: fakeStorage() });
+      const first = response();
+      api.answer = () => first.promise;
+      const loading = read(store);
+      Object.assign(api, next);
+      store.startOutbox(next.user);
+      await settle();
+      first.resolve({ recentEvents: [sleep] });
+      await loading;
+      expect(store.getOutboxState().source).toBe("none");
     });
 
     it("ignores a late running copy after a newer read reports the timer finished", async () => {

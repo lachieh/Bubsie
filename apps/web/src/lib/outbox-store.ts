@@ -56,6 +56,7 @@ import { randomUUID } from "./random-uuid";
 
 const KEY_PREFIX = "bubsie_outbox:";
 const TAB_ID_KEY = "bubsie_outbox_tab";
+const MAX_TRACKED_WRITES = RECENT_EVENTS_LIMIT + 1;
 /** The lock that owns a key: named after the person and the tab. */
 const lockFor = (user: string, tab: string) => `bubsie-outbox:${user}:${tab}`;
 
@@ -190,7 +191,7 @@ interface Owner {
   user: string;
   latestRead: number;
   appliedRead: number;
-  writes: { id: string; through: number }[];
+  writes: { id: string; overridesReadsThrough: number }[];
 }
 
 let state: EventsState = initialEventsState;
@@ -276,6 +277,10 @@ export const currentUserOwnsOutbox = (
   owner.session === currentSession() &&
   owner.user === currentUserId();
 
+const hasLocalResult = (before: EventsState, id: string) =>
+  before.outbox[id]?.sentOp === "delete" ||
+  state.server.some((event) => event.id === id);
+
 export const dispatchOutbox = (action: EventsAction) => {
   if (!currentUserOwnsOutbox()) return false;
   if (action.type === "assign" && !activeBabies.has(action.babyId))
@@ -290,12 +295,14 @@ export const dispatchOutbox = (action: EventsAction) => {
   if (
     action.type === "send-ok" &&
     owner &&
-    owner.latestRead > owner.appliedRead
+    owner.latestRead > owner.appliedRead &&
+    hasLocalResult(before, action.id)
   ) {
-    // This confirmation wins over every read already issued. Keep one page
-    // of IDs plus one extra to detect when a read has fallen too far behind.
-    owner.writes.push({ id: action.id, through: owner.latestRead });
-    if (owner.writes.length > RECENT_EVENTS_LIMIT + 1) owner.writes.shift();
+    owner.writes.push({
+      id: action.id,
+      overridesReadsThrough: owner.latestRead,
+    });
+    if (owner.writes.length > MAX_TRACKED_WRITES) owner.writes.shift();
   }
   if (state.outbox !== before.outbox || state.hidden !== before.hidden) {
     write();
@@ -399,8 +406,6 @@ export const resumeOutbox = () => {
   dispatchOutbox({ type: "resume" });
 };
 
-/** Order reads across all providers in this tab, even within one clock tick.
- * Only a newer applied answer supersedes an earlier request. */
 export const loadRecentEvents = async (
   forBaby: string,
   isCurrent: () => boolean
@@ -414,25 +419,29 @@ export const loadRecentEvents = async (
       GET_RECENT_EVENTS,
       { babyId: forBaby, limit: RECENT_EVENTS_LIMIT }
     );
+    const superseded = read <= claim.appliedRead;
     if (
       !data ||
+      superseded ||
       owner !== claim ||
       !currentUserOwnsOutbox() ||
-      !isCurrent() ||
-      read <= claim.appliedRead
+      !isCurrent()
     )
       return;
-    const writes = claim.writes.filter(({ through }) => through >= read);
-    // More than a page of writes raced this answer. Read again before
-    // enabling logging, since we can no longer account for every deletion.
-    if (writes.length > RECENT_EVENTS_LIMIT) {
+    const writes = claim.writes.filter(
+      ({ overridesReadsThrough }) => overridesReadsThrough >= read
+    );
+    const mayHaveDroppedWrites = writes.length === MAX_TRACKED_WRITES;
+    if (mayHaveDroppedWrites) {
       if (read < claim.latestRead) return;
       continue;
     }
     claim.appliedRead = read;
-    claim.writes = writes.filter(({ through }) => through > read);
+    claim.writes = writes.filter(
+      ({ overridesReadsThrough }) => overridesReadsThrough > read
+    );
     dispatchOutbox({
-      confirmed: new Set(writes.map(({ id }) => id)),
+      confirmedDuringRead: new Set(writes.map(({ id }) => id)),
       events: data.recentEvents,
       type: "loaded",
     });

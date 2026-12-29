@@ -84,7 +84,11 @@ export interface EventsState {
 }
 
 export type EventsAction =
-  | { type: "loaded"; events: BabyEvent[]; confirmed?: ReadonlySet<string> }
+  | {
+      type: "loaded";
+      events: BabyEvent[];
+      confirmedDuringRead?: ReadonlySet<string>;
+    }
   | { type: "restored"; events: BabyEvent[] }
   | { type: "assign"; id: string; babyId: string }
   | { type: "create"; event: BabyEvent }
@@ -362,17 +366,14 @@ const readyWhere = (
   return next;
 };
 
-/** Keep only writes confirmed since this read began. A confirmed deletion
- * has no replacement row. The response owns everything else, including
- * whether an older timer is still running. */
 const reconcile = (
   server: BabyEvent[],
-  { events, confirmed }: Extract<EventsAction, { type: "loaded" }>
+  { events, confirmedDuringRead }: Extract<EventsAction, { type: "loaded" }>
 ) => {
-  if (!confirmed?.size) return events;
+  if (!confirmedDuringRead?.size) return events;
   return [
-    ...server.filter((event) => confirmed.has(event.id)),
-    ...events.filter((event) => !confirmed.has(event.id)),
+    ...server.filter((event) => confirmedDuringRead.has(event.id)),
+    ...events.filter((event) => !confirmedDuringRead.has(event.id)),
   ];
 };
 

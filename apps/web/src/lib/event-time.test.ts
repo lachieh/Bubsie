@@ -7,6 +7,7 @@ import {
   entryShape,
   eventOverlapsRange,
   eventsOverlappingDay,
+  instantEdge,
   logTimes,
   pastTimeError,
   resolveEntryTiming,
@@ -261,10 +262,33 @@ describe("entry timing", () => {
       )
     ).toStrictEqual({
       end: { kind: "at", local: toLocalInput(minutesAgo(10)) },
+      existing: true,
       running: false,
       start: { kind: "at", local: toLocalInput(minutesAgo(30)) },
       stored: { endedAt: minutesAgo(10), startedAt: minutesAgo(30) },
     });
+  });
+
+  it("files an existing meal under its start and keeps its recorded end", () => {
+    const meal = { endedAt: minutesAgo(10), startedAt: minutesAgo(30) };
+    const at = (iso: string) => ({
+      kind: "at" as const,
+      local: toLocalInput(iso),
+    });
+    const opened = timingFromEvent(meal, "instant");
+    expect(opened[instantEdge(opened)]).toStrictEqual(at(meal.startedAt));
+
+    const earlier = changeTiming(opened, { start: at(minutesAgo(40)) });
+    const minute = (iso: string | null) => iso && toLocalInput(iso);
+    const span = resolveEntryTiming("span", earlier, now);
+    if (!span.ok) throw new Error(span.message);
+    expect(minute(span.startedAt)).toBe(toLocalInput(minutesAgo(40)));
+    expect(minute(span.endedAt)).toBe(toLocalInput(meal.endedAt));
+
+    const instant = resolveEntryTiming("instant", earlier, now);
+    if (!instant.ok) throw new Error(instant.message);
+    expect(minute(instant.startedAt)).toBe(toLocalInput(minutesAgo(40)));
+    expect(instant.endedAt).toBe(instant.startedAt);
   });
 
   it("reads a saved running span back as running", () => {

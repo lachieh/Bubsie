@@ -10,6 +10,7 @@ import {
   changeTiming,
   entryShape,
   NOW,
+  instantEdge,
   resolveEntryTiming,
   timingFromEvent,
 } from "@/lib/event-time";
@@ -361,12 +362,13 @@ const TimingFields = ({
   );
 
   if (shape === "instant") {
+    const edge = instantEdge(timing);
     return (
       <TimeSlider
-        choice={timing.end}
-        error={errors.end}
+        choice={timing[edge]}
+        error={errors[edge]}
         legend="Time"
-        onChange={handleEnd}
+        onChange={edge === "start" ? handleStart : handleEnd}
       />
     );
   }

@@ -476,3 +476,25 @@ fn quick_logs_send_elapsed_queue_time_and_preserve_explicit_start_times() {
         assert_eq!(explicit["startedAt"], json!(quick.started_at));
     }
 }
+
+#[test]
+fn offline_timer_start_and_stop_use_the_same_clock_after_sync() {
+    use crate::journal::Change;
+    for time in ["2026-03-08T11:50:00Z", "2026-03-08T12:10:00Z"] {
+        let start = at(time);
+        let send = start + TimeDelta::hours(4);
+        let timer = event(8, time, BOTTLE);
+        let mut stopped = timer.clone();
+        stopped.ended_at = Some(start + TimeDelta::minutes(5));
+        let create = Change::Create(timer.clone()).sync_variables(send);
+        let edit = Change::Edit {
+            before: timer,
+            after: stopped,
+        }
+        .sync_variables(send);
+        assert_eq!(create["queuedMs"], 14_400_000);
+        assert_eq!(create["startedAt"], json!(start));
+        assert!(edit.get("startedAt").is_none());
+        assert_eq!(edit["endedAt"], json!(start + TimeDelta::minutes(5)));
+    }
+}

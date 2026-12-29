@@ -74,7 +74,8 @@ Refresh old cached rows without `loggedById` or `createdAt` before requesting
 a caller-specific answer. They cannot establish ownership.
 
 Rune sends the elapsed time each create waited to sync. The server subtracts
-that delay from its receipt time to date creation and quick logs. Explicit
-activity times stay unchanged. Queries exclude activity that starts in the
-future. Older servers that reject this argument receive a compatible
+that delay from its receipt time to date creation and instant quick logs.
+Timer starts and stops use the device clock so sync preserves their duration.
+Explicit activity times stay unchanged. Queries exclude future starts, so a
+timer on a fast device may appear later on another caregiver’s device. Older servers that reject this argument receive a compatible
 retry and use receipt time, so delayed sync can change entry order there.

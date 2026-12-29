@@ -51,7 +51,7 @@ impl Change {
             && let Some(created) = event.created_at
         {
             vars["queuedMs"] = json!((now - created).num_milliseconds().max(0));
-            if event.started_at == created && event.ended_at.is_none_or(|end| end == created) {
+            if event.details.instant() && event.started_at == created {
                 vars["startedAt"] = Value::Null;
             }
         }

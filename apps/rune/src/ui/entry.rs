@@ -60,16 +60,21 @@ pub(super) fn form(s: &State, p: Paint) -> El {
     if kind != Kind::Note {
         form = form.child(p.field(s, "notes", "Notes (optional)", "Anything to remember?"));
     }
-    if let Some(event) = &entry.original {
-        let status = match s.journal.pending(event.id) {
-            None => "Synced",
-            Some(_) if s.journal.blocked(event.id) => "Sync conflict",
-            Some(op) if op.error.is_some() => "Not saved",
-            Some(_) => "Pending sync",
-        };
-        form = form.child(p.help(status).role("status"));
-    }
     form
+}
+
+pub(super) fn sync_status(s: &State, p: Paint, page: Page) -> Option<El> {
+    if page != Page::Entry || s.entry.quick {
+        return None;
+    }
+    let event = s.entry.original.as_ref()?;
+    let status = match s.journal.pending(event.id) {
+        None => "Synced",
+        Some(_) if s.journal.blocked(event.id) => "Sync conflict",
+        Some(op) if op.error.is_some() => "Not saved",
+        Some(_) => "Pending sync",
+    };
+    Some(p.small(status).role("status").wrap().shrink())
 }
 
 fn chips() -> El {

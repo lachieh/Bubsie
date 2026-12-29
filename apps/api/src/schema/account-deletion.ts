@@ -1,3 +1,5 @@
+import { domainToASCII } from "node:url";
+
 import { z } from "zod";
 
 import {
@@ -8,8 +10,18 @@ import type { Context } from "../context.js";
 import { builder } from "./builder.js";
 import { refuse } from "./errors.js";
 
-// Accept the same addresses as the browser's email sign-in field.
-const address = z.email({ pattern: z.regexes.html5Email }).max(254);
+// Use the ASCII domain only to validate the address. Native sign-in stores
+// the original Unicode spelling, and deletion must look up that same account.
+const mailbox =
+  /^[\p{L}\p{M}\p{N}.!#$%&'*+/=?^_`{|}~-]{1,64}@([\p{L}\p{M}\p{N}.-]+)$/u;
+const address = z
+  .string()
+  .max(254)
+  .refine((email) => {
+    if (z.regexes.html5Email.test(email)) return true;
+    const domain = mailbox.exec(email)?.[1];
+    return domain && z.regexes.html5Email.test(`x@${domainToASCII(domain)}`);
+  });
 const accountEmail = (ctx: Context, raw: string) => {
   const email = raw.trim().toLowerCase();
   if (!address.safeParse(email).success)

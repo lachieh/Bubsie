@@ -49,7 +49,8 @@ services:
       BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256:
       BUBSIE_WEB_APPLE_TEAM_ID:
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

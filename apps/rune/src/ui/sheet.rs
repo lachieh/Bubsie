@@ -1,6 +1,6 @@
 use rune::{Anim, Curve, Easing, Edge, El, ScrollSpec, Transition, col, el};
 
-use super::{Viewport, back_gesture, body, calendar, editor, kit::*, notice};
+use super::{Viewport, back_gesture, body, calendar, editor, entry, kit::*, notice};
 use crate::{State, app::Page, model::Kind};
 
 pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
@@ -166,19 +166,28 @@ pub(super) fn view(s: &State, p: Paint, page: Page, viewport: Viewport) -> El {
                 .a11y_hidden(),
         );
     }
+    let heading = p
+        .label(title, 16., 600., p.ink)
+        .role("heading")
+        .level(2)
+        .shrink()
+        .wrap();
+    let heading = match entry::sync_status(s, p, page) {
+        Some(status) => line()
+            .w(0.)
+            .grow(1.)
+            .flex_wrap()
+            .child(heading)
+            .child(status),
+        None => heading,
+    };
     panel = panel
         .child(
             spread()
                 .w(p.width)
                 .pt(if compact { 0. } else { 8. })
                 .pb(if compact { 0. } else { 16. })
-                .child(
-                    p.label(title, 16., 600., p.ink)
-                        .role("heading")
-                        .level(2)
-                        .shrink()
-                        .wrap(),
-                )
+                .child(heading)
                 .child(
                     p.button("close", "Close")
                         .size(44., 44.)

@@ -6,7 +6,9 @@ import {
   babies,
   db,
   deviceCodes,
+  eventReceipts,
   events,
+  eventTombstones,
   households,
   magicLinks,
   measurements,
@@ -93,8 +95,10 @@ describe.runIf(databaseUrl)("account deletion", () => {
     userIds.length = 0;
   });
 
-  const caregiver = async (householdId?: string) => {
-    const email = `delete-${randomUUID()}@example.test`;
+  const caregiver = async (
+    householdId?: string,
+    email = `delete-${randomUUID()}@example.test`
+  ) => {
     emails.push(email);
     const [person] = await db
       .insert(users)
@@ -159,6 +163,86 @@ describe.runIf(databaseUrl)("account deletion", () => {
     await expect(
       db.select().from(users).where(eq(users.email, email))
     ).resolves.toHaveLength(0);
+  });
+
+  it("accepts a signed-out code request and signed-in deletion for an international address", async () => {
+    const email = `élise-${randomUUID()}@bücher.test`;
+    const user = await caregiver(undefined, email);
+    const token = await sign(user.id, email);
+    const code = await codeFor(email);
+    await expect(
+      confirm(email.toUpperCase(), code, true, token)
+    ).resolves.toMatchObject({
+      data: { deleteAccount: user.id },
+    });
+    await expect(findUser(user.id)).resolves.toHaveLength(0);
+  });
+
+  it.each([
+    "caregiver,other@bücher.test",
+    "parent@bücher..test",
+    "parent@-example.test",
+  ])("refuses an invalid recipient %s", async (email) => {
+    const response = await request(REQUEST, { email });
+    expect(response.errors?.[0].extensions?.code).toBe("REFUSED");
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it("keeps edits on a partner’s records and removes sync copies of the deleted caregiver’s entries", async () => {
+    const { baby, household } = await family();
+    const parent = await caregiver(household.id);
+    const partner = await caregiver(household.id);
+    const [measurement] = await db
+      .insert(measurements)
+      .values({ babyId: baby.id, loggedById: partner.id, weightG: 3500 })
+      .returning();
+    const note = "Measured before feeding";
+    const result = await request(
+      "mutation($id:String!, $notes:String!){updateMeasurement(id:$id,notes:$notes){notes}}",
+      { id: measurement.id, notes: note },
+      await sign(parent.id, parent.email)
+    );
+    expect(result.data?.updateMeasurement).toStrictEqual({ notes: note });
+    const [entry] = await db
+      .insert(events)
+      .values({ babyId: baby.id, loggedById: parent.id, type: "diaper" })
+      .returning();
+    const edit =
+      "mutation($id:String!,$op:ID!){updateEvent(id:$id,operationId:$op,expectedVersion:1){id}}";
+    const reply = await request(
+      edit,
+      { id: entry.id, op: randomUUID() },
+      await sign(partner.id, partner.email)
+    );
+    expect(reply.data?.updateEvent).toStrictEqual({ id: entry.id });
+    const receipts = () =>
+      db.select().from(eventReceipts).where(eq(eventReceipts.babyId, baby.id));
+    await expect(receipts()).resolves.toMatchObject([
+      { loggedById: parent.id, userId: partner.id },
+    ]);
+    await expect(
+      confirm(parent.email, await codeFor(parent.email))
+    ).resolves.toMatchObject({
+      data: { deleteAccount: parent.id },
+    });
+    await expect(receipts()).resolves.toHaveLength(0);
+    await expect(
+      db.select().from(measurements).where(eq(measurements.id, measurement.id))
+    ).resolves.toMatchObject([{ loggedById: partner.id, notes: note }]);
+    const markers = () =>
+      db
+        .select()
+        .from(eventTombstones)
+        .where(eq(eventTombstones.babyId, baby.id));
+    await expect(markers()).resolves.toMatchObject([
+      { id: entry.id, version: 3 },
+    ]);
+    await expect(
+      confirm(partner.email, await codeFor(partner.email))
+    ).resolves.toMatchObject({
+      data: { deleteAccount: partner.id },
+    });
+    await expect(markers()).resolves.toHaveLength(0);
   });
 
   it("requires an explicit confirmation and the code for this account, even from a signed-in device", async () => {

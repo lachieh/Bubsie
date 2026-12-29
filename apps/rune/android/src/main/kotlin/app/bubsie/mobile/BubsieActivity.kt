@@ -51,6 +51,7 @@ class BubsieActivity : RuneActivity() {
         super.onResume()
         Controls.render()
         CareWidget.refresh(this)
+        HomeWidgets.refresh(this)
     }
 
     override fun onPause() {

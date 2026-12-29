@@ -1,0 +1,39 @@
+<resources>
+    <string name="stats_widget">Day stats</string>
+    <string name="stats_description">Today’s feeds, sleep and diapers</string>
+    <string name="stats_next">Next stats</string>
+    <string name="starter_widget">Timer starter</string>
+    <string name="starter_description">Start a feed or sleep, or log a diaper, without opening Bubsie</string>
+    <string name="starter_start">Start %1$s timer, %2$s</string>
+    <string name="starter_log">Log %1$s, %2$s</string>
+    <string name="starter_logged">%1$s logged, %2$s</string>
+    <string name="starter_paused">%1$s paused</string>
+    <string name="starter_done">Done, %1$s</string>
+    <string name="starter_undo">Undo %1$s</string>
+    <string name="starter_lost">That didn’t save. Open Bubsie and try again.</string>
+    <string name="settings_backdrop">Backdrop</string>
+    <string name="settings_blobs">Adds a solid background behind the blobs</string>
+    <string name="settings_buttons">Adds a solid background behind the buttons</string>
+    <string name="settings_save">Save</string>
+    <style name="WidgetDrawing">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">centerInside</item>
+    </style>
+    <style name="WidgetClock">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">8sp</item>
+        <item name="android:autoSizeStepGranularity">0.5sp</item>
+    </style>
+    <!-- The preview is a window onto the home screen's own wallpaper. -->
+    <style name="WidgetSettings" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>

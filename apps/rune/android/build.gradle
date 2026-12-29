@@ -63,6 +63,14 @@ dependencies {
     implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
 }
 
+// The widgets draw their text with the same fonts the app embeds.
+def widgetFonts = tasks.register('widgetFonts', Copy) {
+    from('../../web/public/fonts') { include 'InstrumentSerif-Regular.ttf', 'PlusJakartaSans.ttf' }
+    into layout.buildDirectory.dir('widget-fonts/fonts')
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('widget-fonts'))
+preBuild.dependsOn widgetFonts
+
 def ndk = androidComponents.sdkComponents.ndkDirectory
 android.buildTypes.each { variant ->
     def profile = variant.name == 'release' ? 'release' : 'debug'

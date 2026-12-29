@@ -152,6 +152,7 @@ internal object Controls {
             for (i in 0 until receipts.length()) {
                 val command = receipts.getString(i)
                 if (command != "replay") pending.remove(command)?.invoke()
+                TimerStarterWidget.saved(app, command)
             }
             ReplayJob.update(app, next.getBoolean("replayPending"))
             if (receipts.length() > 0) releaseWhenIdle()

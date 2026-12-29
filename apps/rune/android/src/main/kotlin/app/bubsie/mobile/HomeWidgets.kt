@@ -1,0 +1,287 @@
+package app.bubsie.mobile
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.util.SizeF
+import android.view.View
+import android.widget.RemoteViews
+import androidx.core.content.edit
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** Colours for the system's current mode, and for its dark mode where the launcher can switch by itself. */
+internal class Look(val now: Palette, val night: Palette?) {
+    companion object {
+        fun of(context: Context, view: WidgetView): Look {
+            fun palette(dark: Boolean) = if (dark) WidgetCore.design.dark else WidgetCore.design.light
+            if (Build.VERSION.SDK_INT >= 31) {
+                val night = palette(view.darkWhenDark).takeIf { view.darkWhenDark != view.darkWhenLight }
+                return Look(palette(view.darkWhenLight), night)
+            }
+            val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            val dark = mode == Configuration.UI_MODE_NIGHT_YES
+            return Look(palette(if (dark) view.darkWhenDark else view.darkWhenLight), null)
+        }
+    }
+}
+
+/** What one widget is being drawn for. Sizes are dp. */
+internal class Frame(
+    val context: Context, val view: WidgetView, val look: Look, val width: Float, val height: Float,
+    val hidden: Boolean, val tap: PendingIntent, val copies: Int,
+) {
+    val top = if (view.baby == null) 0f else StatsLayout.NAME
+
+    /** Pixels per dp that keep every copy of a drawing inside the system's limit for one update. */
+    fun painter(drawnWidth: Float, drawnHeight: Float, pages: Int): WidgetPainter {
+        val metrics = context.resources.displayMetrics
+        val limit = 1.5f * 4 * metrics.widthPixels * metrics.heightPixels
+        val bytes = 4 * drawnWidth * drawnHeight * pages * copies * if (look.night == null) 1 else 2
+        return WidgetPainter(context, WidgetCore.design, min(metrics.density, sqrt(limit * .7f / bytes)))
+    }
+
+    /** Measured from every edge, because a launcher's view can be a few dp smaller than it reports. */
+    fun place(views: RemoteViews, id: Int, box: Box) {
+        fun px(dp: Float) = floor(dp * context.resources.displayMetrics.density).toInt()
+        views.setViewPadding(id, px(box.left), px(box.top), px(width - box.right), px(height - box.bottom))
+    }
+
+    fun image(views: RemoteViews, id: Int, draw: (Palette) -> Drawing) {
+        val now = draw(look.now)
+        place(views, id, now.box)
+        if (look.night != null && Build.VERSION.SDK_INT >= 31) {
+            val night = Icon.createWithBitmap(draw(look.night).bitmap)
+            views.setIcon(id, "setImageIcon", Icon.createWithBitmap(now.bitmap), night)
+        } else {
+            views.setImageViewBitmap(id, now.bitmap)
+        }
+    }
+
+    fun color(views: RemoteViews, id: Int, method: String, pick: (Palette) -> Int) {
+        if (look.night != null && Build.VERSION.SDK_INT >= 31) {
+            views.setColorInt(id, method, pick(look.now), pick(look.night))
+        } else {
+            views.setInt(id, method, pick(look.now))
+        }
+    }
+
+    /** The parts both widgets share. A backdrop never moves or resizes what sits on it. */
+    fun begin(views: RemoteViews, backdrop: Boolean) {
+        views.setOnClickPendingIntent(android.R.id.background, tap)
+        views.setViewVisibility(R.id.backdrop, if (backdrop) View.VISIBLE else View.GONE)
+        color(views, R.id.backdrop, "setColorFilter") { it.surface }
+        views.setViewVisibility(R.id.baby_name, if (view.baby == null) View.GONE else View.VISIBLE)
+        if (view.baby == null) {
+            views.setImageViewBitmap(R.id.baby_name, null)
+            views.setContentDescription(R.id.baby_name, "")
+        } else {
+            val painter = painter(width, StatsLayout.NAME, 1)
+            image(views, R.id.baby_name) { painter.name(view.baby, width, it) }
+            views.setContentDescription(R.id.baby_name, view.baby)
+        }
+    }
+}
+
+internal abstract class HomeWidget : AppWidgetProvider() {
+    /** The size drawn before a launcher reports one. */
+    abstract val usual: SizeF
+    abstract fun build(frame: Frame, id: Int, backdrop: Boolean): RemoteViews
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = HomeWidgets.refresh(context)
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        HomeWidgets.refresh(context)
+
+    override fun onDeleted(context: Context, ids: IntArray) {
+        HomeWidgets.forget(context, ids)
+        HomeWidgets.refresh(context)
+    }
+
+    override fun onRestored(context: Context, oldIds: IntArray, newIds: IntArray) =
+        HomeWidgets.restore(context, oldIds, newIds)
+}
+
+internal object HomeWidgets {
+    const val REFRESH = "app.bubsie.mobile.REFRESH_HOME_WIDGETS"
+    private const val TICK = 5 * 60_000L
+    private const val WINDOW = 10 * 60_000L
+    /** Ask the app for a new copy just before WidgetPolicy stops trusting this one. */
+    private const val STALE = 25 * 60_000L
+    private const val ASK_AGAIN = 60_000L
+    private const val UNLOCK = 10_000L
+    private val widgets = listOf(DayStatsWidget(), TimerStarterWidget())
+    private val main = Handler(Looper.getMainLooper())
+    private val drawing = Executors.newSingleThreadExecutor()
+    private var expire: Runnable? = null
+
+    fun store(context: Context) = context.getSharedPreferences("home-widgets", Context.MODE_PRIVATE)
+
+    fun backdrop(context: Context, id: Int) = store(context).getBoolean("backdrop-$id", false)
+    fun setBackdrop(context: Context, id: Int, on: Boolean) = store(context).edit { putBoolean("backdrop-$id", on) }
+    fun page(context: Context, id: Int) = store(context).getInt("page-$id", 0)
+    fun setPage(context: Context, id: Int, page: Int) = store(context).edit { putInt("page-$id", page) }
+
+    fun forget(context: Context, ids: IntArray) = store(context).edit {
+        for (id in ids) remove("backdrop-$id").remove("page-$id")
+    }
+
+    fun restore(context: Context, oldIds: IntArray, newIds: IntArray) {
+        // Read everything first. An old id can be another widget's new one.
+        val saved = oldIds.map { backdrop(context, it) to page(context, it) }
+        forget(context, oldIds)
+        saved.zip(newIds.asList()).forEach { (settings, id) ->
+            setBackdrop(context, id, settings.first)
+            setPage(context, id, settings.second)
+        }
+        refresh(context)
+    }
+
+    private fun ids(context: Context, widget: HomeWidget): IntArray =
+        AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, widget.javaClass))
+
+    fun owner(context: Context, id: Int): HomeWidget? {
+        val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider
+        return widgets.find { provider == ComponentName(context, it.javaClass) }
+    }
+
+    fun view(context: Context, hidden: Boolean): WidgetView {
+        val saved = context.store()
+        val facts = JSONObject(saved.getString("snapshot", "{}")!!).optJSONObject("home")?.toString()
+        val now = System.currentTimeMillis()
+        val observed = saved.getLong("observed", 0)
+        val seen = if (WidgetPolicy.showTimer(1, observed, now)) now else min(observed, now - 1)
+        return WidgetCore.view(facts, now, seen, hidden)
+    }
+
+    /** Rune publishes from its own thread, which should not wait for drawing. */
+    fun published(context: Context) = drawing.execute { refresh(context) }
+
+    @Synchronized
+    fun refresh(context: Context, hide: Boolean = false) {
+        val placed = widgets.associateWith { ids(context, it) }.filterValues { it.isNotEmpty() }
+        if (placed.isEmpty()) return schedule(context, null, placed.keys, false)
+        CareWidget.observe(context)
+        TimerStarterWidget.settle(context)
+        val locked = hide || context.locked()
+        val manager = AppWidgetManager.getInstance(context)
+        for ((widget, ids) in placed) for (id in ids) {
+            manager.updateAppWidget(id, draw(context, widget, id, manager.getAppWidgetOptions(id), locked))
+        }
+        val view = view(context, locked)
+        if (!locked) askForUpdate(context, view)
+        schedule(context, view, placed.keys, locked)
+    }
+
+    /** The same views a launcher gets, at a given size, for the settings screen. */
+    fun preview(context: Context, widget: HomeWidget, id: Int, size: SizeF, backdrop: Boolean): RemoteViews {
+        val view = view(context, context.locked())
+        return widget.build(frame(context, view, size, context.locked(), WIDGET_CATEGORY_HOME_SCREEN, 1), id, backdrop)
+    }
+
+    private fun draw(context: Context, widget: HomeWidget, id: Int, options: Bundle, locked: Boolean): RemoteViews {
+        val category = options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)
+        val view = view(context, !WidgetPolicy.showDetails(category, locked))
+        val sizes = sizes(options).ifEmpty { listOf(widget.usual) }
+        val backdrop = backdrop(context, id)
+        val drawn = sizes.map { widget.build(frame(context, view, it, locked, category, sizes.size), id, backdrop) }
+        return when {
+            drawn.size == 1 -> drawn[0]
+            // Android only picks a layout that fits, and the real view can be smaller than reported.
+            Build.VERSION.SDK_INT >= 31 -> RemoteViews(
+                sizes.map { SizeF(it.width * .9f, it.height * .9f) }.zip(drawn).toMap()
+            )
+            else -> RemoteViews(drawn[1], drawn[0])
+        }
+    }
+
+    fun frame(context: Context, view: WidgetView, size: SizeF, locked: Boolean, category: Int, copies: Int): Frame {
+        val hidden = !WidgetPolicy.showDetails(category, locked)
+        val recover = locked && category == WIDGET_CATEGORY_HOME_SCREEN && context.store().getString("snapshot", "{}") != "{}"
+        val tap = if (recover) {
+            val refresh = Intent(context, WidgetClock::class.java).setAction(REFRESH)
+            PendingIntent.getBroadcast(context, 0, refresh, PendingIntent.FLAG_IMMUTABLE)
+        } else {
+            open(context)
+        }
+        return Frame(context, view, Look.of(context, view), size.width, size.height, hidden, tap, copies)
+    }
+
+    fun open(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 0, Intent(context, BubsieActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+    )
+
+    /** Portrait first, then landscape where they differ. */
+    private fun sizes(options: Bundle): List<SizeF> {
+        if (Build.VERSION.SDK_INT >= 31) {
+            @Suppress("DEPRECATION")
+            val exact = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            if (!exact.isNullOrEmpty()) return exact.distinctBy { (it.width / 4).toInt() to (it.height / 4).toInt() }
+        }
+        fun size(width: String, height: String) = SizeF(options.getInt(width).toFloat(), options.getInt(height).toFloat())
+        return listOf(
+            size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
+            size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+        ).filter { it.width > 0 && it.height > 0 }.distinct()
+    }
+
+    /** Starts Rune in the background when the saved copy is from yesterday or too old to trust. */
+    private fun askForUpdate(context: Context, view: WidgetView) {
+        val saved = context.store()
+        if (saved.getString("snapshot", "{}") == "{}") return
+        val now = System.currentTimeMillis()
+        val old = now - saved.getLong("observed", 0) !in 0 until STALE
+        val asked = now - store(context).getLong("asked", 0) in 0 until ASK_AGAIN
+        if (view.scope != null && view.current && !old || asked) return
+        store(context).edit { putLong("asked", now) }
+        Controls.dispatch(context, "refresh")
+    }
+
+    private fun schedule(context: Context, view: WidgetView?, placed: Set<HomeWidget>, locked: Boolean) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val refresh = Intent(context, WidgetClock::class.java).setAction(REFRESH)
+        val alarm = PendingIntent.getBroadcast(context, 1, refresh, PendingIntent.FLAG_IMMUTABLE)
+        expire?.let(main::removeCallbacks)
+        if (view == null) return alarms.cancel(alarm)
+        val now = System.currentTimeMillis()
+        val tap = TimerStarterWidget.expires(context)
+        if (tap != null) {
+            // The alarm below covers a process that Android has frozen meanwhile.
+            expire = Runnable { refresh(context) }.also { main.postDelayed(it, (tap - now).coerceAtLeast(0) + 50) }
+        }
+        val next = listOfNotNull(
+            view.next, tap,
+            (now + TICK).takeIf { placed.any { it is DayStatsWidget } },
+            // Alarms that do not wake the device are delivered as it wakes, just before an unlock.
+            (now + UNLOCK).takeIf { locked },
+        ).min()
+        if (next - now <= TICK) alarms.set(AlarmManager.RTC, next, alarm)
+        else alarms.setWindow(AlarmManager.RTC, next, WINDOW, alarm)
+    }
+}
+
+class WidgetClock : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        HomeWidgets.refresh(context)
+        if (!context.locked() || !context.getSystemService(PowerManager::class.java).isInteractive) return
+        // Android holds back the unlock broadcast from a process that is not running.
+        val waiting = goAsync()
+        Handler(Looper.getMainLooper()).postDelayed(waiting::finish, 8_000)
+    }
+}

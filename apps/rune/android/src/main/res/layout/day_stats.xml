@@ -1,0 +1,18 @@
+<!-- This id with an outline of its own stops launchers rounding off blobs that reach a corner. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:clipToOutline="true" tools:targetApi="31">
+    <ImageView android:id="@+id/backdrop" style="@style/WidgetDrawing" android:src="@drawable/backdrop_24" android:scaleType="fitXY" android:visibility="gone"/>
+    <ViewFlipper android:id="@+id/pages" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:inAnimation="@anim/page_in" android:outAnimation="@anim/page_out">
+        <ImageView android:id="@+id/page_from" style="@style/WidgetDrawing"/>
+        <ImageView android:id="@+id/page_to" style="@style/WidgetDrawing"/>
+    </ViewFlipper>
+    <ImageView android:id="@+id/baby_name" style="@style/WidgetDrawing" android:visibility="gone"/>
+    <ImageView android:id="@+id/dots" style="@style/WidgetDrawing" android:visibility="gone"/>
+    <FrameLayout android:id="@+id/next_area" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <FrameLayout android:id="@+id/next" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:contentDescription="@string/stats_next"/>
+    </FrameLayout>
+</FrameLayout>

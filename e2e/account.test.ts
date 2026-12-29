@@ -31,7 +31,24 @@ test("the public policy and account deletion help work without sign-in", async (
     page.getByRole("textbox", { name: "Account email" })
   ).toBeEditable();
   await expect(page.getByText(/last caregiver/u)).toBeVisible();
+  await expect(page.getByText(/edits or notes you added/u)).toBeVisible();
   expect([...external]).toStrictEqual([]);
+});
+
+test("a signed-out caregiver can request deletion with an international domain", async ({
+  page,
+  testEmail,
+}) => {
+  const address = testEmail.replace("bubsie.test", "bücher.test");
+  await page.goto("/account/delete");
+  await page.getByRole("textbox", { name: "Account email" }).fill(address);
+  await page.getByRole("button", { name: "Send deletion code" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Deletion code" })
+  ).toBeFocused();
+  await expect(page.getByRole("main").getByRole("status")).toContainText(
+    address
+  );
 });
 
 test("a signed-in account needs a fresh code and explicit confirmation, then clears local records", async ({

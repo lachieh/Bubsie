@@ -86,9 +86,9 @@ fn request(s: &State, p: Paint, email: &str) -> El {
         .child(p.body(email).wrap_anywhere())
         .child(p.help(s.web.origin().ascii_serialization()))
         .child(p.section("What will be deleted"))
-        .child(p.body("Your account, passkeys, entries, notes and measurements will be permanently removed, including entries you shared. All your devices will lose server access."))
+        .child(p.body("Bubsie permanently deletes your account, passkeys and the entries and measurements you created, including their notes. All your devices lose server access."))
         .child(p.section("What happens to your family"))
-        .child(p.body("Other caregivers keep the baby profiles and their own records. The invitation code changes. If you’re the last caregiver, Bubsie deletes the family, baby profiles and all remaining records."));
+        .child(p.body("Other caregivers keep the baby profiles and the records they created, including edits and notes you added to those records. The invitation code changes. If you’re the last caregiver, Bubsie deletes the family, baby profiles and all remaining records."));
     if !s.journal.outbox.is_empty() {
         page = page.child(p.body("Unsent changes on this device will be lost."));
     }

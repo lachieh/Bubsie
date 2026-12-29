@@ -13,6 +13,7 @@ fn sample() -> (State, Event) {
     let mut state = State::default();
     scenes::today(&mut state);
     let event = Event {
+        version: None,
         logged_by_id: None,
         created_at: None,
         id: Id::new_v4(),
@@ -226,7 +227,7 @@ fn correction_queued_while_create_in_flight_is_preserved_on_rejection() {
 }
 
 #[test]
-fn cache_keeps_local_work_without_reactivating_old_remote_timers() {
+fn cache_keeps_local_and_acknowledged_running_timers() {
     let (mut s, remote) = sample();
     let local = Event {
         id: Id::new_v4(),
@@ -239,7 +240,7 @@ fn cache_keeps_local_work_without_reactivating_old_remote_timers() {
         .push(remote.clone());
     s.journal.queue(Change::Create(local.clone()), s.now);
     s.journal = reload(&s.journal.snapshot());
-    assert!(s.event(remote.id).is_none());
+    assert_eq!(s.event(remote.id), Some(remote.clone()));
     assert_eq!(s.event(local.id), Some(local));
     assert!(!s.journal.recent[&remote.baby_id].is_empty());
 }
@@ -278,7 +279,109 @@ fn a_native_save_replaces_the_snapshot_atomically_and_corruption_is_reported() {
         vault.read().unwrap().journal.outbox[0].change.event(),
         &timer
     );
-    assert!(!dir.path().join("journal.tmp").exists());
-    std::fs::write(dir.path().join("journal.json"), b"partial").unwrap();
+    assert!(!dir.path().join("queue.tmp").exists());
+    std::fs::write(dir.path().join("queue.json"), b"partial").unwrap();
     assert!(vault.read().is_err());
+}
+
+#[test]
+fn migration_preserves_ids_chains_and_rejects_stale_writers() {
+    use crate::storage::Vault;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, timer) = sample();
+    let create = s.journal.queue(Change::Create(timer.clone()), s.now);
+    s.stop(timer.id);
+    let mut legacy = json!(Local {
+        journal: s.journal,
+        ..Default::default()
+    });
+    for op in legacy["journal"]["outbox"].as_array_mut().unwrap() {
+        for key in ["base", "predecessor", "attempts"] {
+            op.as_object_mut().unwrap().remove(key);
+        }
+    }
+    let path = dir.path().join("journal.json");
+    std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    let vault = Vault::isolated(dir.path().to_owned());
+    let stale = Vault::isolated(dir.path().to_owned());
+    let mut restored = vault.read().unwrap();
+    assert!(!path.exists());
+    assert_eq!(restored.journal.outbox[0].id, create);
+    assert_eq!(restored.journal.outbox[1].predecessor, Some(create));
+    assert_eq!(restored.journal.outbox[1].base, Some(1));
+    let old = stale.read().unwrap();
+    restored.journal.acknowledge(create, Some(timer));
+    vault.save(&restored).unwrap();
+    assert!(stale.save(&old).is_err());
+    assert_eq!(stale.read().unwrap().journal.outbox.len(), 1);
+}
+
+#[test]
+fn conflicts_survive_retry_and_removal_never_redirects_writes() {
+    let (mut s, timer) = sample();
+    let id = s.journal.queue(Change::Create(timer.clone()), s.now);
+    s.journal.reject(id, "SYNC_CONFLICT stale");
+    s.journal.retry(None);
+    assert!(s.journal.ready(s.now).is_none());
+    let mut profile = s.journal.profile.clone().unwrap();
+    profile.my_babies.retain(|b| b.id != timer.baby_id);
+    s.journal.set_profile(profile);
+    let restored = reload(&s.journal);
+    assert_eq!(restored.outbox[0].change.event().baby_id, timer.baby_id);
+    assert!(
+        restored.outbox[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .starts_with("SYNC_CONFLICT")
+    );
+}
+
+#[test]
+fn delayed_receipt_cannot_replace_a_newer_revision() {
+    let (mut s, mut timer) = sample();
+    let op = s.journal.queue(Change::Create(timer.clone()), s.now);
+    timer.version = Some(1);
+    let newer = Event {
+        version: Some(2),
+        ended_at: Some(s.now + TimeDelta::minutes(2)),
+        ..timer.clone()
+    };
+    s.journal.recent.insert(timer.baby_id, vec![newer.clone()]);
+    s.journal.acknowledge(op, Some(timer));
+    assert_eq!(s.event(newer.id), Some(newer));
+}
+
+#[test]
+fn terminal_conflicts_block_follow_up_edits_stops_and_deletes() {
+    let (mut s, timer) = sample();
+    let op = s.journal.queue(Change::Create(timer.clone()), s.now);
+    s.edit(timer.id);
+    s.journal.reject(op, "SYNC_CONFLICT stale");
+    s.save_entry();
+    s.stop(timer.id);
+    s.discard(timer.id);
+    assert_eq!(s.journal.outbox.len(), 1);
+    assert!(s.journal.blocked(timer.id));
+    assert!(s.error.is_some());
+}
+
+#[test]
+fn corrected_time_drives_elapsed_queue_time_even_if_device_is_fast() {
+    let (mut s, _) = sample();
+    s.journal.clock_offset_ms = -600_000;
+    let raw = s.now;
+    s.now = s.journal.corrected(raw);
+    s.quick(Kind::Diaper);
+    let entry = &s.journal.outbox[0];
+    assert_eq!(
+        entry.change.event().started_at,
+        raw - TimeDelta::minutes(10)
+    );
+    assert_eq!(
+        entry
+            .change
+            .sync_variables(s.journal.corrected(raw + TimeDelta::seconds(4)))["queuedMs"],
+        4000
+    );
 }

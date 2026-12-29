@@ -10,7 +10,7 @@ import {
   measurements,
   users,
 } from "@bubsie/db";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 /* Runs the real resolvers against Postgres. Needs DATABASE_URL pointing at a
  * migrated database (CI's test job provides one). */
@@ -314,6 +314,154 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
     });
   });
 
+  const create = `mutation($id:String!, $babyId:String!, $operationId:ID!, $queuedMs:Float){
+    logEvent(id:$id,babyId:$babyId,operationId:$operationId,queuedMs:$queuedMs,type:sleep){id version createdAt endedAt}
+  }`;
+  const edit = `mutation($id:String!, $operationId:ID!, $expectedVersion:Int, $predecessorId:ID, $endedAt:String){
+    updateEvent(id:$id,operationId:$operationId,expectedVersion:$expectedVersion,predecessorId:$predecessorId,endedAt:$endedAt){id version endedAt}
+  }`;
+  const remove = `mutation($id:String!, $operationId:ID!, $expectedVersion:Int){
+    deleteEvent(id:$id,operationId:$operationId,expectedVersion:$expectedVersion)
+  }`;
+  const end = "2026-12-30T10:00:00.000Z";
+
+  it("serializes simultaneous duplicates and replays immutable results after deletion", async () => {
+    const id = randomUUID();
+    const start = { babyId: home.babyId, id, operationId: randomUUID() };
+    const [first, second] = await Promise.all([
+      run(create, start),
+      run(create, start),
+    ]);
+    expect(first).toStrictEqual(second);
+    expect(first.logEvent).toMatchObject({ id, version: 1 });
+    const stop = {
+      id,
+      endedAt: end,
+      operationId: randomUUID(),
+      expectedVersion: 1,
+      predecessorId: start.operationId,
+    };
+    const [a, b] = await Promise.all([run(edit, stop), run(edit, stop)]);
+    expect(a).toStrictEqual(b);
+    expect(a.updateEvent).toMatchObject({ endedAt: end, version: 2 });
+    await expect(run(edit, { ...stop, endedAt: null })).rejects.toThrow(
+      "SYNC_CONFLICT"
+    );
+    await expect(run(edit, stop, home.partner)).rejects.toThrow(
+      "SYNC_CONFLICT"
+    );
+    const deletion = { id, operationId: randomUUID(), expectedVersion: 2 };
+    await run(remove, deletion);
+    await expect(run(remove, deletion)).resolves.toStrictEqual({
+      deleteEvent: true,
+    });
+    await expect(
+      run(create, { ...start, queuedMs: 500 })
+    ).resolves.toStrictEqual(first);
+    await expect(run(edit, stop)).resolves.toStrictEqual(a);
+    await expect(logFeed({ id })).rejects.toThrow("SYNC_CONFLICT");
+    await expect(
+      run(create, { ...start, operationId: randomUUID() })
+    ).rejects.toThrow("SYNC_CONFLICT");
+    await expect(
+      db.select().from(events).where(eq(events.id, id))
+    ).resolves.toHaveLength(0);
+  });
+
+  it("allows one caregiver to win a revision and counts legacy writes", async () => {
+    const id = randomUUID();
+    await logFeed({ id });
+    const change = {
+      id,
+      endedAt: end,
+      expectedVersion: 1,
+      operationId: randomUUID(),
+    };
+    const results = await Promise.all([
+      errorsOf(edit, change),
+      errorsOf(edit, { ...change, operationId: randomUUID() }, home.partner),
+    ]);
+    expect(results.flatMap((result) => result.errors)).toMatchObject([
+      { message: expect.stringContaining("SYNC_CONFLICT") },
+    ]);
+    await run(UPDATE_EVENT, { id, endedAt: end });
+    const [row] = await db.select().from(events).where(eq(events.id, id));
+    expect(row.version).toBe(3);
+    await expect(
+      run(remove, { id, expectedVersion: 2, operationId: randomUUID() })
+    ).rejects.toThrow("SYNC_CONFLICT");
+    await expect(
+      run(edit, { id, operationId: randomUUID(), endedAt: end })
+    ).rejects.toThrow("SYNC_CONFLICT");
+  });
+
+  it("keeps early conflicts terminal even after creation or a missing dependency arrives", async () => {
+    const id = randomUUID();
+    const start = { babyId: home.babyId, id, operationId: randomUUID() };
+    const change = {
+      id,
+      endedAt: end,
+      expectedVersion: 1,
+      operationId: randomUUID(),
+      predecessorId: start.operationId,
+    };
+    await expect(run(edit, change)).rejects.toThrow("SYNC_CONFLICT");
+    await run(create, start);
+    await expect(run(edit, change)).rejects.toThrow("SYNC_CONFLICT");
+    await expect(
+      run(edit, {
+        ...change,
+        operationId: randomUUID(),
+        predecessorId: randomUUID(),
+      })
+    ).rejects.toThrow("SYNC_CONFLICT");
+    await expect(
+      run(edit, { ...change, operationId: randomUUID() }, home.partner)
+    ).rejects.toThrow("SYNC_CONFLICT");
+    await expect(
+      run(edit, { ...change, operationId: randomUUID() }, neighbours.parent)
+    ).rejects.toThrow("SYNC_REMOVED");
+  });
+
+  it("waits for a concurrent child change and checks the committed archive state", async () => {
+    const start = {
+      babyId: home.babyId,
+      id: randomUUID(),
+      operationId: randomUUID(),
+    };
+    let result: ReturnType<typeof errorsOf> | undefined;
+    const archived = await db.transaction(async (tx) => {
+      const [child] = await tx.execute(
+        sql`select to_jsonb(babies) ? 'archived_at' as supported from babies where id=${home.babyId} for update`
+      );
+      if (child.supported)
+        await tx.execute(
+          sql`update babies set archived_at=now() where id=${home.babyId}`
+        );
+      result = errorsOf(create, start);
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const [row] = await tx.execute(
+          sql`select exists(select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))) as waiting`
+        );
+        if (row.waiting) return child.supported;
+        await tx.execute(sql`select pg_sleep(0.01)`);
+      }
+      throw new Error("write did not wait for child lock");
+    });
+    const response = await result;
+    if (archived)
+      await db.execute(
+        sql`update babies set archived_at=null where id=${home.babyId}`
+      );
+    const retry = await errorsOf(create, start);
+    const removal = { message: expect.stringContaining("SYNC_REMOVED") };
+    const expected = archived ? [removal] : [];
+    expect(response?.errors).toMatchObject(expected);
+    expect(retry.errors).toMatchObject(expected);
+    await expect(
+      db.select().from(events).where(eq(events.id, start.id))
+    ).resolves.toHaveLength(archived ? 0 : 1);
+  });
   describe("how a client can tell a refusal from a failure", () => {
     it("marks a refusal, so the client knows a resend will not help", async () => {
       const { errors } = await errorsOf(LOG_EVENT, {
@@ -380,6 +528,8 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       parent
     );
     expect(stale.errors[0]?.extensions?.code).toBe("REFUSED");
+    const queued = { babyId: id, id: randomUUID(), operationId: randomUUID() };
+    const receipt = await run(create, queued, parent);
     const timer = await logFeed({ babyId: id, user: parent });
     const [weight] = await db
       .insert(measurements)
@@ -410,6 +560,7 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       const denied = await errorsOf(query, { id: weight.id }, partner);
       expect(denied.errors[0]?.extensions?.code).toBe("REFUSED");
     }
+    await expect(run(create, queued, parent)).rejects.toThrow("SYNC_REMOVED");
     const logs = await db.select().from(events).where(eq(events.babyId, id));
     expect(logs.every((e) => e.endedAt !== null)).toBeTruthy();
     for (const query of [UPDATE_EVENT, DELETE_EVENT]) {
@@ -420,6 +571,14 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       "Baby not found in household"
     );
     await run(mutation, { id, archived: false }, parent);
+    await expect(run(create, queued, parent)).resolves.toStrictEqual(receipt);
+    await expect(
+      run(
+        edit,
+        { id: queued.id, operationId: randomUUID(), expectedVersion: 1 },
+        parent
+      )
+    ).rejects.toThrow("SYNC_CONFLICT");
     await expect(run(list, {}, partner)).resolves.toStrictEqual({
       myBabies: [{ id }],
       archivedBabies: [],

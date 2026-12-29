@@ -82,17 +82,25 @@ impl Change {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Pending {
-    pub id: Id,
-    pub change: Change,
-    pub due: Instant,
-    pub error: Option<String>,
+pub type Pending = offline_sync::Command<Change, Instant>;
+
+impl offline_sync::Mutation for Change {
+    type Key = Id;
+    fn key(&self) -> Id {
+        self.event().id
+    }
+    fn base(&self) -> Option<u32> {
+        match self {
+            Self::Create(_) => Some(0),
+            Self::Edit { before, .. } | Self::Delete(before) => before.version,
+        }
+    }
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Journal {
+    pub clock_offset_ms: i64,
     pub profile: Option<Profile>,
     pub selected: Option<Id>,
     pub recent: HashMap<Id, Vec<Event>>,
@@ -104,10 +112,29 @@ pub struct Journal {
     pub skipped_amounts: Vec<Id>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn migrate(commands: &mut [Pending]) {
+    use offline_sync::Mutation;
+    let mut previous = HashMap::new();
+    for p in commands {
+        let key = p.change.key();
+        if let Some(&(id, base)) = previous.get(&key) {
+            p.predecessor = Some(id);
+            p.base = base;
+        } else {
+            p.base = p.change.base();
+        }
+        if p.base.is_none() {
+            p.error = Some("SYNC_CONFLICT Older change needs review".into());
+        }
+        previous.insert(key, (p.id, p.base.and_then(|n| n.checked_add(1))));
+    }
+}
+
 impl Journal {
-    /// Keep acknowledged timers only on hosts with persistent timer controls.
+    /// Native actions and offline restarts need acknowledged timers.
     pub fn snapshot(&self) -> Self {
-        self.snapshot_for_controls(cfg!(target_os = "android"))
+        self.snapshot_for_controls(!cfg!(target_arch = "wasm32"))
     }
 
     pub fn snapshot_for_controls(&self, retain_timers: bool) -> Self {
@@ -146,14 +173,26 @@ impl Journal {
     }
 
     pub fn queue(&mut self, change: Change, due: Instant) -> Id {
-        let id = Id::new_v4();
         let event = change.event().id;
-        self.outbox.push(Pending {
-            id,
-            change,
-            due,
-            error: None,
-        });
+        let id = Pending::enqueue(&mut self.outbox, change, due);
+        // A definitively refused edit did not advance the revision. Keep it
+        // behind the delete for Undo, without skipping uncertain writes.
+        if let Some(index) = self
+            .outbox
+            .iter()
+            .position(|p| p.change.event().id == event)
+            && matches!(self.outbox.last().unwrap().change, Change::Delete(_))
+            && matches!(self.outbox[index].change, Change::Edit { .. })
+            && self.outbox[index]
+                .error
+                .as_deref()
+                .is_some_and(|e| !e.starts_with("SYNC_"))
+        {
+            let mut delete = self.outbox.pop().unwrap();
+            delete.base = self.outbox[index].base;
+            delete.predecessor = self.outbox[index].predecessor;
+            self.outbox.insert(index, delete);
+        }
         self.merge_correction(event);
         id
     }
@@ -178,7 +217,16 @@ impl Journal {
         if last.id == failed.id {
             return;
         }
+        if failed
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with("SYNC_"))
+        {
+            return;
+        }
         let mut corrected = last.clone();
+        corrected.base = failed.base;
+        corrected.predecessor = failed.predecessor;
         corrected.change = match &failed.change {
             Change::Create(_) => Change::Create(after.clone()),
             Change::Edit { before, .. } | Change::Delete(before) => Change::Edit {
@@ -205,27 +253,10 @@ impl Journal {
     }
 
     pub fn ready(&self, now: Instant) -> Option<&Pending> {
-        // A discard supersedes writes for this one event. Keep them intact
-        // for Undo, then send just the idempotent delete even if an edit failed.
-        let deletions: HashMap<_, _> = self
-            .outbox
-            .iter()
-            .filter(|p| matches!(p.change, Change::Delete(_)))
-            .map(|p| (p.change.event().id, p.id))
-            .collect();
-        let mut seen = HashSet::new();
-        self.outbox.iter().find(|p| {
-            let e = p.change.event();
-            if deletions.get(&e.id).is_some_and(|id| *id != p.id) {
-                return false;
-            }
-            seen.insert(e.id)
-                && p.error.is_none()
-                && p.due <= now
-                && self
-                    .profile
-                    .as_ref()
-                    .is_some_and(|profile| profile.my_babies.iter().any(|b| b.id == e.baby_id))
+        Pending::ready(&self.outbox, now, |change| {
+            self.profile
+                .as_ref()
+                .is_some_and(|p| p.my_babies.iter().any(|b| b.id == change.event().baby_id))
         })
     }
 
@@ -242,8 +273,15 @@ impl Journal {
             .filter(|e| e.baby_id == baby)
             .map(|e| (e.id, e.clone()))
             .collect();
+        let mut deleted = HashSet::new();
         for pending in &self.outbox {
             let e = pending.change.event();
+            if deleted.contains(&e.id) {
+                continue;
+            }
+            if matches!(pending.change, Change::Delete(_)) && pending.error.is_none() {
+                deleted.insert(e.id);
+            }
             if e.baby_id != baby {
                 continue;
             }
@@ -258,6 +296,18 @@ impl Journal {
         events
     }
 
+    pub fn blocked(&self, id: Id) -> bool {
+        self.pending(id)
+            .and_then(|p| p.error.as_deref())
+            .is_some_and(|e| e.starts_with("SYNC_"))
+    }
+
+    pub fn corrected(&self, raw: Instant) -> Instant {
+        chrono::TimeDelta::try_milliseconds(self.clock_offset_ms)
+            .and_then(|d| raw.checked_add_signed(d))
+            .unwrap_or(raw)
+    }
+
     pub fn pending(&self, event: Id) -> Option<&Pending> {
         self.outbox.iter().find(|p| p.change.event().id == event)
     }
@@ -265,22 +315,29 @@ impl Journal {
     pub fn undo_delete(&mut self, pending_id: Id, now: Instant) -> bool {
         let count = self.outbox.len();
         self.outbox.retain(|p| {
-            !(p.id == pending_id && p.due > now && matches!(p.change, Change::Delete(_)))
+            !(p.id == pending_id
+                && p.attempts == 0
+                && p.due > now
+                && matches!(p.change, Change::Delete(_)))
         });
         count != self.outbox.len()
     }
 
     pub fn retry(&mut self, event: Option<Id>) {
         for pending in &mut self.outbox {
-            if event.is_none_or(|id| pending.change.event().id == id) {
+            if event.is_none_or(|id| pending.change.event().id == id)
+                && !pending
+                    .error
+                    .as_deref()
+                    .is_some_and(|e| e.starts_with("SYNC_"))
+            {
                 pending.error = None;
             }
         }
     }
 
     pub fn acknowledge(&mut self, pending_id: Id, saved: Option<Event>) -> Option<(Id, Id)> {
-        let index = self.outbox.iter().position(|p| p.id == pending_id)?;
-        let pending = self.outbox.remove(index);
+        let pending = Pending::acknowledge(&mut self.outbox, pending_id)?;
         let e = pending.change.event();
         if matches!(pending.change, Change::Delete(_)) {
             self.outbox.retain(|p| p.change.event().id != e.id);
@@ -298,6 +355,11 @@ fn sort_events(events: &mut [Event]) {
 }
 
 pub fn update_snapshot(events: &mut Vec<Event>, id: Id, saved: Option<Event>) {
+    if let Some(new) = &saved
+        && events.iter().any(|e| e.id == id && e.version > new.version)
+    {
+        return;
+    }
     events.retain(|e| e.id != id);
     if let Some(event) = saved {
         events.push(event);

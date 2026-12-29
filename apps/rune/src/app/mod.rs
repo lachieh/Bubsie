@@ -1,6 +1,6 @@
 mod amounts;
 mod care;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 mod controls;
 mod links;
 #[cfg(any(test, target_os = "ios"))]
@@ -39,6 +39,7 @@ pub enum History {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirm {
+    Resolve(Id),
     Account,
     Archive(Id),
     ArchiveName(Id),
@@ -191,7 +192,6 @@ pub struct State {
     saving: bool,
     next_refresh: Instant,
     next_poll: Instant,
-    next_send: Instant,
 
     hold_screen: bool,
     appearance: Option<rune::ColorScheme>,
@@ -267,7 +267,6 @@ impl Default for State {
             saving: false,
             next_refresh: now + TimeDelta::minutes(1),
             next_poll: now,
-            next_send: now,
             hold_screen: false,
             appearance: None,
         }
@@ -767,6 +766,20 @@ impl State {
                         ));
                     }
                 }
+            }
+            Confirm::Resolve(id) => {
+                if let Some(op) = self
+                    .journal
+                    .outbox
+                    .iter()
+                    .find(|p| p.id == id && p.error.is_some())
+                {
+                    let event = op.change.event().id;
+                    self.journal.outbox.retain(|p| p.change.event().id != event);
+                    self.persist();
+                    self.refresh();
+                }
+                self.back();
             }
             Confirm::Passkey(id) => self.submit(Request::Revoke(id)),
             Confirm::SignOut if self.recovering() => self.discard_recovery(),

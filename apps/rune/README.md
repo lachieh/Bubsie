@@ -300,6 +300,23 @@ without these associations.
 
 ## Offline storage and testing
 
+Apply the event sync migration and deploy the API before upgrading the apps.
+The iOS app and widget profiles both need the `group.app.bubsie.mobile`
+App Group. Extensions pass scoped actions to the host. Only the host holds
+the journal and credentials. Android jobs and iOS background refresh request
+replay when the OS allows it. Opening the app also wakes replay.
+
+On the first native launch, Bubsie imports `journal.json` into `queue.json`
+and removes the old file after committing the new one. Unsent edits without
+a trustworthy revision need review. A conflict stops that entry’s queue.
+Check the local details before choosing **Use server copy**. Confirming discards
+the local changes for that entry. Refresh and make a new edit if needed.
+Work for a removed child stays attached to that child until discarded.
+
+See the [protocol and bounded model](../../docs/offline-sync/README.md).
+Run `cargo test --locked --manifest-path crates/offline-sync/Cargo.toml`
+from the repository root for the replay traces and storage crash test.
+
 Native credentials use Rune’s system credential store. The app saves a
 local journal before syncing event changes. Both mobile apps exclude
 this journal from device backups, so sync pending changes before

@@ -5,6 +5,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     rm -rf /var/lib/apt/lists/* && rustup target add wasm32-unknown-unknown
 COPY apps/rune/scripts/install-wasm-bindgen.sh ./apps/rune/scripts/
 RUN sh apps/rune/scripts/install-wasm-bindgen.sh
+COPY crates/offline-sync/Cargo.toml ./crates/offline-sync/
+COPY crates/offline-sync/src ./crates/offline-sync/src
 COPY apps/rune/Cargo.toml apps/rune/Cargo.lock ./apps/rune/
 COPY apps/rune/src ./apps/rune/src
 COPY apps/rune/assets ./apps/rune/assets

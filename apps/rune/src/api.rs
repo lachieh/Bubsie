@@ -111,7 +111,7 @@ pub enum Request {
         start: Instant,
         end: Instant,
     },
-    Write(Box<Pending>),
+    Write(Box<Pending>, Instant),
     Growth(Id),
     SaveMeasurement {
         id: Option<Id>,
@@ -222,6 +222,9 @@ pub(crate) fn decode(status: u16, mut envelope: Value) -> Result<Value> {
             .unwrap_or("Check your entry and try again.")
             .to_owned()
     };
+    if message().starts_with("SYNC_") {
+        return Err(Error::Refused(message()));
+    }
     match code {
         Some("REFUSED") => return Err(Error::Refused(message())),
         Some("GRAPHQL_VALIDATION_FAILED")
@@ -264,6 +267,8 @@ fn http() -> Agent {
 pub struct Api {
     #[cfg(not(target_arch = "wasm32"))]
     agent: Agent,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub clock_offset: std::cell::Cell<Option<i64>>,
     web: Url,
     server: Option<Server>,
     session: Option<Session>,
@@ -275,6 +280,8 @@ impl Api {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
             agent: http(),
+            #[cfg(not(target_arch = "wasm32"))]
+            clock_offset: Default::default(),
             web: default_web(),
             server: None,
             session: None,
@@ -362,9 +369,21 @@ impl Api {
         if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
+        let sent = chrono::Utc::now();
         let mut response = request
             .send_json(json!({"query":query, "variables":variables}))
             .map_err(|_| Error::Unavailable)?;
+        let elapsed = (chrono::Utc::now() - sent).num_milliseconds();
+        if token.is_some()
+            && response.status().is_success()
+            && (0..5000).contains(&elapsed)
+            && let Some(date) = response.headers().get("date").and_then(|v| v.to_str().ok())
+            && let Ok(server) = chrono::DateTime::parse_from_rfc2822(date)
+        {
+            let skew = server.timestamp_millis() + 500 - sent.timestamp_millis() - elapsed / 2;
+            self.clock_offset
+                .set(Some(if skew.abs() < 2000 { 0 } else { skew }));
+        }
         let status = response.status().as_u16();
         if status == 401 {
             return Err(Error::Unauthorized);
@@ -798,29 +817,24 @@ impl Api {
                     .await?["eventsOverlappingRange"]
                     .take(),
             )?)),
-            Write(pending) => {
+            Write(pending, sent_at) => {
                 let (query, key) = match pending.change {
                     Change::Create(_) => (CREATE, "logEvent"),
                     Change::Edit { .. } => (EDIT, "updateEvent"),
                     Change::Delete(_) => (DELETE, "deleteEvent"),
                 };
-                let mut value = match self
-                    .authorized(query, pending.change.sync_variables(chrono::Utc::now()))
-                    .await
-                {
-                    Err(Error::Validation(message))
-                        if key == "logEvent"
-                            && message.starts_with(
-                                "Unknown argument \"queuedMs\" on field \"Mutation.logEvent\"",
-                            ) =>
-                    {
-                        let legacy = CREATE
-                            .replace("$queuedMs:Float,", "")
-                            .replace("queuedMs:$queuedMs,", "");
-                        self.authorized(&legacy, pending.change.variables()).await?
-                    }
-                    result => result?,
-                };
+                let mut variables = pending.change.sync_variables(*sent_at);
+                variables["operationId"] = json!(pending.id);
+                if !matches!(pending.change, Change::Create(_)) {
+                    let version = pending.base.ok_or_else(|| {
+                        Error::Refused(
+                            "SYNC_CONFLICT This older entry has no saved version.".into(),
+                        )
+                    })?;
+                    variables["expectedVersion"] = json!(version);
+                    variables["predecessorId"] = json!(pending.predecessor);
+                }
+                let mut value = self.authorized(query, variables).await?;
                 let value = value[key].take();
                 if key == "deleteEvent" {
                     if value != true {

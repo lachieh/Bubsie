@@ -720,6 +720,7 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
     let mut s = signed_in();
     let baby_id = s.journal.selected.unwrap();
     let event = crate::model::Event {
+        version: None,
         logged_by_id: None,
         created_at: None,
         id: Id::new_v4(),
@@ -751,7 +752,7 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
 }
 
 #[test]
-fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() {
+fn relaunch_restores_synced_timers_then_reconciles_other_babies() {
     use crate::app::shortcuts::bridge::activity_snapshot;
     let mut original = signed_in();
     let first = original.journal.selected.unwrap();
@@ -770,12 +771,13 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
     profile.my_babies.push(other);
     original.journal.selected = Some(second);
     original.journal.recent.insert(second, vec![]);
+    let scope = original.control_scope(first).unwrap();
     let owner = original.owner.unwrap();
     let local = Local {
         journal: original.journal.snapshot(),
         ..Default::default()
     };
-    assert!(local.journal.recent[&first].is_empty());
+    assert_eq!(local.journal.recent[&first], vec![timer.clone()]);
     let mut s = State::default();
     reply(
         &mut s,
@@ -792,7 +794,7 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
         );
     }
     reply(&mut s, Request::Recent(second), Reply::Events(vec![]));
-    assert!(activity_snapshot(&s).contains(&first.to_string()));
+    assert!(activity_snapshot(&s).contains(&scope));
     reply(
         &mut s,
         Request::Recent(first),
@@ -815,7 +817,7 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
     let mut stopped = timer.clone();
     stopped.ended_at = Some(s.now);
     reply(&mut s, Request::Recent(first), Reply::Events(vec![stopped]));
-    assert!(!activity_snapshot(&s).contains(&first.to_string()));
+    assert!(!activity_snapshot(&s).contains(&scope));
     assert!(
         s.shortcut("stop", &timer.id.to_string())
             .contains("isn’t running")
@@ -834,8 +836,44 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
     let mut profile = s.journal.profile.clone().unwrap();
     profile.my_babies.retain(|b| b.id != first);
     reply(&mut s, Request::Profile, Reply::Profile(profile));
-    assert!(!activity_snapshot(&s).contains(&first.to_string()));
+    assert!(!activity_snapshot(&s).contains(&scope));
     assert!(!activity_snapshot(&s).contains(&timer_id));
+}
+
+#[test]
+fn widget_commands_are_bound_to_the_original_owner_and_consumed_once() {
+    let mut s = signed_in();
+    let snapshot = crate::app::shortcuts::bridge::activity_snapshot(&s);
+    let data: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+    let command = data["commands"]["diaper"].as_str().unwrap();
+    let owner = s.owner.clone().unwrap();
+    assert!(!snapshot.contains(&owner.user.to_string()));
+    assert!(!snapshot.contains(owner.server.web.as_str()));
+    s.owner.as_mut().unwrap().server.api = s.web.join("/another/graphql").unwrap();
+    s.shortcut("widget", command);
+    assert!(s.journal.outbox.is_empty());
+    s.owner = Some(owner);
+    s.shortcut("widget", command);
+    s.shortcut("widget", command);
+    assert_eq!(s.journal.outbox.len(), 1);
+    assert_eq!(s.controls()["replayPending"], true);
+    s.control("replay");
+    assert_eq!(s.journal.outbox.len(), 1);
+}
+
+#[test]
+fn live_activity_commands_reject_wrong_scope_and_repeated_stop() {
+    let mut s = signed_in();
+    s.shortcut("sleep", "");
+    let event = s.events()[0].clone();
+    let command = format!("{}/{}", s.control_scope(event.baby_id).unwrap(), event.id);
+    s.shortcut("liveStop", &format!("other/{}", event.id));
+    assert!(s.events()[0].running());
+    s.shortcut("liveStop", &command);
+    assert!(!s.events()[0].running());
+    let count = s.journal.outbox.len();
+    s.shortcut("liveStop", &command);
+    assert_eq!(s.journal.outbox.len(), count);
 }
 
 #[test]
@@ -936,4 +974,109 @@ fn removal_clears_native_surfaces_and_rejects_stale_commands_before_refresh() {
     );
     assert_eq!(s.journal.outbox.len(), before);
     assert!(s.journal.ready(s.now).is_none());
+}
+
+#[test]
+fn network_failure_delays_only_that_event_and_reconnect_preserves_undo() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let first = s.journal.outbox[0].clone();
+    s.failed(
+        Request::Write(Box::new(first.clone()), s.now),
+        Error::Unavailable,
+    );
+    let delay = s.journal.outbox[0].due - s.now;
+    assert!((1000..=2000).contains(&delay.num_milliseconds()));
+    assert!(s.journal.ready(s.now).is_none());
+    s.quick(Kind::Diaper);
+    assert_ne!(s.journal.ready(s.now).unwrap().id, first.id);
+    s.discard(first.change.event().id);
+    let deadline = s.journal.outbox.last().unwrap().due;
+    s.wake_replay();
+    assert_eq!(s.journal.ready(s.now).unwrap().id, first.id);
+    assert_eq!(s.journal.outbox.last().unwrap().due, deadline);
+}
+
+#[test]
+fn deletion_uses_the_revision_the_caregiver_reviewed() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    let row = &mut s.journal.recent.get_mut(&baby).unwrap()[0];
+    row.version = Some(1);
+    let id = row.id;
+    s.edit(id);
+    s.journal.recent.get_mut(&baby).unwrap()[0].version = Some(2);
+    s.delete_current();
+    s.delete_current();
+    let pending = s.journal.pending(id).unwrap();
+    assert!(matches!(pending.change, Change::Delete(_)));
+    assert_eq!(pending.base, Some(1));
+}
+
+#[test]
+fn draft_opened_before_create_ack_keeps_the_expected_revision() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let op = s.journal.outbox[0].clone();
+    let mut saved = op.change.event().clone();
+    s.edit(saved.id);
+    saved.version = Some(1);
+    let request = Request::Write(Box::new(op), s.now);
+    reply(&mut s, request, Reply::Written(Some(saved.clone())));
+    s.fields.set("notes", "Changed during upload");
+    s.save_entry();
+    assert_eq!(s.journal.pending(saved.id).unwrap().base, Some(1));
+}
+
+#[test]
+fn delayed_receipt_outside_history_does_not_remove_a_newer_row() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let op = s.journal.outbox[0].clone();
+    let mut saved = op.change.event().clone();
+    saved.version = Some(1);
+    let mut newer = saved.clone();
+    newer.version = Some(2);
+    newer.started_at -= TimeDelta::days(3);
+    newer.ended_at = Some(newer.started_at);
+    s.range = Some(Period {
+        baby: newer.baby_id,
+        from: newer.started_at - TimeDelta::hours(1),
+        to: newer.started_at + TimeDelta::hours(1),
+        events: vec![newer.clone()],
+    });
+    let request = Request::Write(Box::new(op), s.now);
+    reply(&mut s, request, Reply::Written(Some(saved)));
+    assert_eq!(s.range.unwrap().events, vec![newer]);
+}
+
+#[test]
+fn delayed_receipt_cannot_restore_a_moved_event_to_an_empty_period() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let op = s.journal.outbox[0].clone();
+    let mut saved = op.change.event().clone();
+    saved.version = Some(1);
+    let mut newer = saved.clone();
+    newer.version = Some(2);
+    newer.started_at += TimeDelta::days(1);
+    newer.ended_at = Some(newer.started_at);
+    s.range = Some(Period {
+        baby: saved.baby_id,
+        from: saved.started_at - TimeDelta::hours(1),
+        to: saved.started_at + TimeDelta::hours(1),
+        events: vec![],
+    });
+    s.cached_ranges.push_front(Period {
+        baby: newer.baby_id,
+        from: newer.started_at - TimeDelta::hours(1),
+        to: newer.started_at + TimeDelta::hours(1),
+        events: vec![newer.clone()],
+    });
+    let request = Request::Write(Box::new(op), s.now);
+    reply(&mut s, request, Reply::Written(Some(saved)));
+    assert!(s.range.unwrap().events.is_empty());
+    assert_eq!(s.cached_ranges[0].events, vec![newer.clone()]);
+    assert!(s.journal.recent[&newer.baby_id].contains(&newer));
+    assert!(s.journal.outbox.is_empty());
 }

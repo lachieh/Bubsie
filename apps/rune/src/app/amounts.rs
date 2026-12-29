@@ -131,6 +131,9 @@ impl State {
                     return;
                 }
                 if amount.is_some() {
+                    if self.blocked(id) {
+                        return;
+                    }
                     let Some(before) = events.into_iter().find(|event| event.id == id) else {
                         return;
                     };

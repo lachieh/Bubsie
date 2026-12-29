@@ -837,6 +837,11 @@ fn confirm(s: &State, p: Paint, action: Confirm) -> El {
             );
             ("Remove child?", account_detail.as_str(), "Continue")
         }
+        Confirm::Resolve(_) => (
+            "Discard local changes?",
+            "This removes all unsynced changes to this entry on this device. The server copy will be kept.",
+            "Discard local changes",
+        ),
         Confirm::Passkey(_) => (
             "Remove this passkey?",
             "You’ll still be able to sign in by email.",

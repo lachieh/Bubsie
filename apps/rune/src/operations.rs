@@ -37,26 +37,26 @@ const EDIT_BABY: &str = "mutation($id:String!,$name:String!,$birthDate:String!,$
 }";
 
 const RECENT: &str = "query($babyId:String!){
-    recentEvents(babyId:$babyId,limit:100){id babyId loggedById createdAt type startedAt endedAt metadata}
+    recentEvents(babyId:$babyId,limit:100){id version babyId loggedById createdAt type startedAt endedAt metadata}
 }";
 const RANGE: &str = "query($babyId:String!,$start:String!,$end:String!){
-    eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id babyId loggedById createdAt type startedAt endedAt metadata}
+    eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id version babyId loggedById createdAt type startedAt endedAt metadata}
 }";
-const CREATE: &str = "mutation($id:String!,$babyId:String!,$queuedMs:Float,$type:EventType!,$startedAt:String,$endedAt:String,
+const CREATE: &str = "mutation($operationId:ID,$id:String!,$babyId:String!,$queuedMs:Float,$type:EventType!,$startedAt:String,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
-    logEvent(id:$id,babyId:$babyId,queuedMs:$queuedMs,type:$type,startedAt:$startedAt,endedAt:$endedAt,
+    logEvent(operationId:$operationId,id:$id,babyId:$babyId,queuedMs:$queuedMs,type:$type,startedAt:$startedAt,endedAt:$endedAt,
         feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
-        id babyId loggedById createdAt type startedAt endedAt metadata
+        id version babyId loggedById createdAt type startedAt endedAt metadata
     }
 }";
-const EDIT: &str = "mutation($id:String!,$startedAt:String,$endedAt:String,
+const EDIT: &str = "mutation($operationId:ID,$expectedVersion:Int,$predecessorId:ID,$id:String!,$startedAt:String,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
-    updateEvent(id:$id,startedAt:$startedAt,endedAt:$endedAt,
+    updateEvent(operationId:$operationId,expectedVersion:$expectedVersion,predecessorId:$predecessorId,id:$id,startedAt:$startedAt,endedAt:$endedAt,
         feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
-        id babyId loggedById createdAt type startedAt endedAt metadata
+        id version babyId loggedById createdAt type startedAt endedAt metadata
     }
 }";
-const DELETE: &str = "mutation($id:String!){deleteEvent(id:$id)}";
+const DELETE: &str = "mutation($operationId:ID,$expectedVersion:Int,$predecessorId:ID,$id:String!){deleteEvent(operationId:$operationId,expectedVersion:$expectedVersion,predecessorId:$predecessorId,id:$id)}";
 
 const GROWTH: &str = "query($babyId:String!){
     measurements(babyId:$babyId,limit:200){id babyId measuredAt weightG lengthMm headMm notes}

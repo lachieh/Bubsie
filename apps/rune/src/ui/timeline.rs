@@ -160,6 +160,8 @@ fn log_row(s: &State, p: Paint, event: &Event) -> El {
     }
     if saving {
         spoken.push_str(", Pending");
+    } else if s.journal.blocked(id) {
+        spoken.push_str(", Sync conflict");
     } else if error.is_some() {
         spoken.push_str(", Not saved");
     }
@@ -187,7 +189,17 @@ fn log_row(s: &State, p: Paint, event: &Event) -> El {
         .w_full()
         .role("listitem")
         .child(entry);
-    if let Some(message) = error {
+    if let Some(op) = pending.filter(|_| s.journal.blocked(id)) {
+        let operation = op.id;
+        item = item.child(
+            p.link(&format!("resolve-{id}"), "Conflict · Use server copy…")
+                .on_press(move |s: &mut State| {
+                    s.open(crate::app::Page::Confirm(crate::app::Confirm::Resolve(
+                        operation,
+                    )))
+                }),
+        );
+    } else if let Some(message) = error {
         item = item.child(
             p.button(
                 format!("retry-{id}"),

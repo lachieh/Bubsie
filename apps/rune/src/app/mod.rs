@@ -3,6 +3,8 @@ mod care;
 #[cfg(any(target_os = "android", test))]
 mod controls;
 mod links;
+#[cfg(any(test, target_os = "ios"))]
+mod shortcuts;
 mod sync;
 
 pub use amounts::{AmountDraft, Prompt};
@@ -169,6 +171,8 @@ pub struct State {
     waiting_for_recent: Option<(Id, Instant)>,
     pub reading: bool,
     pub read_failed: bool,
+    #[cfg(any(test, target_os = "ios"))]
+    timer_gaps: HashMap<Id, shortcuts::TimerGap>,
     pub growth_failed: std::collections::HashSet<Id>,
     pub redirect_deadline: Option<Instant>,
     variants: HashMap<Kind, Details>,
@@ -246,6 +250,8 @@ impl Default for State {
             waiting_for_recent: None,
             reading: false,
             read_failed: false,
+            #[cfg(any(test, target_os = "ios"))]
+            timer_gaps: Default::default(),
             growth_failed: Default::default(),
             redirect_deadline: None,
             variants: HashMap::new(),

@@ -123,6 +123,8 @@ impl State {
         if self.station_note
             && self.page == Page::Station
             && self.log(Event {
+                logged_by_id: None,
+                created_at: None,
                 id: Id::new_v4(),
                 baby_id,
                 started_at: self.now,
@@ -149,6 +151,8 @@ impl State {
         };
         let details = self.suggested(kind, &self.events());
         let event = Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id,
             started_at: self.now,
@@ -158,7 +162,7 @@ impl State {
         self.log(event);
     }
 
-    pub(super) fn log(&mut self, event: Event) -> bool {
+    pub(super) fn log(&mut self, mut event: Event) -> bool {
         if !self.ready() || Some(event.baby_id) != self.journal.selected {
             self.warn("Wait for your baby’s recent logs to load.");
             return false;
@@ -176,6 +180,8 @@ impl State {
         }
         self.variants.remove(&kind);
         let action = if event.running() { "started" } else { "logged" };
+        event.logged_by_id = self.journal.profile.as_ref().map(|profile| profile.me.id);
+        event.created_at = Some(self.now);
         self.journal.queue(Change::Create(event), self.now);
         self.persist();
         self.toast(format!("{} {action}", kind.label()), Some(Undo::Logged(id)));
@@ -336,6 +342,16 @@ impl State {
         let Some(before) = self.event(id).filter(Event::running) else {
             return;
         };
+        let ask = self.queue_stop(before);
+        self.persist();
+        if ask {
+            self.toast = None;
+        } else {
+            self.confirm_timer(id);
+        }
+    }
+
+    pub(super) fn queue_stop(&mut self, before: Event) -> bool {
         let mut after = before.clone();
         // A timer can be stopped before the next clock tick. Equal timestamps
         // denote a direct, already-finished log and would suppress its prompt.
@@ -351,12 +367,7 @@ impl State {
         after.ended_at = Some(self.now.max(after.started_at));
         let ask = after.details.takes_amount() && after.details.amount().is_none();
         self.journal.queue(Change::Edit { before, after }, self.now);
-        self.persist();
-        if ask {
-            self.toast = None;
-        } else {
-            self.confirm_timer(id);
-        }
+        ask
     }
 
     pub(super) fn confirm_timer(&mut self, id: Id) {

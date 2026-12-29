@@ -1,6 +1,7 @@
 package app.bubsie.mobile
 
 import android.app.Application
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,6 +14,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -24,7 +26,14 @@ import java.lang.ref.WeakReference
 import org.json.JSONObject
 
 internal object Controls {
-    private const val CHANNEL = "care_timers"
+    private const val CHANNEL = "ongoing_care_timers"
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            render(intent.action == Intent.ACTION_SCREEN_OFF || locked())
+        }
+    }
+
+    private fun locked() = app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
     private val main = Handler(Looper.getMainLooper())
     private var activity = WeakReference<BubsieActivity>(null)
     // Owned by the application, never constructed with an Activity context.
@@ -36,7 +45,6 @@ internal object Controls {
             background?.onDestroy()
             background = null
             snapshot = null
-            state = JSONObject()
         }
     }
 
@@ -59,11 +67,18 @@ internal object Controls {
 
     private fun init(context: Context) {
         generation++
-        app = context.applicationContext as Application
+        if (!::app.isInitialized) {
+            app = context.applicationContext as Application
+            app.registerReceiver(screen, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            })
+        }
         System.loadLibrary("bubsie")
         bind()
         app.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Care timers", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL, "Care timers", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) }
         )
     }
 
@@ -80,7 +95,6 @@ internal object Controls {
             generation++
             activity.clear()
             snapshot = null
-            state = JSONObject()
             if (pending.isNotEmpty() || listeners.isNotEmpty()) main.post { ensure(app) }
         }
     }
@@ -137,9 +151,11 @@ internal object Controls {
         }
     }
 
-    fun render() {
-        if (snapshot == null) return
-        listeners.forEach { it.refresh() }
+    fun render(redact: Boolean = locked()) {
+        // Keep the last presentation available for lock changes after Rune goes idle.
+        // Commands still wait for a fresh snapshot from the next Rune instance.
+        if (snapshot == null && !state.has("timers")) return
+        if (snapshot != null) listeners.forEach { it.refresh() }
         val manager = app.getSystemService(NotificationManager::class.java)
         val timers = state.optJSONObject("timers") ?: JSONObject()
         for (posted in manager.activeNotifications) {
@@ -149,7 +165,7 @@ internal object Controls {
         }
         if (!manager.areNotificationsEnabled()) return
         for (tag in timers.keys()) {
-            manager.notify(tag, 1, notification(timers.getJSONObject(tag), false))
+            manager.notify(tag, 1, notification(timers.getJSONObject(tag), redact))
         }
     }
 

@@ -219,6 +219,8 @@ fn deletion_ends_other_sessions_and_clears_only_the_deleted_caregivers_journal()
     };
     let draft = |text: &str| {
         Change::Create(Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id: Id::new_v4(),
             started_at: Utc::now(),
@@ -353,16 +355,23 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             _ => Details::inferred(kind, &[]),
         };
         let e = Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id: baby.id,
             started_at: start,
             ended_at: details.instant().then_some(start),
             details,
         };
-        assert_eq!(
-            write(&mut station, Change::Create(e.clone())),
-            Some(e.clone())
-        );
+        let saved = write(&mut station, Change::Create(e.clone())).unwrap();
+        assert_eq!(saved.logged_by_id, Some(profile(&mut station).me.id));
+        assert!(saved.created_at.is_some());
+        let e = Event {
+            logged_by_id: saved.logged_by_id,
+            created_at: saved.created_at,
+            ..e
+        };
+        assert_eq!(saved, e);
         assert_eq!(
             write(&mut station, Change::Create(e.clone())),
             Some(e.clone())
@@ -485,6 +494,8 @@ fn android_controls_sync_segments_and_tiles_to_the_selected_server() {
     let pump = write(
         &mut api,
         Change::Create(Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id: baby.id,
             started_at: state.now - TimeDelta::minutes(1),

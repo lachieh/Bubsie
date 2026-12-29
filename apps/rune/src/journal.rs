@@ -45,6 +45,19 @@ impl Change {
         vars
     }
 
+    pub fn sync_variables(&self, now: Instant) -> Value {
+        let mut vars = self.variables();
+        if let Self::Create(event) = self
+            && let Some(created) = event.created_at
+        {
+            vars["queuedMs"] = json!((now - created).num_milliseconds().max(0));
+            if event.details.instant() && event.started_at == created {
+                vars["startedAt"] = Value::Null;
+            }
+        }
+        vars
+    }
+
     fn apply(&self, events: &mut HashMap<Id, Event>) {
         match self {
             Self::Create(e) => {

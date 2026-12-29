@@ -17,6 +17,8 @@ the keyboard. Use [src/platform](src/platform) and the native hosts for
 OS integrations. Send their actions through [src/app](src/app) so they
 follow the same validation, offline saving and sync rules as the screens.
 
+See [Caregiver queries](ASSISTANT.md) for spoken answers, handovers and undo.
+
 Run the commands below from the repository root. Use a current stable Rust
 toolchain (1.99 or newer) with rustup. Cargo pins Rune and its dependencies in
 `Cargo.lock`. The first build fetches the pinned Git revision.
@@ -127,6 +129,18 @@ Simulator. An iPhone requires a signed build as described below.
 
 ## Android
 
+Allow notifications to control running sleep, feed and pump timers. Expand a
+timer to pause, resume, finish or switch sides where applicable. Each side
+change or pause ends the current interval. Resuming starts a new interval,
+so breaks do not count toward totals.
+
+In Quick Settings, tap Edit and drag Sleep, Start feed and Wet diaper into
+the active tiles. Check the selected baby's name before tapping. Sleep
+toggles a timer, Start feed begins breastfeeding and Wet diaper logs one
+wet diaper. Unlock before using tiles. When several babies or timers could
+make a redacted notification ambiguous, unlock to choose the right one.
+Android's notification and lock screen settings control visibility.
+
 Install JDK 17 or 21 and Android command-line tools. Set `ANDROID_HOME`
 and put `sdkmanager` and `adb` on your path.
 
@@ -186,13 +200,30 @@ Simulator bundles are ad hoc signed. A release device build also saves
 signing options the IPA and archive are unsigned. To install directly on
 a phone, use a development or Ad Hoc signing identity and a provisioning
 profile for `app.bubsie.mobile` that includes the device and Associated
-Domains.
+Domains. Use a second profile for `app.bubsie.mobile.timers` on the same team.
 
 ```sh
 pnpm rune:ios --target device --release --ipa --build-number 2 \
   --sign "$IOS_SIGNING_IDENTITY" --provisioning-profile "$IOS_PROFILE" \
-  --out apps/rune/target/device
+  --timer-profile "$IOS_TIMER_PROFILE" --out apps/rune/target/device
 ```
+
+### Siri, Shortcuts and timers
+
+Sign in, select a baby and let recent logs load. Say “Start sleep in Bubsie”
+or open Shortcuts → Bubsie to log diapers, bottles or pumped milk, start
+breastfeeding or pumping, switch sides, finish sleep or ask about care.
+Actions open Bubsie and require authentication. Amounts are in milliliters.
+
+On iOS 17 or later, allow Live Activities to see running timers on the Lock
+Screen or hold the Dynamic Island to stop a timer or switch nursing sides.
+On iOS 18 or later, open Control Center → Add a Control → Bubsie for Start
+sleep and Log wet diaper.
+
+Care questions use [the shared assistant](ASSISTANT.md) with the selected
+baby’s recent logs, pending changes, device time zone and volume preference.
+“What did I miss” starts at your last recorded entry. Answers can omit older
+history and changes that haven’t synced to this device.
 
 ### TestFlight
 

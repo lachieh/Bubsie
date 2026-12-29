@@ -735,6 +735,135 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
 }
 
 #[test]
+fn ios_shortcuts_wait_for_confirmed_timers_after_offline_restore() {
+    use crate::app::shortcuts::bridge::activity_snapshot;
+    let mut original = signed_in();
+    let baby = original.journal.selected.unwrap();
+    let zone = "America/New_York";
+    original.quick(Kind::Sleep);
+    let sleep = original
+        .events()
+        .into_iter()
+        .find(crate::model::Event::running)
+        .unwrap();
+    original.journal.outbox.clear();
+    original.journal.recent.insert(baby, vec![sleep.clone()]);
+    for retain in [false, true] {
+        let mut s = State::default();
+        let local = Local {
+            journal: original.journal.snapshot_for_controls(retain),
+            ..Default::default()
+        };
+        reply(
+            &mut s,
+            Request::Restore,
+            Reply::SignedIn(original.owner.clone().unwrap(), Box::new(local)),
+        );
+        s.failed(Request::Recent(baby), Error::Unavailable);
+        let command = format!("{}/{}", s.control_scope(baby).unwrap(), sleep.id);
+        for (action, value) in [
+            ("elapsed", zone),
+            ("finishSleep", ""),
+            ("switch", ""),
+            ("liveStop", &command),
+            ("sleep", ""),
+            ("pump", ""),
+            ("breast", "left"),
+        ] {
+            assert!(s.shortcut(action, value).contains("Reconnect"), "{action}");
+        }
+        let snapshot: serde_json::Value = serde_json::from_str(&activity_snapshot(&s)).unwrap();
+        assert!(snapshot["commands"]["sleep"].is_null());
+        assert!(s.journal.outbox.is_empty());
+        if !retain {
+            let stale = s.controls()["sleep"]["create"].as_str().unwrap().to_owned();
+            s.shortcut("widget", &stale);
+            assert!(s.journal.outbox.is_empty());
+        }
+        s.shortcut("widget", snapshot["commands"]["diaper"].as_str().unwrap());
+        s.shortcut("milk", "45");
+        s.shortcut("bottle", "60");
+        assert_eq!(s.journal.outbox.len(), 3);
+        s.wake_replay();
+        assert!(s.replay_pending());
+        assert!(s.shortcut("elapsed", zone).contains("Reconnect"));
+        s.failed(Request::Recent(baby), Error::Unauthorized);
+        s.failed(Request::Recent(baby), Error::Unavailable);
+        assert!(s.shortcut("elapsed", zone).contains("access"));
+        s.shortcut("diaper", "wet");
+        assert_eq!(s.journal.outbox.len(), 3);
+        let denied: serde_json::Value = serde_json::from_str(&activity_snapshot(&s)).unwrap();
+        assert!(denied["commands"]["diaper"].is_null());
+        reply(&mut s, Request::Recent(baby), Reply::Events(vec![]));
+        assert_eq!(s.shortcut("elapsed", zone), "No timers running.");
+        let restored: serde_json::Value = serde_json::from_str(&activity_snapshot(&s)).unwrap();
+        s.shortcut("widget", restored["commands"]["sleep"].as_str().unwrap());
+        assert_eq!(s.journal.outbox.len(), 4);
+    }
+}
+
+#[test]
+fn ios_local_timer_controls_work_during_a_gap_without_claiming_other_timers_are_absent() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    s.shortcut("breast", "left");
+    s.shortcut("sleep", "");
+    let sleep = s
+        .events()
+        .into_iter()
+        .find(|e| e.running() && e.kind() == Kind::Sleep)
+        .unwrap();
+    s.failed(Request::Recent(baby), Error::Unavailable);
+    let elapsed = s.shortcut("elapsed", "America/New_York");
+    assert!(
+        elapsed.contains("feed timer")
+            && elapsed.contains("sleep timer")
+            && elapsed.contains("Reconnect")
+    );
+    let feed = s
+        .events()
+        .into_iter()
+        .find(|e| e.running() && e.kind() == Kind::Feed)
+        .unwrap();
+    let switch = format!("{}/{}", s.control_scope(baby).unwrap(), feed.id);
+    assert!(s.shortcut("liveSwitch", &switch).contains("Switched"));
+    let command = format!("{}/{}", s.control_scope(baby).unwrap(), sleep.id);
+    assert!(s.shortcut("liveStop", &command).contains("finished"));
+    assert!(s.shortcut("sleep", "").contains("Reconnect"));
+    assert!(s.shortcut("pump", "").contains("Reconnect"));
+    assert_eq!(s.events().iter().filter(|e| e.running()).count(), 1);
+}
+
+#[test]
+fn ios_replay_receipt_does_not_confirm_other_timers() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    s.shortcut("pump", "");
+    let op = s.journal.outbox[0].clone();
+    let timer = op.change.event().clone();
+    s.failed(Request::Recent(baby), Error::Unavailable);
+    s.wake_replay();
+    let request = Request::Write(Box::new(op), s.now);
+    reply(&mut s, request, Reply::Written(Some(timer.clone())));
+    assert!(!s.replay_pending());
+    assert!(s.shortcut("sleep", "").contains("Reconnect"));
+    assert!(
+        s.shortcut("stop", &timer.id.to_string())
+            .contains("Reconnect")
+    );
+    assert_eq!(
+        s.shortcut("elapsed", "America/New_York"),
+        "Reconnect to Bubsie to check for timers."
+    );
+    reply(&mut s, Request::Recent(baby), Reply::Events(vec![timer]));
+    assert!(
+        s.shortcut("elapsed", "America/New_York")
+            .contains("pump timer")
+    );
+    assert!(s.shortcut("sleep", "").contains("started"));
+}
+
+#[test]
 fn relaunch_restores_synced_timers_then_reconciles_other_babies() {
     use crate::app::shortcuts::bridge::activity_snapshot;
     let mut original = signed_in();

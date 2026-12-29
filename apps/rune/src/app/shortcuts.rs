@@ -8,6 +8,9 @@ pub(super) enum TimerGap {
     Denied,
 }
 
+const RECONNECT: &str = "Reconnect to Bubsie to check for timers.";
+const DENIED: &str = "Open Bubsie to check access to this baby.";
+
 fn breast(event: &Event) -> Option<Side> {
     match event.details {
         Details::Feed {
@@ -25,10 +28,15 @@ fn answer(state: &State, question: &str, zone: &str) -> String {
     let Ok(zone) = zone.parse() else {
         return "Bubsie couldn’t read your time zone.".into();
     };
+    let incomplete = question == "elapsed" && state.selected_timer_gap().is_some();
+    let mut entries = state.events();
+    if incomplete {
+        entries.retain(|event| state.local_timer(event));
+    }
     let log = Log {
         babies: &profile.my_babies,
         caller: profile.me.id,
-        entries: &state.events(),
+        entries: &entries,
         now: state.now,
         zone,
         ounces: state.journal.prefs.ounces,
@@ -50,6 +58,9 @@ fn answer(state: &State, question: &str, zone: &str) -> String {
                     active.push(answer.spoken);
                 }
             }
+            if incomplete {
+                active.push(RECONNECT.into());
+            }
             return if active.is_empty() {
                 "No timers running.".into()
             } else {
@@ -62,6 +73,28 @@ fn answer(state: &State, question: &str, zone: &str) -> String {
 }
 
 impl State {
+    fn selected_timer_gap(&self) -> Option<&TimerGap> {
+        self.timer_gaps.get(&self.journal.selected?)
+    }
+
+    fn local_timer(&self, event: &Event) -> bool {
+        !self.journal.blocked(event.id)
+            && self
+                .journal
+                .pending(event.id)
+                .is_some_and(|op| matches!(op.change, crate::journal::Change::Create(_)))
+    }
+
+    fn shortcut_controls(&self) -> serde_json::Value {
+        let mut controls = self.controls();
+        match self.selected_timer_gap() {
+            Some(TimerGap::Denied) => return serde_json::Value::Null,
+            Some(TimerGap::Unconfirmed) => controls["sleep"] = serde_json::Value::Null,
+            None => {}
+        }
+        controls
+    }
+
     fn care_timers(&self) -> Vec<(&str, Event)> {
         let mut timers = Vec::new();
         if let Some(profile) = &self.journal.profile {
@@ -107,18 +140,18 @@ impl State {
                 }
             });
         let Some(timer) = timer else {
-            return "That timer isn’t running.".into();
+            return match self.selected_timer_gap() {
+                Some(TimerGap::Denied) => DENIED,
+                Some(TimerGap::Unconfirmed) => RECONNECT,
+                None => "That timer isn’t running.",
+            }
+            .into();
         };
         if self.journal.blocked(timer.id) {
             return "Resolve this entry’s sync conflict in Bubsie.".into();
         }
-        if self.timer_gaps.contains_key(&timer.baby_id)
-            && !self
-                .journal
-                .pending(timer.id)
-                .is_some_and(|p| matches!(p.change, crate::journal::Change::Create(_)))
-        {
-            return "Reconnect to Bubsie to check this timer.".into();
+        if self.timer_gaps.contains_key(&timer.baby_id) && !self.local_timer(&timer) {
+            return RECONNECT.into();
         }
         if action != "switch" {
             let kind = timer.kind();
@@ -159,7 +192,7 @@ impl State {
 
     pub(super) fn shortcut(&mut self, action: &str, value: &str) -> String {
         if action == "widget" {
-            let controls = self.controls();
+            let controls = self.shortcut_controls();
             for (key, argument) in [("sleep", ""), ("diaper", "wet")] {
                 if controls[key]["create"].as_str() == Some(value) {
                     return self.shortcut(key, argument);
@@ -173,6 +206,18 @@ impl State {
                     .is_some_and(|scope| value == format!("{scope}/{}", event.id))
             });
             if !valid {
+                for (baby, gap) in &self.timer_gaps {
+                    if self
+                        .control_scope(*baby)
+                        .is_some_and(|scope| value.starts_with(&format!("{scope}/")))
+                    {
+                        return match gap {
+                            TimerGap::Unconfirmed => RECONNECT,
+                            TimerGap::Denied => DENIED,
+                        }
+                        .into();
+                    }
+                }
                 return "This timer is no longer available.".into();
             }
             let operation = if action == "liveStop" {
@@ -188,6 +233,9 @@ impl State {
         let Some(baby_id) = self.journal.selected.filter(|_| self.ready()) else {
             return "Open Bubsie and select a baby with recent logs.".into();
         };
+        if self.selected_timer_gap() == Some(&TimerGap::Denied) {
+            return DENIED.into();
+        }
         let details = match action {
             "finishSleep" | "switch" => return self.control_timer(action, ""),
             "sleep" => Details::Sleep {
@@ -240,6 +288,9 @@ impl State {
         };
         let kind = details.kind();
         let instant = matches!(action, "milk" | "bottle" | "diaper");
+        if !instant && self.selected_timer_gap().is_some() {
+            return RECONNECT.into();
+        }
         if self.log(Event {
             version: None,
             logged_by_id: None,
@@ -490,7 +541,7 @@ pub(super) mod bridge {
             })
             .map(|op| op.change.event().id)
             .collect();
-        let controls = s.controls();
+        let controls = s.shortcut_controls();
         json!({"timers":timers, "preserve":preserve, "edited":edited,
                "replayPending":s.replay_pending(),
                "commands":{"scope":controls["scope"], "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()

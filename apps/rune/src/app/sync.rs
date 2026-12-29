@@ -440,6 +440,19 @@ impl State {
         self.enqueue(Request::Profile);
     }
 
+    pub fn use_server_version(&mut self, id: Id) {
+        if !self
+            .journal
+            .pending(id)
+            .is_some_and(|p| p.error.is_some() && !matches!(p.change, Change::Create(_)))
+        {
+            return;
+        }
+        self.journal.outbox.retain(|p| p.change.event().id != id);
+        self.persist();
+        self.refresh();
+    }
+
     pub fn retry(&mut self, id: Option<Id>) {
         self.error = None;
         self.next_send = self.now;
@@ -738,7 +751,6 @@ impl State {
             Reply::Passkeys(keys) => self.passkeys = Some(keys),
             Reply::Events(events) => match request {
                 R::Recent(id) => {
-                    self.next_send = self.now;
                     if self
                         .journal
                         .profile
@@ -771,6 +783,7 @@ impl State {
                 _ => {}
             },
             Reply::Written(saved) => {
+                self.backoff.reset();
                 if let R::Write(pending) = request
                     && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
                 {
@@ -938,7 +951,8 @@ impl State {
         self.offline = error == Error::Unavailable;
         if let Request::Write(op) = request {
             if matches!(error, Error::Unavailable | Error::Unauthorized) {
-                self.next_send = self.now + TimeDelta::seconds(15);
+                self.next_send =
+                    self.now + TimeDelta::seconds(self.backoff.failed().as_secs() as i64);
             } else {
                 self.journal.reject(op.id, error.message());
                 self.persist();

@@ -1,6 +1,6 @@
 //! The server snapshot and unacknowledged changes have separate lifetimes. A poll
 //! replaces only the snapshot. Replaying the journal on top keeps the UI optimistic.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -77,6 +77,21 @@ pub struct Pending {
     pub error: Option<String>,
 }
 
+impl rune::offline::Operation for Pending {
+    type Key = Id;
+    type Entity = Id;
+
+    fn key(&self) -> Id {
+        self.id
+    }
+    fn entity(&self) -> Id {
+        self.change.event().id
+    }
+    fn supersedes(&self) -> bool {
+        matches!(self.change, Change::Delete(_))
+    }
+}
+
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Journal {
@@ -114,12 +129,15 @@ impl Journal {
     pub fn queue(&mut self, change: Change, due: Instant) -> Id {
         let id = Id::new_v4();
         let event = change.event().id;
-        self.outbox.push(Pending {
-            id,
-            change,
-            due,
-            error: None,
-        });
+        rune::offline::enqueue(
+            &mut self.outbox,
+            Pending {
+                id,
+                change,
+                due,
+                error: None,
+            },
+        );
         self.merge_correction(event);
         id
     }
@@ -171,27 +189,19 @@ impl Journal {
     }
 
     pub fn ready(&self, now: Instant) -> Option<&Pending> {
-        // A discard supersedes writes for this one event. Keep them intact
-        // for Undo, then send just the idempotent delete even if an edit failed.
-        let deletions: HashMap<_, _> = self
-            .outbox
-            .iter()
-            .filter(|p| matches!(p.change, Change::Delete(_)))
-            .map(|p| (p.change.event().id, p.id))
-            .collect();
-        let mut seen = HashSet::new();
-        self.outbox.iter().find(|p| {
-            let e = p.change.event();
-            if deletions.get(&e.id).is_some_and(|id| *id != p.id) {
-                return false;
-            }
-            seen.insert(e.id)
-                && p.error.is_none()
-                && p.due <= now
-                && self
-                    .profile
-                    .as_ref()
-                    .is_some_and(|profile| profile.my_babies.iter().any(|b| b.id == e.baby_id))
+        rune::offline::ready(&self.outbox, |p| {
+            // Only Undo needs a future deadline. A clock rollback must not
+            // strand writes dated by the device before the correction.
+            let due = !matches!(p.change, Change::Delete(_))
+                || p.due <= now
+                || p.due - now > chrono::TimeDelta::seconds(5);
+            due && p.error.is_none()
+                && self.profile.as_ref().is_some_and(|profile| {
+                    profile
+                        .my_babies
+                        .iter()
+                        .any(|b| b.id == p.change.event().baby_id)
+                })
         })
     }
 
@@ -224,7 +234,10 @@ impl Journal {
     pub fn undo_delete(&mut self, pending_id: Id, now: Instant) -> bool {
         let count = self.outbox.len();
         self.outbox.retain(|p| {
-            !(p.id == pending_id && p.due > now && matches!(p.change, Change::Delete(_)))
+            !(p.id == pending_id
+                && p.due > now
+                && p.due - now <= chrono::TimeDelta::seconds(5)
+                && matches!(p.change, Change::Delete(_)))
         });
         count != self.outbox.len()
     }

@@ -187,7 +187,18 @@ fn log_row(s: &State, p: Paint, event: &Event) -> El {
         .w_full()
         .role("listitem")
         .child(entry);
-    if let Some(message) = error {
+    if let Some(op) = pending.filter(|p| p.error.as_deref().is_some_and(|e| e.starts_with("SYNC_")))
+    {
+        let operation = op.id;
+        item = item.child(
+            p.link(&format!("resolve-{id}"), "Conflict · Use server copy…")
+                .on_press(move |s: &mut State| {
+                    s.open(crate::app::Page::Confirm(crate::app::Confirm::Resolve(
+                        operation,
+                    )))
+                }),
+        );
+    } else if let Some(message) = error {
         item = item.child(
             p.button(
                 format!("retry-{id}"),

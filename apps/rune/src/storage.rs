@@ -1,8 +1,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::{
-    fs::{self, File},
-    io::{self, Write},
+    fs, io,
     path::PathBuf,
+    sync::{Arc, Mutex},
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -104,6 +104,7 @@ impl Local {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 pub struct Vault {
+    generation: Arc<Mutex<u64>>,
     credentials: Credentials,
     directory: PathBuf,
 }
@@ -118,6 +119,7 @@ impl Vault {
             crate::platform::exclude_journal_from_backup(dirs.data())?;
         }
         Some(Self {
+            generation: Default::default(),
             credentials: Credentials::system(),
             directory: dirs.data().to_path_buf(),
         })
@@ -126,6 +128,7 @@ impl Vault {
     #[cfg(test)]
     pub fn isolated(directory: PathBuf) -> Self {
         Self {
+            generation: Default::default(),
             credentials: Credentials::memory(),
             directory,
         }
@@ -170,26 +173,47 @@ impl Vault {
     }
 
     pub fn read(&self) -> io::Result<Local> {
-        match fs::read(self.directory.join("journal.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Local::default()),
-            Err(err) => Err(err),
+        let store = offline_sync::store::Store::lock(&self.directory)?;
+        let legacy = self.directory.join("journal.json");
+        let (generation, local) = if let Some(bytes) = store.read()? {
+            serde_json::from_slice::<(u64, Local)>(&bytes)?
+        } else {
+            let mut local: Local = match fs::read(&legacy) {
+                Ok(bytes) => serde_json::from_slice(&bytes)?,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Local::default()),
+                Err(err) => return Err(err),
+            };
+            crate::journal::migrate(&mut local.journal.outbox);
+            for suspended in &mut local.suspended {
+                crate::journal::migrate(&mut suspended.entries);
+            }
+            store.commit(&serde_json::to_vec(&(1_u64, &local))?)?;
+            (1, local)
+        };
+        *self.generation.lock().unwrap() = generation;
+        if legacy.exists() {
+            fs::remove_file(legacy)?;
         }
+        Ok(local)
     }
 
     pub fn save(&self, local: &Local) -> io::Result<()> {
-        fs::create_dir_all(&self.directory)?;
-        let path = self.directory.join("journal.tmp");
-        let mut options = File::options();
-        options.create(true).write(true).truncate(true);
-        #[cfg(unix)]
+        let store = offline_sync::store::Store::lock(&self.directory)?;
+        let mut generation = self.generation.lock().unwrap();
+        let current = store
+            .read()?
+            .map(|bytes| serde_json::from_slice::<(u64, serde::de::IgnoredAny)>(&bytes))
+            .transpose()?
+            .map_or(0, |pair| pair.0);
+        if current != *generation || (current == 0 && self.directory.join("journal.json").exists())
         {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+            return Err(io::Error::other(
+                "Queue changed in another process. Reopen before saving.",
+            ));
         }
-        let mut file = options.open(&path)?;
-        file.write_all(&serde_json::to_vec(local)?)?;
-        file.sync_all()?;
-        fs::rename(path, self.directory.join("journal.json"))
+        let next = current + 1;
+        store.commit(&serde_json::to_vec(&(next, local))?)?;
+        *generation = next;
+        Ok(())
     }
 }

@@ -528,6 +528,35 @@ fn status(s: &State, p: Paint) -> Option<El> {
                 })),
         );
     }
+    if let Some(op) = s
+        .journal
+        .outbox
+        .iter()
+        .find(|p| p.error.as_deref().is_some_and(|e| e.starts_with("SYNC_")))
+    {
+        let id = op.id;
+        let removed = op.error.as_deref().unwrap().starts_with("SYNC_REMOVED");
+        let label = if removed {
+            "Child unavailable"
+        } else {
+            "Sync conflict"
+        };
+        let event = op.change.event();
+        let title = format!(
+            "{label} · {} {}",
+            event.kind().key(),
+            event.started_at.format("%b %e %H:%M UTC")
+        );
+        return Some(
+            alert
+                .role("alert")
+                .child(p.help(&title).shrink().py(8.))
+                .child(
+                    p.link("resolve", "Discard…")
+                        .on_press(move |s: &mut State| s.open(Page::Confirm(Confirm::Resolve(id)))),
+                ),
+        );
+    }
     let problem = if s.journal.outbox.iter().any(|op| op.error.is_some()) {
         "Not saved"
     } else if s.offline && s.owner.is_some() {

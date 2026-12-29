@@ -1,6 +1,6 @@
 mod amounts;
 mod care;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 mod controls;
 mod links;
 #[cfg(any(test, target_os = "ios"))]
@@ -39,6 +39,7 @@ pub enum History {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirm {
+    Resolve(Id),
     Account,
     Passkey(Id),
     SignOut,
@@ -740,6 +741,20 @@ impl State {
                         self.fields.get("deletion").to_owned(),
                     ));
                 }
+            }
+            Confirm::Resolve(id) => {
+                if let Some(op) = self
+                    .journal
+                    .outbox
+                    .iter()
+                    .find(|p| p.id == id && p.error.is_some())
+                {
+                    let event = op.change.event().id;
+                    self.journal.outbox.retain(|p| p.change.event().id != event);
+                    self.persist();
+                    self.refresh();
+                }
+                self.back();
             }
             Confirm::Passkey(id) => self.submit(Request::Revoke(id)),
             Confirm::SignOut if self.recovering() => self.discard_recovery(),

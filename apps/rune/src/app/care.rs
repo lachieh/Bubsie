@@ -123,6 +123,7 @@ impl State {
         if self.station_note
             && self.page == Page::Station
             && self.log(Event {
+                version: None,
                 logged_by_id: None,
                 created_at: None,
                 id: Id::new_v4(),
@@ -151,6 +152,7 @@ impl State {
         };
         let details = self.suggested(kind, &self.events());
         let event = Event {
+            version: None,
             logged_by_id: None,
             created_at: None,
             id: Id::new_v4(),

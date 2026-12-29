@@ -97,7 +97,14 @@ fn profile(api: &mut Api) -> Profile {
 
 fn write(api: &mut Api, change: Change) -> Option<Event> {
     let request = Request::Write(Box::new(Pending {
-        id: Id::new_v4(),
+        attempts: 0,
+        predecessor: None,
+        base: offline_sync::Mutation::base(&change),
+        id: if matches!(change, Change::Create(_)) {
+            change.event().id
+        } else {
+            Id::new_v4()
+        },
         change,
         due: Utc::now(),
         error: None,
@@ -219,6 +226,7 @@ fn deletion_ends_other_sessions_and_clears_only_the_deleted_caregivers_journal()
     };
     let draft = |text: &str| {
         Change::Create(Event {
+            version: None,
             logged_by_id: None,
             created_at: None,
             id: Id::new_v4(),
@@ -355,6 +363,7 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             _ => Details::inferred(kind, &[]),
         };
         let e = Event {
+            version: None,
             logged_by_id: None,
             created_at: None,
             id: Id::new_v4(),
@@ -367,6 +376,7 @@ fn two_caregivers_pair_a_station_log_and_sync() {
         assert_eq!(saved.logged_by_id, Some(profile(&mut station).me.id));
         assert!(saved.created_at.is_some());
         let e = Event {
+            version: saved.version,
             logged_by_id: saved.logged_by_id,
             created_at: saved.created_at,
             ..e
@@ -377,6 +387,7 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             Some(e.clone())
         );
         let mut after = e.clone();
+        after.version = Some(2);
         after.details.set_notes("Updated");
         if e.running() {
             after.ended_at = Some(start + TimeDelta::minutes(12));
@@ -494,6 +505,7 @@ fn android_controls_sync_segments_and_tiles_to_the_selected_server() {
     let pump = write(
         &mut api,
         Change::Create(Event {
+            version: None,
             logged_by_id: None,
             created_at: None,
             id: Id::new_v4(),
@@ -523,7 +535,10 @@ fn android_controls_sync_segments_and_tiles_to_the_selected_server() {
         assert!(state.control(&command));
         assert!(!state.control(&command));
         while let Some(pending) = state.journal.outbox.first().cloned() {
-            let saved = write(&mut api, pending.change);
+            let Reply::Written(saved) = run(&mut api, Request::Write(Box::new(pending.clone())))
+            else {
+                panic!("unsaved command")
+            };
             state.journal.acknowledge(pending.id, saved);
         }
         state.now += TimeDelta::minutes(1);

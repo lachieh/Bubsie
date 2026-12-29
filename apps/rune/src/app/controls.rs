@@ -201,6 +201,7 @@ impl State {
                 details.set_amount(None);
                 self.journal.queue(
                     Change::Create(Event {
+                        version: None,
                         logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
                         created_at: Some(self.now),
                         id: Id::new_v4(),
@@ -220,6 +221,7 @@ impl State {
 
     fn start_segment(&mut self, details: Details) -> bool {
         self.log(Event {
+            version: None,
             logged_by_id: None,
             created_at: None,
             id: Id::new_v4(),

@@ -703,6 +703,7 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
     let mut s = signed_in();
     let baby_id = s.journal.selected.unwrap();
     let event = crate::model::Event {
+        version: None,
         logged_by_id: None,
         created_at: None,
         id: Id::new_v4(),
@@ -734,7 +735,7 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
 }
 
 #[test]
-fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() {
+fn relaunch_restores_synced_timers_then_reconciles_other_babies() {
     use crate::app::shortcuts::bridge::activity_snapshot;
     let mut original = signed_in();
     let first = original.journal.selected.unwrap();
@@ -758,7 +759,7 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
         journal: original.journal.snapshot(),
         ..Default::default()
     };
-    assert!(local.journal.recent[&first].is_empty());
+    assert_eq!(local.journal.recent[&first], vec![timer.clone()]);
     let mut s = State::default();
     reply(
         &mut s,

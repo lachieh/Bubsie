@@ -163,7 +163,11 @@ impl State {
             return false;
         }
         let previous = self.now;
-        self.now = Utc::now();
+        self.now = Utc::now()
+            .checked_add_signed(
+                TimeDelta::try_milliseconds(self.journal.clock_offset_ms).unwrap_or_default(),
+            )
+            .unwrap_or_else(Utc::now);
         let mut changed = false;
         while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
             match notice {
@@ -252,6 +256,16 @@ impl State {
                             Err(message) => self.warn(message),
                         }
                         changed = true;
+                    }
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                Notice::Clock(offset) => {
+                    if self.owner.is_some()
+                        && (self.journal.clock_offset_ms.abs_diff(offset) > 1500
+                            || offset == 0 && self.journal.clock_offset_ms != 0)
+                    {
+                        self.journal.clock_offset_ms = offset;
+                        self.persist();
                     }
                 }
                 Notice::Response(result) => {
@@ -444,6 +458,24 @@ impl State {
             }
         }
         false
+    }
+
+    pub fn wake_replay(&mut self) {
+        self.next_send = self.now;
+        self.next_refresh = self.now;
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub fn replay_pending(&self) -> bool {
+        self.owner.is_some()
+            && (matches!(self.current, Some(Request::Write(_)))
+                || self.journal.outbox.iter().any(|p| {
+                    p.error.is_none()
+                        && self
+                            .journal
+                            .pending(p.change.event().id)
+                            .is_some_and(|head| head.id == p.id)
+                }))
     }
 
     pub fn focused(&mut self, focused: bool) {
@@ -816,7 +848,6 @@ impl State {
             Reply::Passkeys(keys) => self.passkeys = Some(keys),
             Reply::Events(events) => match request {
                 R::Recent(id) => {
-                    self.next_send = self.now;
                     if self
                         .journal
                         .profile
@@ -1020,7 +1051,11 @@ impl State {
         self.offline = error == Error::Unavailable;
         if let Request::Write(op) = request {
             if matches!(error, Error::Unavailable | Error::Unauthorized) {
-                self.next_send = self.now + TimeDelta::seconds(15);
+                if let Some(p) = self.journal.outbox.iter_mut().find(|p| p.id == op.id) {
+                    let delay = p.backoff_ms(Id::new_v4().as_u128() as u32);
+                    self.next_send = self.now + TimeDelta::milliseconds(delay);
+                    self.persist();
+                }
             } else {
                 self.journal.reject(op.id, error.message());
                 self.persist();

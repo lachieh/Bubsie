@@ -8,6 +8,8 @@ use crate::{
 };
 
 pub enum Notice {
+    #[cfg(target_os = "android")]
+    Control(String),
     Response(Box<Result<Reply, Error>>),
     Stored(u64, bool),
     #[cfg(target_arch = "wasm32")]

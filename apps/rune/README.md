@@ -129,6 +129,18 @@ Simulator. An iPhone requires a signed build as described below.
 
 ## Android
 
+Allow notifications to control running sleep, feed and pump timers. Expand a
+timer to pause, resume, finish or switch sides where applicable. Each side
+change or pause ends the current interval. Resuming starts a new interval,
+so breaks do not count toward totals.
+
+In Quick Settings, tap Edit and drag Sleep, Start feed and Wet diaper into
+the active tiles. Check the selected baby's name before tapping. Sleep
+toggles a timer, Start feed begins breastfeeding and Wet diaper logs one
+wet diaper. Unlock before using tiles. When several babies or timers could
+make a redacted notification ambiguous, unlock to choose the right one.
+Android's notification and lock screen settings control visibility.
+
 Install JDK 17 or 21 and Android command-line tools. Set `ANDROID_HOME`
 and put `sdkmanager` and `adb` on your path.
 

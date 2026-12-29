@@ -1,5 +1,6 @@
 use super::State;
-use crate::model::{Details, Event, Feed, Id, Kind, Side, elapsed};
+use crate::journal::Change;
+use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
 use chrono::TimeDelta;
 use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -17,10 +18,9 @@ fn side(details: &Details) -> Option<Side> {
 
 impl State {
     // A notification or tile may survive a change of server, user or baby.
-    fn scope(&self) -> Option<String> {
+    fn scope(&self, baby: &Baby) -> Option<String> {
         let owner = self.owner.as_ref()?;
-        let baby = self.baby()?;
-        if !self.ready()
+        if !self.journal.recent.contains_key(&baby.id)
             || self.unsaved
             || owner.server.web != self.web
             || self.journal.profile.as_ref()?.me.id != owner.user
@@ -32,8 +32,7 @@ impl State {
         Some(format!("{:x}", hash.finish()))
     }
 
-    fn timer(&self, kind: Kind) -> Option<Event> {
-        let events = self.events();
+    fn timer(&self, events: &[Event], kind: Kind) -> Option<Event> {
         events
             .iter()
             .find(|e| e.kind() == kind && e.running())
@@ -46,53 +45,69 @@ impl State {
             .cloned()
     }
 
-    pub(super) fn controls(&self) -> Value {
-        let Some(scope) = self.scope() else {
+    pub(crate) fn controls(&self) -> Value {
+        let Some(profile) = &self.journal.profile else {
             return Value::Null;
         };
-        let baby = self.baby().unwrap();
-        let mut data = json!({"baby":baby.name,"multiple":self.journal.profile.as_ref().unwrap().my_babies.len()>1});
-        for kind in [Kind::Sleep, Kind::Feed, Kind::Pump, Kind::Diaper] {
-            let key = kind.key();
-            let prefix = format!("{scope}/{key}");
-            if kind != Kind::Diaper
-                && let Some(e) = self.timer(kind)
-            {
-                let paused = !e.running();
-                let action = format!(
-                    "{prefix}/{}/{}",
-                    e.id,
-                    if paused { "paused" } else { "live" }
-                );
-                data[key] = json!({"title":kind.label(),"start":e.started_at.timestamp_millis(),
+        let mut data = json!({"multiple":profile.my_babies.len()>1,"timers":{}});
+        for baby in &profile.my_babies {
+            let Some(scope) = self.scope(baby) else {
+                continue;
+            };
+            let selected = self.journal.selected == Some(baby.id) && self.ready();
+            if selected {
+                data["baby"] = json!(baby.name);
+            }
+            let events = self
+                .journal
+                .visible(baby.id, &self.journal.recent[&baby.id]);
+            for kind in [Kind::Sleep, Kind::Feed, Kind::Pump, Kind::Diaper] {
+                let key = kind.key();
+                let prefix = format!("{scope}/{key}");
+                if kind != Kind::Diaper
+                    && let Some(e) = self.timer(&events, kind)
+                {
+                    let paused = !e.running();
+                    let action = format!(
+                        "{prefix}/{}/{}",
+                        e.id,
+                        if paused { "paused" } else { "live" }
+                    );
+                    let timer = json!({"baby":baby.name,"title":kind.label(),"start":e.started_at.timestamp_millis(),
                     "side":side(&e.details).map(Side::label),
                     "elapsed":e.ended_at.map(|end|elapsed(end-e.started_at)),
                     "finish":format!("{action}/finish"),
                     "toggle":format!("{action}/{}", if paused {"resume"} else {"pause"}),
                     "switch": (side(&e.details).is_some() && !paused).then(||format!("{action}/switch"))});
-            } else if kind != Kind::Pump {
-                let last = self
-                    .events()
-                    .into_iter()
-                    .find(|e| e.kind() == kind)
-                    .map(|e| e.id)
-                    .unwrap_or_default();
-                data[key] = json!({"create":format!("{prefix}/{last}/create")});
+                    data["timers"][&prefix] = timer.clone();
+                    if selected {
+                        data[key] = timer;
+                    }
+                } else if selected && kind != Kind::Pump {
+                    let last = events
+                        .iter()
+                        .find(|e| e.kind() == kind)
+                        .map(|e| e.id)
+                        .unwrap_or_default();
+                    data[key] = json!({"create":format!("{prefix}/{last}/create")});
+                }
             }
         }
         data
     }
 
-    pub(super) fn control(&mut self, command: &str) -> bool {
+    pub(crate) fn control(&mut self, command: &str) -> bool {
         let data = self.controls();
+        let command = if let Some(stop) = command.strip_prefix("selected/") {
+            if data["sleep"]["finish"].as_str() != Some(stop) {
+                return false;
+            }
+            stop
+        } else {
+            command
+        };
         for kind in [Kind::Sleep, Kind::Feed, Kind::Pump, Kind::Diaper] {
-            let Some(actions) = data[kind.key()].as_object() else {
-                continue;
-            };
-            let Some((op, _)) = actions.iter().find(|(_, v)| v.as_str() == Some(command)) else {
-                continue;
-            };
-            if op == "create" {
+            if data[kind.key()]["create"].as_str() == Some(command) {
                 let events = self.events();
                 if events
                     .iter()
@@ -121,20 +136,34 @@ impl State {
                 };
                 return self.start_segment(details);
             }
-            let Some(event) = self.timer(kind) else {
+        }
+        let Some(timers) = data["timers"].as_object() else {
+            return false;
+        };
+        for timer in timers.values() {
+            let Some(op) = ["finish", "toggle", "switch"]
+                .into_iter()
+                .find(|key| timer[*key].as_str() == Some(command))
+            else {
+                continue;
+            };
+            let Some(id) = command
+                .split('/')
+                .nth(2)
+                .and_then(|id| Id::parse_str(id).ok())
+            else {
                 return false;
             };
-            let mut details = event.details;
-            if op == "toggle" && event.ended_at.is_none() {
-                self.journal.paused.insert(event.id);
-            } else {
-                self.journal.paused.remove(&event.id);
-            }
-            if event.ended_at.is_none() {
-                self.stop(event.id);
-            } else {
-                self.persist();
-            }
+            let Some(event) = self.journal.recent.iter().find_map(|(baby, recent)| {
+                self.journal
+                    .visible(*baby, recent)
+                    .into_iter()
+                    .find(|e| e.id == id)
+            }) else {
+                return false;
+            };
+            let mut details = event.details.clone();
+            let resume = op == "toggle" && !event.running();
             if op == "switch" {
                 let next = if side(&details) == Some(Side::Left) {
                     Side::Right
@@ -150,11 +179,38 @@ impl State {
                     _ => return false,
                 }
             }
-            if op == "switch" || (op == "toggle" && event.ended_at.is_some()) {
+            if event.running() {
+                self.now = self.now.max(event.started_at + TimeDelta::milliseconds(1));
+                let mut after = event.clone();
+                after.ended_at = Some(self.now);
+                self.journal.queue(
+                    Change::Edit {
+                        before: event.clone(),
+                        after,
+                    },
+                    self.now,
+                );
+            }
+            if op == "toggle" && !resume {
+                self.journal.paused.insert(event.id);
+            } else {
+                self.journal.paused.remove(&event.id);
+            }
+            if op == "switch" || resume {
                 details.set_notes("");
                 details.set_amount(None);
-                return self.start_segment(details);
+                self.journal.queue(
+                    Change::Create(Event {
+                        id: Id::new_v4(),
+                        baby_id: event.baby_id,
+                        started_at: self.now,
+                        ended_at: None,
+                        details,
+                    }),
+                    self.now,
+                );
             }
+            self.persist();
             return true;
         }
         false

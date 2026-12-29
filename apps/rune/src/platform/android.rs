@@ -6,7 +6,7 @@ use super::CANCELLED;
 use crate::engine::{Inbox, Notice};
 use jni::{
     JNIEnv, JavaVM,
-    objects::{JObject, JString, JValue, WeakRef},
+    objects::{GlobalRef, JObject, JString, JValue, WeakRef},
 };
 
 static JVM: OnceLock<JavaVM> = OnceLock::new();
@@ -150,6 +150,7 @@ pub fn dismiss(id: i64) {
     }
 }
 
+static CONTROL_CLASS: OnceLock<GlobalRef> = OnceLock::new();
 static CONTROLS: Mutex<Option<Inbox>> = Mutex::new(None);
 
 pub fn connect_controls(inbox: Inbox) {
@@ -159,7 +160,15 @@ pub fn connect_controls(inbox: Inbox) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_bubsie_mobile_Controls_bind(env: JNIEnv, _: JObject) {
+pub extern "system" fn Java_app_bubsie_mobile_Controls_bind(env: JNIEnv, controls: JObject) {
+    // Resolve with the app class loader before any native worker attaches.
+    if CONTROL_CLASS.get().is_none()
+        && let Ok(class) = env
+            .get_object_class(controls)
+            .and_then(|class| env.new_global_ref(class))
+    {
+        let _ = CONTROL_CLASS.set(class);
+    }
     if let Ok(vm) = env.get_java_vm() {
         let _ = JVM.set(vm);
     }
@@ -179,6 +188,9 @@ pub extern "system" fn Java_app_bubsie_mobile_Controls_send(
 }
 
 pub fn publish_controls(data: &str) {
+    let Some(class) = CONTROL_CLASS.get() else {
+        return;
+    };
     let Some(vm) = JVM.get() else { return };
     let Ok(mut env) = vm.attach_current_thread() else {
         return;
@@ -186,7 +198,7 @@ pub fn publish_controls(data: &str) {
     let result = env.with_local_frame(4, |env| -> jni::errors::Result<()> {
         let value = env.new_string(data)?;
         env.call_static_method(
-            "app/bubsie/mobile/Controls",
+            class,
             "update",
             "(Ljava/lang/String;)V",
             &[JValue::Object(&value)],

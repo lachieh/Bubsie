@@ -180,6 +180,8 @@ pub struct State {
     requests: VecDeque<Request>,
     current: Option<Request>,
     revision: u64,
+    #[cfg(target_os = "android")]
+    control_receipts: Vec<String>,
     saving: bool,
     next_refresh: Instant,
     next_poll: Instant,
@@ -252,6 +254,8 @@ impl Default for State {
             requests: VecDeque::new(),
             current: None,
             revision: 0,
+            #[cfg(target_os = "android")]
+            control_receipts: vec![],
             saving: false,
             next_refresh: now + TimeDelta::minutes(1),
             next_poll: now,

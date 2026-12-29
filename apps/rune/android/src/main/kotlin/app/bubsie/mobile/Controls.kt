@@ -1,30 +1,55 @@
 package app.bubsie.mobile
 
-import android.app.KeyguardManager
+import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import dev.rune.RuneView
-import org.json.JSONObject
 import java.lang.ref.WeakReference
+import org.json.JSONObject
 
 internal object Controls {
     private const val CHANNEL = "care_timers"
     private val main = Handler(Looper.getMainLooper())
     private var activity = WeakReference<BubsieActivity>(null)
+    // Owned by the application, never constructed with an Activity context.
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private var background: RuneView? = null
-    private lateinit var app: Context
+    private val release = Runnable {
+        if (pending.isEmpty() && listeners.isEmpty() && background != null) {
+            generation++
+            background?.onDestroy()
+            background = null
+            snapshot = null
+            state = JSONObject()
+        }
+    }
+
+    fun releaseWhenIdle() {
+        main.removeCallbacks(release)
+        if (background != null && pending.isEmpty() && listeners.isEmpty()) {
+            main.postDelayed(release, 60_000)
+        }
+    }
+    private lateinit var app: Application
     private var snapshot: String? = null
-    private val queue = mutableListOf<String>()
+    private val pending = mutableMapOf<String, () -> Unit>()
+    private var generation = 0
     val listeners = mutableSetOf<CareTile>()
     var state = JSONObject()
         private set
@@ -33,7 +58,8 @@ internal object Controls {
     private external fun send(command: String)
 
     private fun init(context: Context) {
-        app = context.applicationContext
+        generation++
+        app = context.applicationContext as Application
         System.loadLibrary("bubsie")
         bind()
         app.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -51,9 +77,11 @@ internal object Controls {
 
     fun detach(host: BubsieActivity) {
         if (activity.get() === host) {
+            generation++
             activity.clear()
             snapshot = null
             state = JSONObject()
+            if (pending.isNotEmpty() || listeners.isNotEmpty()) main.post { ensure(app) }
         }
     }
 
@@ -66,18 +94,46 @@ internal object Controls {
     }
 
     fun dispatch(context: Context, command: String) {
+        val extras = PersistableBundle().apply { putString("command", command) }
+        val job = JobInfo.Builder(command.hashCode(), ComponentName(context, TimerJob::class.java))
+            .setExtras(extras)
+            .apply {
+                if (Build.VERSION.SDK_INT >= 31) setExpedited(true)
+                else setOverrideDeadline(0)
+            }
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        if (scheduler.schedule(job.build()) == JobScheduler.RESULT_FAILURE && Build.VERSION.SDK_INT >= 31) {
+            scheduler.schedule(job.setExpedited(false).setOverrideDeadline(0).build())
+        }
+    }
+
+    fun start(context: Context, command: String, done: () -> Unit) {
         ensure(context)
-        if (snapshot == null) queue.add(command) else send(command)
+        pending[command] = done
+        if (snapshot != null) send(command)
+    }
+
+    fun stop(command: String) {
+        pending.remove(command)
+        releaseWhenIdle()
     }
 
     @JvmStatic fun update(data: String) {
+        val host = generation
         main.post {
-            if (data == snapshot) return@post
-            snapshot = data
-            state = if (data == "null") JSONObject() else JSONObject(data)
+            if (host != generation) return@post
+            val next = JSONObject(data)
+            val receipts = next.getJSONArray("receipts")
+            for (i in 0 until receipts.length()) pending.remove(receipts.getString(i))?.invoke()
+            if (receipts.length() > 0) releaseWhenIdle()
+            next.remove("receipts")
+            val value = next.toString()
+            if (value == snapshot) return@post
+            val first = snapshot == null
+            snapshot = value
+            state = next
             render()
-            queue.forEach { send(it) }
-            queue.clear()
+            if (first) pending.keys.forEach { send(it) }
         }
     }
 
@@ -85,15 +141,15 @@ internal object Controls {
         if (snapshot == null) return
         listeners.forEach { it.refresh() }
         val manager = app.getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled()) return
-        for (kind in listOf("sleep", "feed", "pump")) {
-            val event = state.optJSONObject(kind)
-            val id = kind.hashCode()
-            if (event == null || !event.has("finish")) {
-                manager.cancel(id)
-                continue
+        val timers = state.optJSONObject("timers") ?: JSONObject()
+        for (posted in manager.activeNotifications) {
+            if (posted.notification.channelId == CHANNEL && !timers.has(posted.tag ?: "")) {
+                manager.cancel(posted.tag, posted.id)
             }
-            manager.notify(id, notification(event, false))
+        }
+        if (!manager.areNotificationsEnabled()) return
+        for (tag in timers.keys()) {
+            manager.notify(tag, 1, notification(timers.getJSONObject(tag), false))
         }
     }
 
@@ -107,12 +163,10 @@ internal object Controls {
             .setShowWhen(false)
         if (redacted) {
             builder.setContentTitle("Bubsie timer")
-            if (state.optBoolean("multiple") || listOf("sleep","feed","pump").count {
-                    state.optJSONObject(it)?.has("finish") == true
-                } > 1) return builder.setContentText("Unlock to manage timers").build()
+            if (state.optBoolean("multiple") || state.getJSONObject("timers").length() > 1) return builder.setContentText("Unlock to manage timers").build()
         } else {
             val side = if (event.isNull("side")) "" else " · " + event.getString("side")
-            builder.setContentTitle(state.getString("baby") + " · " + event.getString("title") + side)
+            builder.setContentTitle(event.getString("baby") + " · " + event.getString("title") + side)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(notification(event, true))
             if (paused) builder.setContentText("Paused · " + event.getString("elapsed"))
@@ -134,9 +188,21 @@ internal object Controls {
 class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val command = intent.action ?: return
-        val result = goAsync()
         Controls.dispatch(context, command)
-        Handler(Looper.getMainLooper()).postDelayed({ result.finish() }, 8000)
+    }
+}
+
+// Android reschedules interrupted work. Rune acknowledges after the journal write.
+class TimerJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        val command = params.extras.getString("command") ?: return false
+        Controls.start(this, command) { jobFinished(params, false) }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        params.extras.getString("command")?.let { Controls.stop(it) }
+        return true
     }
 }
 
@@ -149,7 +215,9 @@ abstract class CareTile(private val kind: String) : TileService() {
     }
 
     override fun onStopListening() {
+        redact()
         Controls.listeners.remove(this)
+        Controls.releaseWhenIdle()
     }
 
     fun refresh() {
@@ -157,10 +225,11 @@ abstract class CareTile(private val kind: String) : TileService() {
         val data = Controls.state.optJSONObject(kind)
         val active = data?.has("finish") == true
         command = when {
-            active && kind == "sleep" -> data?.getString("finish")
+            active && kind == "sleep" -> data?.getString("finish")?.let { "selected/$it" }
             active -> null
             else -> data?.optString("create")
         }
+        if (isLocked) return redact()
         tile.label = when (kind) {
             "sleep" -> if (active) "Stop sleep" else "Start sleep"
             "feed" -> if (active) "Feeding" else "Start feed"
@@ -171,18 +240,34 @@ abstract class CareTile(private val kind: String) : TileService() {
             active -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
+        val baby = Controls.state.optString("baby")
         if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = if (isLocked) "Unlock" else Controls.state.optString("baby")
+            tile.subtitle = baby
+        } else if (baby.isNotEmpty()) {
+            tile.label = "${tile.label} · $baby"
         }
         tile.updateTile()
     }
 
-    override fun onClick() {
-        val action = command ?: return
-        val perform = Runnable {
-            if (command == action) Controls.dispatch(this, action)
+    // System UI can reuse the last published tile before rebinding.
+    private fun redact() {
+        val tile = qsTile ?: return
+        tile.label = when (kind) {
+            "sleep" -> "Sleep"
+            "feed" -> "Feed"
+            else -> "Diaper"
         }
-        if (isLocked) unlockAndRun(perform) else perform.run()
+        tile.state = Tile.STATE_INACTIVE
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = if (isLocked) "Unlock" else ""
+        tile.updateTile()
+    }
+
+    override fun onClick() {
+        if (isLocked) {
+            unlockAndRun { refresh() }
+            return
+        }
+        command?.let { Controls.dispatch(this, it) }
     }
 }
 

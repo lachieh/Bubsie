@@ -661,3 +661,72 @@ fn android_commands_are_bound_to_selection_and_timer_segment() {
     assert!(!s.control(&diaper));
     assert!(!s.control(&command(&s, "diaper", "create")));
 }
+
+#[test]
+fn android_notification_targets_original_baby_while_tiles_follow_selection() {
+    let mut s = signed_in();
+    let first = s.journal.selected.unwrap();
+    s.journal.recent.insert(first, vec![]);
+    let mut second = s.baby().unwrap().clone();
+    second.id = Id::new_v4();
+    second.name = "Other".into();
+    s.journal.recent.insert(second.id, vec![]);
+    s.journal
+        .profile
+        .as_mut()
+        .unwrap()
+        .my_babies
+        .push(second.clone());
+    let start = s.controls()["sleep"]["create"].as_str().unwrap().to_owned();
+    let diaper = s.controls()["diaper"]["create"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(s.control(&start));
+    let finish = s.controls()["sleep"]["finish"].as_str().unwrap().to_owned();
+    s.journal.selected = Some(second.id);
+    assert!(!s.control(&diaper));
+    assert!(!s.control(&format!("selected/{finish}")));
+    assert!(s.control(s.controls()["sleep"]["create"].as_str().unwrap()));
+    assert_eq!(s.controls()["timers"].as_object().unwrap().len(), 2);
+    assert!(s.control(&finish));
+    assert!(!s.control(&finish));
+    assert_eq!(s.journal.selected, Some(second.id));
+    assert_eq!(s.controls()["timers"].as_object().unwrap().len(), 1);
+    assert!(s.events()[0].running());
+    s.journal.selected = Some(first);
+    assert!(!s.events()[0].running());
+}
+
+#[test]
+fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
+    let mut s = signed_in();
+    let baby_id = s.journal.selected.unwrap();
+    let event = crate::model::Event {
+        id: Id::new_v4(),
+        baby_id,
+        started_at: s.now,
+        ended_at: None,
+        details: crate::model::Details::inferred(Kind::Pump, &[]),
+    };
+    s.journal.recent.insert(baby_id, vec![event]);
+    let switch = s.controls()["pump"]["switch"].as_str().unwrap().to_owned();
+    s.journal = serde_json::from_value(
+        serde_json::to_value(s.journal.snapshot_for_controls(true)).unwrap(),
+    )
+    .unwrap();
+    s.offline = true;
+    let server = s.owner.as_ref().unwrap().server.clone();
+    s.owner.as_mut().unwrap().server.api = server.api.join("/different").unwrap();
+    assert!(!s.control(&switch));
+    s.owner.as_mut().unwrap().server = server;
+    assert!(s.control(&switch));
+    assert_eq!(s.journal.outbox.len(), 2);
+    assert_eq!(s.controls()["pump"]["side"], "Left");
+    assert!(!s.control(&switch));
+    assert!(s.control(s.controls()["pump"]["toggle"].as_str().unwrap()));
+    let paused = s.controls()["pump"]["finish"].as_str().unwrap().to_owned();
+    assert!(s.control(&paused));
+    assert!(!s.control(&paused));
+    assert!(s.journal.paused.is_empty());
+}

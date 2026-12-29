@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.edit
 import androidx.credentials.CreateCredentialResponse
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
@@ -40,7 +41,7 @@ class BubsieActivity : RuneActivity() {
                 android.content.pm.PackageManager.PERMISSION_GRANTED &&
             !getPreferences(MODE_PRIVATE).getBoolean("asked", false)
         ) {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply()
+            getPreferences(MODE_PRIVATE).edit { putBoolean("asked", true) }
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
         }
     }

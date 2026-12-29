@@ -195,7 +195,7 @@ fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
     serde_json::from_value(value).map_err(|_| BAD_REPLY)
 }
 
-fn event(mut value: Value) -> Result<Event> {
+pub(crate) fn event(mut value: Value) -> Result<Event> {
     let metadata = value["metadata"].as_str().ok_or(BAD_REPLY)?;
     value["metadata"] = serde_json::from_str(metadata).map_err(|_| BAD_REPLY)?;
     parse(value)

@@ -216,8 +216,10 @@ internal object HomeWidgets {
         // Android 12 picks by the view's real size, so offer text that fits both.
         fun tight(size: SizeF) = SizeF(size.width, size.height * .95f)
         if (Build.VERSION.SDK_INT >= 31) {
-            val copies = sizes.size + 1
+            val copies = sizes.size + 2
             return RemoteViews(buildMap {
+                // The Pixel launcher can shrink widgets to fit a new grid without saying so.
+                put(SizeF(40f, 40f), build(SizeF(130f, 96f), copies))
                 for (size in sizes) put(SizeF(size.width * .9f, size.height * .9f), build(tight(size), copies))
                 put(sizes[0], build(sizes[0], copies))
             })

@@ -118,8 +118,10 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
     }
 
     /** Shown for a stat or button while its details have to stay private. */
-    fun locked(name: String, type: Type, size: Float, flat: Boolean, color: Int, textColor: Int) =
-        stack("lock", 18f, name, type, size, null, flat, if (flat) 9f else 5f, color, textColor, 2f)
+    fun locked(name: String, type: Type, size: Float, room: Float, flat: Boolean, color: Int, textColor: Int): Bitmap {
+        val fitted = min(size, room / width(name, type, 1f))
+        return stack("lock", 18f, name, type, fitted, null, flat, if (flat) 9f else 5f, color, textColor, 2f)
+    }
 
     /** Which stats are on screen. */
     fun dots(stats: List<Stat>, shown: IntRange, colors: Palette): Bitmap {
@@ -138,8 +140,9 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
     fun ready(action: Action, plan: TimerLayout.Plan, colors: Palette): Bitmap {
         val variant = if (plan.full) ellipsize(action.variant, Type.BODY, 12f, plan.width - 12) else null
         val gap = if (plan.flat) 9f else if (plan.tiny) 3f else 6f
+        val size = min(plan.nameSize, (plan.width - 8) / width(action.name, Type.STRONG, 1f))
         return stack(
-            action.kind, plan.iconSize, action.name, Type.STRONG, plan.nameSize, variant, plan.flat, gap,
+            action.kind, min(plan.iconSize, plan.width - 12), action.name, Type.STRONG, size, variant, plan.flat, gap,
             colors.ink(action.kind), colors.text, 1.75f, colors.ink,
         )
     }

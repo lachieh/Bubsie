@@ -50,7 +50,7 @@ internal class DayStatsWidget : HomeWidget() {
         val paged = pages > 1
         views.setViewVisibility(R.id.pages, if (paged) View.VISIBLE else View.GONE)
         views.setViewVisibility(R.id.page_only, if (paged) View.GONE else View.VISIBLE)
-        for (view in listOf(R.id.dots, R.id.next_area)) {
+        for (view in listOf(R.id.dots_area, R.id.next_area)) {
             views.setViewVisibility(view, if (paged && !frame.hidden) View.VISIBLE else View.GONE)
         }
         if (!paged) {
@@ -70,10 +70,11 @@ internal class DayStatsWidget : HomeWidget() {
         val first = page.mod(pages)
         val height = frame.height - frame.top
         frame.image(views, R.id.dots) { painter.dots(stats, first until first + plan.count, it) }
-        frame.place(views, R.id.dots, Box(plan.dots, frame.top, StatsLayout.PILL, height))
-        val touch = min(TimerLayout.TOUCH, frame.width)
-        val start = (plan.dots + (StatsLayout.PILL - touch) / 2).coerceIn(0f, frame.width - touch)
-        frame.place(views, R.id.next_area, Box(start, frame.top, touch, height))
+        // Both hang from the right edge, where the dots are at every size.
+        val dotsRight = plan.dots + StatsLayout.PILL
+        frame.place(views, R.id.dots_area, Box(0f, frame.top, dotsRight, height))
+        val touchRight = min(frame.width, dotsRight + (TimerLayout.TOUCH - StatsLayout.PILL) / 2)
+        frame.place(views, R.id.next_area, Box(0f, frame.top, touchRight, height))
         val next = Intent(frame.context, DayStatsWidget::class.java).setAction(NEXT)
             .setData(Uri.parse("bubsie-stats://next/$id")).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
         views.setOnClickPendingIntent(R.id.next, PendingIntent.getBroadcast(frame.context, 0, next, PendingIntent.FLAG_IMMUTABLE))
@@ -86,7 +87,7 @@ internal class DayStatsWidget : HomeWidget() {
         setImageViewBitmap(R.id.blob, painter.blob(WidgetCore.design.shapes[stat.shape], plan.width, plan.height))
         frame.tint(this, R.id.blob) { it.fill(stat.kind) }
         frame.image(this, R.id.words) {
-            if (frame.hidden) painter.locked(stat.text.title.uppercase(), Type.LABEL, 12f, false, it.muted, it.muted)
+            if (frame.hidden) painter.locked(stat.text.title.uppercase(), Type.LABEL, 12f, plan.width - 12, false, it.muted, it.muted)
             else painter.words(lines, it, it.ink(stat.kind))
         }
         val description = if (frame.hidden) frame.context.getString(R.string.widget_private) else stat.spoken

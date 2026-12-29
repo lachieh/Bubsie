@@ -16,6 +16,7 @@ import androidx.core.content.edit
 import androidx.core.graphics.ColorUtils
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.math.roundToInt
 
 internal class TimerStarterWidget : HomeWidget() {
     override val usual = SizeF(276f, 102f)
@@ -59,7 +60,7 @@ internal class TimerStarterWidget : HomeWidget() {
             frame.tint(this, R.id.fill) { it.fill(action.kind) }
             frame.tint(this, R.id.edge) { edge(it, action.kind) }
             frame.image(this, R.id.words) {
-                if (frame.hidden) painter.locked(action.name, Type.STRONG, 13f, plan.flat, it.muted, it.text)
+                if (frame.hidden) painter.locked(action.name, Type.STRONG, 13f, plan.width - 8, plan.flat, it.muted, it.text)
                 else painter.ready(action, plan, it)
             }
             val description = when {
@@ -117,15 +118,22 @@ internal class TimerStarterWidget : HomeWidget() {
             }
             else -> {
                 val word = context.getString(R.string.starter_logged)
-                frame.image(card, R.id.logged) { painter.label(word, plan.loggedSize(word.length), it.text) }
+                frame.image(card, R.id.logged) {
+                    if (plan.slim) painter.icon("check", 20f, it.text, 2.3f)
+                    else painter.label(word, plan.loggedSize(word.length), it.text)
+                }
             }
+        }
+        if (!plan.flat) {
+            val padding = (plan.clockPadding * context.resources.displayMetrics.density).roundToInt()
+            card.setViewPadding(R.id.clock_area, padding, 0, padding, 0)
         }
         card.setImageViewResource(R.id.done_fill, if (logged) R.drawable.done_edge else R.drawable.done_fill)
         frame.tint(card, R.id.done_fill) { if (logged) it.border else it.primary }
         val label = context.getString(if (logged) R.string.starter_undo else R.string.starter_done)
         frame.image(card, R.id.done_words) {
             val color = if (logged) it.ink else it.onPrimary
-            if (plan.flat && !plan.wide) painter.icon(if (logged) "undo" else "check", 20f, color, 2.3f)
+            if (plan.icons) painter.icon(if (logged) "undo" else "check", 20f, color, 2.3f)
             else painter.label(label, 14f, color)
         }
         card.setContentDescription(R.id.finish, "$label, ${action.name}")

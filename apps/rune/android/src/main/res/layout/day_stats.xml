@@ -11,9 +11,11 @@
     </ViewFlipper>
     <ImageView android:id="@+id/baby_name" style="@style/WidgetName"/>
     <FrameLayout android:id="@+id/page_only" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone"/>
-    <ImageView android:id="@+id/dots" style="@style/WidgetDrawing" android:visibility="gone"/>
+    <FrameLayout android:id="@+id/dots_area" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <ImageView android:id="@+id/dots" style="@style/WidgetDrawing" android:layout_width="12dp" android:layout_gravity="right"/>
+    </FrameLayout>
     <FrameLayout android:id="@+id/next_area" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
-        <FrameLayout android:id="@+id/next" android:layout_width="match_parent" android:layout_height="match_parent"
+        <FrameLayout android:id="@+id/next" android:layout_width="44dp" android:layout_height="match_parent" android:layout_gravity="right"
             android:contentDescription="@string/stats_next"/>
     </FrameLayout>
 </FrameLayout>

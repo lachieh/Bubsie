@@ -1,4 +1,5 @@
 <resources>
+    <string name="widget_changed">Widget updated. Check the latest activity and try again.</string>
     <string name="widget_refresh">Tap after unlocking to refresh</string>
     <string name="widget_open">Open Bubsie</string>
     <string name="widget_private">Unlock and open Bubsie to see activity</string>

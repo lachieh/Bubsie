@@ -210,20 +210,30 @@ pub fn publish_controls(data: &str) {
     }
 }
 
-pub fn exchange_widget(snapshot: &str) -> Option<String> {
-    let activity = ACTIVITY.lock().ok()?.clone()?;
+pub fn clear_widget(inbox: &Inbox) {
+    sync_widget(inbox, "null", false);
+}
+
+pub fn exchange_widget(inbox: &Inbox, snapshot: &str) -> Option<String> {
+    sync_widget(inbox, snapshot, true)
+}
+
+fn sync_widget(inbox: &Inbox, snapshot: &str, allow_commands: bool) -> Option<String> {
+    // A retiring Rune host must not overwrite its replacement's snapshot or take its tap.
+    let current = CONTROLS.lock().ok()?;
+    if !current.as_ref()?.same_host(inbox) {
+        return None;
+    }
+    let class = CONTROL_CLASS.get()?;
     let mut env = JVM.get()?.attach_current_thread().ok()?;
     let result = env.with_local_frame(8, |env| -> jni::errors::Result<Option<String>> {
-        let Some(host) = activity.upgrade_local(env)? else {
-            return Ok(None);
-        };
         let value = env.new_string(snapshot)?;
         let reply = JString::from(
-            env.call_method(
-                host,
+            env.call_static_method(
+                class,
                 "exchangeWidget",
-                "(Ljava/lang/String;)Ljava/lang/String;",
-                &[JValue::Object(&value)],
+                "(Ljava/lang/String;Z)Ljava/lang/String;",
+                &[JValue::Object(&value), JValue::Bool(allow_commands.into())],
             )?
             .l()?,
         );

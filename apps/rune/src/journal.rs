@@ -86,6 +86,8 @@ pub struct Journal {
     pub growth: HashMap<Id, Vec<Measurement>>,
     pub outbox: Vec<Pending>,
     pub prefs: Preferences,
+    #[serde(skip_serializing_if = "HashSet::is_empty")]
+    pub paused: HashSet<Id>,
     pub skipped_amounts: Vec<Id>,
 }
 

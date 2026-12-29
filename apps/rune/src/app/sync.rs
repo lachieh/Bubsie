@@ -63,6 +63,8 @@ impl State {
         let engine = Engine::new(vault, wake);
         #[cfg(target_arch = "wasm32")]
         crate::browser::listen(engine.inbox.clone());
+        #[cfg(target_os = "android")]
+        crate::platform::connect_controls(engine.inbox.clone());
         self.engine = Some(engine);
         self.enqueue(Request::Restore);
         self.dispatch();
@@ -159,6 +161,8 @@ impl State {
         let mut changed = false;
         while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
             match notice {
+                #[cfg(target_os = "android")]
+                Notice::Control(command) => changed |= self.control(&command),
                 #[cfg(target_arch = "wasm32")]
                 Notice::Browser(event) => {
                     match event.as_str() {
@@ -319,6 +323,10 @@ impl State {
             changed |= self.poll_device();
         }
         self.dispatch();
+        #[cfg(target_os = "android")]
+        if self.page != Page::Loading && self.waiting_for_recent.is_none() && !self.saving {
+            crate::platform::publish_controls(&self.controls().to_string());
+        }
         let clock = self.visible_clock(previous);
         let live = clock == Some(1)
             || self.waiting_for_recent.is_some()

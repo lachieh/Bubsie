@@ -630,3 +630,34 @@ fn newly_added_baby_receives_pending_history_link_after_onboarding() {
     assert_eq!(s.page, Page::History);
     assert_eq!(s.day, Some("2026-10-01".parse().unwrap()));
 }
+
+#[test]
+fn android_commands_are_bound_to_selection_and_timer_segment() {
+    let mut s = signed_in();
+    s.journal.recent.values_mut().for_each(Vec::clear);
+    let command = |s: &State, k: &str, a: &str| s.controls()[k][a].as_str().unwrap().to_owned();
+    let feed = command(&s, "feed", "create");
+    let owner = s.owner.clone();
+    s.owner = None;
+    assert!(!s.control(&feed));
+    s.owner = owner;
+    assert!(s.control(&feed));
+    assert!(!s.control(&feed));
+    assert_eq!(s.controls()["feed"]["side"], "Left");
+    s.now += TimeDelta::minutes(1);
+    let switch = command(&s, "feed", "switch");
+    assert!(s.control(&switch));
+    assert!(!s.control(&switch));
+    assert_eq!(s.controls()["feed"]["side"], "Right");
+    s.now += TimeDelta::minutes(2);
+    assert!(s.control(&command(&s, "feed", "toggle")));
+    assert_eq!(s.controls()["feed"]["elapsed"], "2:00");
+    s.now += TimeDelta::minutes(5);
+    assert!(s.control(&command(&s, "feed", "toggle")));
+    assert!(s.control(&command(&s, "feed", "finish")));
+    assert!(s.events().iter().all(|e| !e.running()));
+    let diaper = command(&s, "diaper", "create");
+    assert!(s.control(&diaper));
+    assert!(!s.control(&diaper));
+    assert!(!s.control(&command(&s, "diaper", "create")));
+}

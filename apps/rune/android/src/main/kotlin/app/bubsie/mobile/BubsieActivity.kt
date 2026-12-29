@@ -32,8 +32,22 @@ class BubsieActivity : RuneActivity() {
     private var suggestion: Long? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Controls.attach(this)
         super.onCreate(savedInstanceState)
         bindActivity()
+        if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !getPreferences(MODE_PRIVATE).getBoolean("asked", false)
+        ) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Controls.render()
     }
 
     override fun onDestroy() {
@@ -42,6 +56,7 @@ class BubsieActivity : RuneActivity() {
             clearSuggestion(it)
             finishPasskey(it, null)
         }
+        Controls.detach(this)
         super.onDestroy()
     }
 

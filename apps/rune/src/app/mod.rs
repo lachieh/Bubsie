@@ -1,5 +1,7 @@
 mod amounts;
 mod care;
+#[cfg(any(target_os = "android", test))]
+mod controls;
 mod links;
 mod sync;
 

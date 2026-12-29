@@ -158,7 +158,7 @@ impl State {
         self.log(event);
     }
 
-    fn log(&mut self, event: Event) -> bool {
+    pub(super) fn log(&mut self, event: Event) -> bool {
         if !self.ready() || Some(event.baby_id) != self.journal.selected {
             self.warn("Wait for your baby’s recent logs to load.");
             return false;

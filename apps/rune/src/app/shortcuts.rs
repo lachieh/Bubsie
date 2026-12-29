@@ -333,13 +333,10 @@ pub(super) mod bridge {
     use std::{
         ffi::{CStr, CString, c_char},
         sync::{Mutex, OnceLock},
-        time::{Duration, Instant},
     };
     type Callback = extern "C" fn(u64, *const c_char);
     static CALLBACK: OnceLock<Callback> = OnceLock::new();
     static WAKE: OnceLock<rune::Waker> = OnceLock::new();
-    // Leave half of Swift's ten seconds for local persistence and the reply.
-    const READ_BUDGET: Duration = Duration::from_secs(5);
     #[derive(PartialEq)]
     enum ProfileRead {
         Pending,
@@ -360,7 +357,7 @@ pub(super) mod bridge {
         action: String,
         scope: Option<String>,
         value: String,
-        queued: Instant,
+        queued: std::time::Instant,
         refresh_started: bool,
         selected: Option<Id>,
         binding: Option<Binding>,
@@ -390,7 +387,7 @@ pub(super) mod bridge {
             scope,
             action,
             value: copy(value),
-            queued: Instant::now(),
+            queued: std::time::Instant::now(),
             refresh_started: false,
             selected: None,
             binding: None,
@@ -398,17 +395,6 @@ pub(super) mod bridge {
             #[cfg(test)]
             thread: std::thread::current().id(),
         });
-        // An idle screen can otherwise sleep through Swift's cancellation. The
-        // timer only wakes the app. The poll loop still owns the command.
-        if id != 0 {
-            let _ = rune::task::spawn_after("shortcut refresh", READ_BUDGET, move || {
-                if let Some(wake) = WAKE.get()
-                    && REQUESTS.lock().unwrap().iter().any(|c| c.id == id)
-                {
-                    wake();
-                }
-            });
-        }
         if let Some(wake) = WAKE.get() {
             wake();
         }
@@ -416,10 +402,6 @@ pub(super) mod bridge {
     #[unsafe(no_mangle)]
     extern "C" fn bubsie_cancel(id: u64) {
         REQUESTS.lock().unwrap().retain(|command| command.id != id);
-        REPLIES
-            .lock()
-            .unwrap()
-            .retain(|(pending, _)| *pending != id);
     }
     #[cfg(target_os = "ios")]
     pub fn attach(wake: rune::Waker) {
@@ -484,18 +466,6 @@ pub(super) mod bridge {
         let action = CString::new(action).unwrap();
         let value = CString::new(value).unwrap();
         unsafe { bubsie_action(id, action.as_ptr(), value.as_ptr()) };
-    }
-
-    #[cfg(test)]
-    pub(in crate::app) fn elapse(duration: Duration) {
-        for command in REQUESTS.lock().unwrap().iter_mut() {
-            command.queued -= duration;
-        }
-    }
-
-    #[cfg(test)]
-    pub(in crate::app) fn cancel(id: u64) {
-        bubsie_cancel(id);
     }
 
     #[cfg(test)]
@@ -667,7 +637,7 @@ pub(super) mod bridge {
             if self
                 .scope
                 .as_ref()
-                .is_some_and(|expected| verified_scope(s).as_ref() != Some(expected))
+                .is_some_and(|expected| s.controls()["scope"].as_str() != Some(expected))
                 || self.profile == ProfileRead::Pending
                 || self.selected != s.journal.selected
                 || self.selected.is_none()
@@ -677,25 +647,20 @@ pub(super) mod bridge {
             if self.profile == ProfileRead::Confirmed {
                 return s.shortcut(&self.action, &self.value);
             }
-            // A failed or stalled read can use only the original verified membership.
+            // Only an explicit outage can use the same verified cached membership.
             if self.profile != ProfileRead::Unavailable
                 || self.binding.is_none()
                 || self.binding != self.binding(s)
             {
                 return DENIED.into();
             }
-            // Use the verified cache for this one synchronous command. Keep
-            // the cold-start gate in place for the UI and all other commands.
-            let waiting = s.waiting_for_recent.take();
-            let result = match self.action.as_str() {
+            match self.action.as_str() {
                 "diaper" | "milk" | "bottle" | "widget" | "liveStop" | "liveSwitch"
                 | "finishSleep" | "elapsed" => s.run_shortcut(&self.action, &self.value, true),
                 "switch" if self.value.is_empty() => s.run_shortcut("switch", "", true),
                 "sleep" | "pump" | "breast" => RECONNECT.into(),
                 _ => "Reconnect to Bubsie to refresh your logs.".into(),
-            };
-            s.waiting_for_recent = waiting;
-            result
+            }
         }
 
         fn binding(&self, s: &State) -> Option<Binding> {
@@ -762,24 +727,12 @@ pub(super) mod bridge {
         }
     }
 
-    fn reads_ready(command: &mut Command, s: &State) -> bool {
+    fn timer_reads_pending(s: &State) -> bool {
         use crate::api::Request;
-        let reads = || s.current.iter().chain(&s.requests);
-        if !reads().any(|r| matches!(r, Request::Recent(_) | Request::Profile)) {
-            return true;
-        }
-        if command.queued.elapsed() < READ_BUDGET {
-            return false;
-        }
-        // A confirmed profile cannot confirm a stalled timer read. A missing
-        // profile response counts as a timeout only while that read is pending.
-        if command.profile == ProfileRead::Confirmed
-            || (command.profile == ProfileRead::Pending
-                && reads().any(|r| matches!(r, Request::Profile)))
-        {
-            command.profile = ProfileRead::Unavailable;
-        }
-        true
+        s.current
+            .iter()
+            .chain(&s.requests)
+            .any(|request| matches!(request, Request::Recent(_) | Request::Profile))
     }
 
     fn take_ready(s: &mut State) -> Vec<Command> {
@@ -796,7 +749,7 @@ pub(super) mod bridge {
                     command.refresh_started = true;
                     s.refresh();
                 }
-                reads_ready(command, s)
+                !timer_reads_pending(s)
             })
             .collect()
     }

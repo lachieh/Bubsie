@@ -387,7 +387,8 @@ fn two_caregivers_pair_a_station_log_and_sync() {
         run(&mut station, Request::FinishPairing(tokens)),
         Reply::SignedIn(..)
     ));
-    assert_eq!(profile(&mut station).my_babies[0].id, baby.id);
+    let caregiver = profile(&mut station);
+    assert_eq!(caregiver.my_babies[0].id, baby.id);
     if std::env::var_os("BUBSIE_TEST_SECOND_WEB").is_some() {
         transfer_station(&temp, &mut first, baby.id);
     }
@@ -415,14 +416,18 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             ended_at: details.instant().then_some(start),
             details,
         };
+        let saved = write(&mut station, Change::Create(e.clone())).unwrap();
+        let created_at = saved.created_at.expect("server creation time");
         assert_eq!(
-            write(&mut station, Change::Create(e.clone())),
-            Some(e.clone())
+            saved,
+            Event {
+                logged_by_id: Some(caregiver.me.id),
+                created_at: Some(created_at),
+                ..e.clone()
+            }
         );
-        assert_eq!(
-            write(&mut station, Change::Create(e.clone())),
-            Some(e.clone())
-        );
+        assert_eq!(write(&mut station, Change::Create(e)), Some(saved.clone()));
+        let e = saved;
         let mut after = e.clone();
         after.details.set_notes("Updated");
         if e.running() {

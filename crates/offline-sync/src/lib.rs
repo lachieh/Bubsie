@@ -86,6 +86,22 @@ mod tests {
     }
 
     #[test]
+    fn backoff_jitters_and_caps_even_after_counter_saturation() {
+        let mut queue = Vec::new();
+        Command::enqueue(&mut queue, 1u8, 0);
+        let op = &mut queue[0];
+        for ceiling in [
+            2000, 4000, 8000, 16000, 32000, 64000, 128000, 256000, 300000, 300000,
+        ] {
+            let mut other = op.clone();
+            assert_eq!(op.backoff_ms(0), ceiling / 2);
+            assert_eq!(other.backoff_ms((ceiling / 2) as u32), ceiling);
+        }
+        op.attempts = u32::MAX;
+        assert!((150000..=300000).contains(&op.backoff_ms(u32::MAX)));
+    }
+
+    #[test]
     fn enqueue_send_ack_matches_fifo_under_reordered_and_duplicate_acks() {
         for trace in 0..256_u32 {
             let mut queue = Vec::new();

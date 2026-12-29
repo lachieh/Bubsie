@@ -1,6 +1,6 @@
 name: CD
 
-# Builds and pushes images to GHCR. Deployments pull from there:
+# Builds and pushes images to GHCR. The Deploy workflow rolls them out:
 #   nightly  ← every push to main (staging)
 #   latest   ← every release, i.e. merging the Version Packages PR (production)
 #

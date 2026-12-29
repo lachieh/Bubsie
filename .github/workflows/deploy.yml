@@ -1,0 +1,64 @@
+name: Deploy
+
+# Rolls a hosted environment to the images CD last pushed for it: `nightly` for
+# staging, `latest` for production. Run it by hand after CD finishes.
+# Self-hosted servers don't use this workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options:
+          - staging
+          - production
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    # The logs are public. Secrets keep the server addresses masked in them.
+    env:
+      API_ORIGIN: https://${{ secrets.API_HOST }}
+      COOLIFY_API_BASE_URL: https://${{ secrets.COOLIFY_HOST }}
+      COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+      COOLIFY_UUID_API: ${{ vars.COOLIFY_UUID_API }}
+      COOLIFY_UUID_WEB: ${{ vars.COOLIFY_UUID_WEB }}
+      WEB_ORIGIN: https://${{ secrets.WEB_HOST }}
+    steps:
+      - uses: actions/checkout@v6
+      # Before CD finishes, the tags still point at the previous images.
+      - name: Check that CD succeeded for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh run list --workflow cd.yml --commit "$GITHUB_SHA" --limit 1 \
+            --json conclusion --jq '.[0].conclusion')
+          if [ "$result" != success ]; then
+            echo "::error::CD is ${result:-not finished} for $GITHUB_SHA"
+            exit 1
+          fi
+      # The API migrates the database, and the web app needs the new schema.
+      - name: Deploy the API
+        run: .github/scripts/deploy.sh "$COOLIFY_UUID_API" "$API_ORIGIN"
+      - name: Deploy the web app
+        run: .github/scripts/deploy.sh "$COOLIFY_UUID_WEB" "$WEB_ORIGIN"
+      - name: Check the public pages
+        run: |
+          for page in / /auth/login /dashboard /privacy /account/delete /rune /.well-known/config; do
+            curl --silent --show-error --fail --max-time 20 --output /dev/null \
+              --write-out "%{http_code} $page\n" "$WEB_ORIGIN$page"
+          done

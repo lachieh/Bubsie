@@ -40,7 +40,8 @@ bubsie/
 │       └── nextjs.json   # Next.js (Bundler resolution, JSX)
 ├── .github/workflows/
 │   ├── ci.yml            # Lint → type-check → migrate → build
-│   └── cd.yml            # Changesets version/tag + Docker build → GHCR
+│   ├── cd.yml            # Changesets version/tag + Docker build → GHCR
+│   └── deploy.yml        # Roll staging or production by hand
 ├── docker-compose.yml      # Local dev services (Postgres + Mailpit)
 ├── docker-compose.test.yml # Full stack from local Dockerfiles
 ├── docker-compose.prod.yml # Full stack from GHCR images
@@ -315,9 +316,18 @@ PR or, when that PR merges, tags the released apps (`@bubsie/api@x.y.z`).
   `GITHUB_TOKEN` don't trigger workflows.
 
 The API image gets a smoke test (`/livez`) before the job finishes. The
-workflow only builds and pushes images; hosts pull new tags themselves
-(`nightly` for staging, `latest` for production). A cleanup job prunes
-untagged versions, keeping 10 per package.
+workflow only builds and pushes images. A cleanup job prunes untagged
+versions, keeping 10 per package.
+
+### Hosted Deployments (`.github/workflows/deploy.yml`)
+
+The hosted servers don't pull new images by themselves. After CD finishes, run
+the **Deploy** workflow from `main` for `staging` (`nightly`) or `production`
+(`latest`). It stops unless CD succeeded for that commit. It rolls the API,
+waits for its migrations and `/readyz`, rolls the web app, then checks the
+public pages. Each GitHub environment holds its application IDs as variables
+and its addresses as secrets, because this repository's logs are public.
+Self-hosted servers don't use this workflow.
 
 Images published to GHCR:
 

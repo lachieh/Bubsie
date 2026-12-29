@@ -1,9 +1,8 @@
 name: Deploy
 
 # Rolls a hosted environment to the images CD last pushed for it: `nightly` for
-# staging, `latest` for production. Run it by hand after CD finishes. Addresses
-# and application IDs live in the GitHub environments. Self-hosted servers
-# don't use this workflow.
+# staging, `latest` for production. Run it by hand after CD finishes.
+# Self-hosted servers don't use this workflow.
 
 on:
   workflow_dispatch:
@@ -17,6 +16,7 @@ on:
         required: true
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -30,15 +30,27 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: ${{ inputs.environment }}
     timeout-minutes: 45
+    # The logs are public. Secrets keep the server addresses masked in them.
     env:
-      API_ORIGIN: ${{ vars.API_ORIGIN }}
-      COOLIFY_API_BASE_URL: ${{ vars.COOLIFY_API_BASE_URL }}
+      API_ORIGIN: https://${{ secrets.API_HOST }}
+      COOLIFY_API_BASE_URL: https://${{ secrets.COOLIFY_HOST }}
       COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
       COOLIFY_UUID_API: ${{ vars.COOLIFY_UUID_API }}
       COOLIFY_UUID_WEB: ${{ vars.COOLIFY_UUID_WEB }}
-      WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
+      WEB_ORIGIN: https://${{ secrets.WEB_HOST }}
     steps:
       - uses: actions/checkout@v6
+      # Before CD finishes, the tags still point at the previous images.
+      - name: Check that CD succeeded for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh run list --workflow cd.yml --commit "$GITHUB_SHA" --limit 1 \
+            --json conclusion --jq '.[0].conclusion')
+          if [ "$result" != success ]; then
+            echo "::error::CD is ${result:-not finished} for $GITHUB_SHA"
+            exit 1
+          fi
       # The API migrates the database, and the web app needs the new schema.
       - name: Deploy the API
         run: .github/scripts/deploy.sh "$COOLIFY_UUID_API" "$API_ORIGIN"

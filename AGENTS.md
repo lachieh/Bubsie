@@ -323,10 +323,11 @@ versions, keeping 10 per package.
 
 The hosted servers don't pull new images by themselves. After CD finishes, run
 the **Deploy** workflow from `main` for `staging` (`nightly`) or `production`
-(`latest`). It rolls the API, waits for its migrations and `/readyz`, rolls
-the web app, then checks the public pages. Addresses and application IDs are
-variables in the matching GitHub environment. Self-hosted servers don't use
-this workflow.
+(`latest`). It stops unless CD succeeded for that commit. It rolls the API,
+waits for its migrations and `/readyz`, rolls the web app, then checks the
+public pages. Each GitHub environment holds its application IDs as variables
+and its addresses as secrets, because this repository's logs are public.
+Self-hosted servers don't use this workflow.
 
 Images published to GHCR:
 

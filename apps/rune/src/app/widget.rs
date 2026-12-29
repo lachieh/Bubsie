@@ -49,6 +49,8 @@ impl State {
             owner,
             baby.id,
             latest(Kind::Diaper).map(|e| e.id),
+            latest(Kind::Sleep).map(|e| (e.id, self.journal.paused.contains(&e.id))),
+            latest(Kind::Feed).map(|e| (e.id, self.journal.paused.contains(&e.id))),
             running(Kind::Sleep).map(|e| e.id),
             running(Kind::Feed).map(|e| e.id),
         ))
@@ -80,24 +82,18 @@ impl State {
         let Some(view) = self.widget().filter(|v| v.scope == scope) else {
             return false;
         };
-        match action {
-            "diaper" => self.quick(Kind::Diaper),
-            "feed" if !view.feeding => {
-                self.variants.remove(&Kind::Feed);
-                self.quick(Kind::Feed);
-            }
-            "sleep" if !view.sleeping => self.quick(Kind::Sleep),
-            "wake" if view.sleeping => {
-                if let Some(e) = self
-                    .events()
-                    .iter()
-                    .find(|e| e.kind() == Kind::Sleep && e.running())
-                {
-                    self.stop(e.id);
-                }
-            }
+        let controls = self.controls();
+        let start = |key: &str| {
+            let timer = &controls[key];
+            timer["create"].as_str().or_else(|| timer["toggle"].as_str())
+        };
+        let command = match action {
+            "diaper" => controls["diaper"]["create"].as_str(),
+            "feed" if !view.feeding => start("feed"),
+            "sleep" if !view.sleeping => start("sleep"),
+            "wake" if view.sleeping => controls["sleep"]["finish"].as_str(),
             _ => return false,
-        }
-        true
+        };
+        command.is_some_and(|value| self.control(value))
     }
 }

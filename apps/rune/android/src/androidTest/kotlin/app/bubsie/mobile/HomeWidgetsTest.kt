@@ -244,6 +244,17 @@ class HomeWidgetsTest {
         }
     }
 
+    @Test fun aTimerFromAnOldCopyShowsNoTime() = onMain {
+        val size = 349 to 102
+        fun clock(seen: Long): String {
+            val view = WidgetCore.view(facts(asleep = true), now, seen, false)
+            val frame = HomeWidgets.frame(context, view, SizeF(349f, 102f), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
+            return lay(starter.build(frame, false, emptyMap()), size).all().filterIsInstance<Chronometer>().single().text.toString()
+        }
+        assertTrue(clock(now), clock(now).startsWith("1:24:0"))
+        assertEquals("—", clock(now - 31 * 60_000L))
+    }
+
     @Test fun aPageChangeMovesOnlyWhenThePageDiffers() = onMain {
         val size = 203 to 102
         val view = WidgetCore.view(facts(), now, now, false)

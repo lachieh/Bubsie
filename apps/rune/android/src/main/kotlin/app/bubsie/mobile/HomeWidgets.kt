@@ -186,8 +186,11 @@ internal object HomeWidgets {
         return WidgetCore.view(facts, now, seen, hidden)
     }
 
-    /** Rune publishes from its own thread, which should not wait for drawing. */
-    fun published(context: Context) = drawing.execute { refresh(context) }
+    /** For Rune's thread and the app's screen, which should not wait for drawing. */
+    fun refreshSoon(context: Context) {
+        val app = context.applicationContext
+        drawing.execute { refresh(app) }
+    }
 
     @Synchronized
     fun refresh(context: Context, hide: Boolean = false) {

@@ -19,7 +19,7 @@ internal object WidgetCore {
     val design by lazy { Design(JSONObject(tokens())) }
 
     fun view(facts: String?, now: Long, seen: Long, hidden: Boolean) =
-        WidgetView(JSONObject(present(facts, now, seen, hidden)))
+        WidgetView(JSONObject(present(facts, now, seen, hidden)), fresh = seen == now)
 }
 
 internal class Design(json: JSONObject) {
@@ -59,7 +59,7 @@ internal class Stat(json: JSONObject) {
     )
 }
 
-internal class WidgetView(json: JSONObject) {
+internal class WidgetView(json: JSONObject, val fresh: Boolean) {
     /** The server, caregiver and baby this was saved for. Null when nothing may be shown. */
     val scope = json.string("scope")
     val baby = json.string("baby")

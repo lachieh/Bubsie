@@ -10,7 +10,8 @@ internal class Action(
 
 internal sealed interface Face {
     data object Ready : Face
-    data class Running(val id: String, val started: Long, val finish: String) : Face
+    /** [started] is null once the saved copy is too old to say the timer is still going. */
+    data class Running(val id: String, val started: Long?, val finish: String) : Face
     data class Paused(val id: String, val seconds: Long, val finish: String) : Face
     data class Logged(val id: String, val undo: String) : Face
 }
@@ -32,11 +33,11 @@ internal object TimerTaps {
     /** The app treats a new entry this soon after the last one as a repeat. */
     private const val JUST_FINISHED = 3_000L
 
-    fun face(action: Action, tap: Tap?, now: Long): Face {
+    fun face(action: Action, tap: Tap?, now: Long, fresh: Boolean = true): Face {
         val saved = when {
             action.timer == null -> Face.Ready
             action.timer.pausedSeconds != null -> Face.Paused(action.timer.id, action.timer.pausedSeconds, action.timer.finish)
-            else -> Face.Running(action.timer.id, action.timer.started, action.timer.finish)
+            else -> Face.Running(action.timer.id, action.timer.started.takeIf { fresh }, action.timer.finish)
         }
         if (tap == null || now - tap.at !in 0 until lifetime(tap)) return saved
         return when (tap.op) {
@@ -82,7 +83,7 @@ internal object TimerTaps {
                 ).takeIf { if (action.instant) it.undo != null else it.finish != null }
             }
             op == Op.FINISH && face is Face.Running && face.id == id ->
-                if (now - face.started in 0 until JUST_STARTED) null
+                if (face.started != null && now - face.started in 0 until JUST_STARTED) null
                 else Tap(op, now, id, at(face.finish), false, null, null)
             op == Op.FINISH && face is Face.Paused && face.id == id ->
                 Tap(op, now, id, at(face.finish), false, null, null)

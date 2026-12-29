@@ -37,7 +37,7 @@ internal class TimerStarterWidget : HomeWidget() {
         val painter = frame.painter()
         frame.begin(views, backdrop, space, painter)
         val cells = actions.map { action ->
-            val face = if (frame.hidden) Face.Ready else TimerTaps.face(action, taps[action.kind], now)
+            val face = if (frame.hidden) Face.Ready else TimerTaps.face(action, taps[action.kind], now, frame.view.fresh)
             if (face == Face.Ready) ready(frame, action, plan, painter) else card(frame, action, face, plan, painter, now)
         }
         views.removeAllViews(R.id.buttons)
@@ -104,7 +104,10 @@ internal class TimerStarterWidget : HomeWidget() {
         card.setViewVisibility(R.id.clock, if (logged) View.GONE else View.VISIBLE)
         card.setViewVisibility(R.id.logged, if (logged) View.VISIBLE else View.GONE)
         when (face) {
-            is Face.Running -> {
+            is Face.Running -> if (face.started == null) {
+                card.setTextViewText(R.id.clock, "—")
+                frame.color(card, R.id.clock, "setTextColor") { it.weak }
+            } else {
                 val base = SystemClock.elapsedRealtime() - (now - face.started).coerceAtLeast(0)
                 card.setChronometer(R.id.clock, base, null, true)
                 frame.color(card, R.id.clock, "setTextColor") { it.text }

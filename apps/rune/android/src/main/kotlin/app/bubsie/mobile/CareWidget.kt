@@ -108,7 +108,7 @@ class CareWidget : AppWidgetProvider() {
                 prefs.edit().putString("snapshot", value).putString("generation", generation)
                     .putLong("observed", System.currentTimeMillis()).apply()
                 refresh(context)
-                HomeWidgets.published(context)
+                HomeWidgets.refreshSoon(context)
             }
             return commands.take(context.locked(), SystemClock.elapsedRealtime(), resumed)
         }

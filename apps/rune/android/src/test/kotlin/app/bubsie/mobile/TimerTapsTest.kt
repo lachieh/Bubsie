@@ -81,6 +81,15 @@ class TimerTapsTest {
         assertNull(next(action("new", instant = true), log, Op.UNDO, "someone-else", 3000))
     }
 
+    @Test fun anOldCopyHidesTheTimeButStillOffersDone() {
+        val old = TimerTaps.face(action("new", running), null, 9_000_000, fresh = false)
+        assertEquals(Face.Running("new", null, "s/feed/new/live/finish"), old)
+        assertNotNull(next(action("new", running), null, Op.FINISH, "new", 9_000_000))
+        // A timer this widget has just started is not in doubt.
+        val start = next(action(), null, Op.START, null, 1000)!!
+        assertEquals(1000L, (TimerTaps.face(action(), start, 1500, fresh = false) as Face.Running).started)
+    }
+
     @Test fun aPausedTimerIsFrozenButCanBeFinished() {
         val paused = Timer("new", 1000, 491, "s/feed/new/paused/finish")
         assertEquals(Face.Paused("new", 491, paused.finish), TimerTaps.face(action("new", paused), null, 5000))

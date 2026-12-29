@@ -162,7 +162,7 @@ impl State {
         self.log(event);
     }
 
-    fn log(&mut self, mut event: Event) -> bool {
+    pub(super) fn log(&mut self, mut event: Event) -> bool {
         if !self.ready() || Some(event.baby_id) != self.journal.selected {
             self.warn("Wait for your baby’s recent logs to load.");
             return false;
@@ -342,6 +342,16 @@ impl State {
         let Some(before) = self.event(id).filter(Event::running) else {
             return;
         };
+        let ask = self.queue_stop(before);
+        self.persist();
+        if ask {
+            self.toast = None;
+        } else {
+            self.confirm_timer(id);
+        }
+    }
+
+    pub(super) fn queue_stop(&mut self, before: Event) -> bool {
         let mut after = before.clone();
         // A timer can be stopped before the next clock tick. Equal timestamps
         // denote a direct, already-finished log and would suppress its prompt.
@@ -357,12 +367,7 @@ impl State {
         after.ended_at = Some(self.now.max(after.started_at));
         let ask = after.details.takes_amount() && after.details.amount().is_none();
         self.journal.queue(Change::Edit { before, after }, self.now);
-        self.persist();
-        if ask {
-            self.toast = None;
-        } else {
-            self.confirm_timer(id);
-        }
+        ask
     }
 
     pub(super) fn confirm_timer(&mut self, id: Id) {

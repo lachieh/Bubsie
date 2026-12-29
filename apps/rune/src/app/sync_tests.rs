@@ -647,3 +647,293 @@ fn removing_the_last_child_opens_restore_and_restoring_reselects_it() {
     assert_eq!(s.page, Page::Home);
     assert_eq!(s.journal.selected, Some(baby.id));
 }
+
+#[test]
+fn android_commands_are_bound_to_selection_and_timer_segment() {
+    let mut s = signed_in();
+    s.journal.recent.values_mut().for_each(Vec::clear);
+    let command = |s: &State, k: &str, a: &str| s.controls()[k][a].as_str().unwrap().to_owned();
+    let feed = command(&s, "feed", "create");
+    let owner = s.owner.clone();
+    s.owner = None;
+    assert!(!s.control(&feed));
+    s.owner = owner;
+    assert!(s.control(&feed));
+    assert!(!s.control(&feed));
+    assert_eq!(s.controls()["feed"]["side"], "Left");
+    s.now += TimeDelta::minutes(1);
+    let switch = command(&s, "feed", "switch");
+    assert!(s.control(&switch));
+    assert!(!s.control(&switch));
+    assert_eq!(s.controls()["feed"]["side"], "Right");
+    s.now += TimeDelta::minutes(2);
+    assert!(s.control(&command(&s, "feed", "toggle")));
+    assert_eq!(s.controls()["feed"]["elapsed"], "2:00");
+    s.now += TimeDelta::minutes(5);
+    assert!(s.control(&command(&s, "feed", "toggle")));
+    assert!(s.control(&command(&s, "feed", "finish")));
+    assert!(s.events().iter().all(|e| !e.running()));
+    let diaper = command(&s, "diaper", "create");
+    assert!(s.control(&diaper));
+    assert!(!s.control(&diaper));
+    assert!(!s.control(&command(&s, "diaper", "create")));
+}
+
+#[test]
+fn android_notification_targets_original_baby_while_tiles_follow_selection() {
+    let mut s = signed_in();
+    let first = s.journal.selected.unwrap();
+    s.journal.recent.insert(first, vec![]);
+    let mut second = s.baby().unwrap().clone();
+    second.id = Id::new_v4();
+    second.name = "Other".into();
+    s.journal.recent.insert(second.id, vec![]);
+    s.journal
+        .profile
+        .as_mut()
+        .unwrap()
+        .my_babies
+        .push(second.clone());
+    let start = s.controls()["sleep"]["create"].as_str().unwrap().to_owned();
+    let diaper = s.controls()["diaper"]["create"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(s.control(&start));
+    let finish = s.controls()["sleep"]["finish"].as_str().unwrap().to_owned();
+    s.journal.selected = Some(second.id);
+    assert!(!s.control(&diaper));
+    assert!(!s.control(&format!("selected/{finish}")));
+    assert!(s.control(s.controls()["sleep"]["create"].as_str().unwrap()));
+    assert_eq!(s.controls()["timers"].as_object().unwrap().len(), 2);
+    assert!(s.control(&finish));
+    assert!(!s.control(&finish));
+    assert_eq!(s.journal.selected, Some(second.id));
+    assert_eq!(s.controls()["timers"].as_object().unwrap().len(), 1);
+    assert!(s.events()[0].running());
+    s.journal.selected = Some(first);
+    assert!(!s.events()[0].running());
+}
+
+#[test]
+fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
+    let mut s = signed_in();
+    let baby_id = s.journal.selected.unwrap();
+    let event = crate::model::Event {
+        logged_by_id: None,
+        created_at: None,
+        id: Id::new_v4(),
+        baby_id,
+        started_at: s.now,
+        ended_at: None,
+        details: crate::model::Details::inferred(Kind::Pump, &[]),
+    };
+    s.journal.recent.insert(baby_id, vec![event]);
+    let switch = s.controls()["pump"]["switch"].as_str().unwrap().to_owned();
+    s.journal = serde_json::from_value(
+        serde_json::to_value(s.journal.snapshot_for_controls(true)).unwrap(),
+    )
+    .unwrap();
+    s.offline = true;
+    let server = s.owner.as_ref().unwrap().server.clone();
+    s.owner.as_mut().unwrap().server.api = server.api.join("/different").unwrap();
+    assert!(!s.control(&switch));
+    s.owner.as_mut().unwrap().server = server;
+    assert!(s.control(&switch));
+    assert_eq!(s.journal.outbox.len(), 2);
+    assert_eq!(s.controls()["pump"]["side"], "Left");
+    assert!(!s.control(&switch));
+    assert!(s.control(s.controls()["pump"]["toggle"].as_str().unwrap()));
+    let paused = s.controls()["pump"]["finish"].as_str().unwrap().to_owned();
+    assert!(s.control(&paused));
+    assert!(!s.control(&paused));
+    assert!(s.journal.paused.is_empty());
+}
+
+#[test]
+fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() {
+    use crate::app::shortcuts::bridge::activity_snapshot;
+    let mut original = signed_in();
+    let first = original.journal.selected.unwrap();
+    original.quick(Kind::Sleep);
+    let timer = original
+        .events()
+        .into_iter()
+        .find(crate::model::Event::running)
+        .unwrap();
+    original.journal.outbox.clear();
+    original.journal.recent.insert(first, vec![timer.clone()]);
+    let profile = original.journal.profile.as_mut().unwrap();
+    let mut other = profile.my_babies[0].clone();
+    other.id = Id::new_v4();
+    let second = other.id;
+    profile.my_babies.push(other);
+    original.journal.selected = Some(second);
+    original.journal.recent.insert(second, vec![]);
+    let owner = original.owner.unwrap();
+    let local = Local {
+        journal: original.journal.snapshot(),
+        ..Default::default()
+    };
+    assert!(local.journal.recent[&first].is_empty());
+    let mut s = State::default();
+    reply(
+        &mut s,
+        Request::Restore,
+        Reply::SignedIn(owner, Box::new(local)),
+    );
+    for baby in [first, second] {
+        assert_eq!(
+            s.requests
+                .iter()
+                .filter(|r| matches!(r, Request::Recent(id) if *id == baby))
+                .count(),
+            1
+        );
+    }
+    reply(&mut s, Request::Recent(second), Reply::Events(vec![]));
+    assert!(activity_snapshot(&s).contains(&first.to_string()));
+    reply(
+        &mut s,
+        Request::Recent(first),
+        Reply::Events(vec![timer.clone()]),
+    );
+    assert!(activity_snapshot(&s).contains(&timer.id.to_string()));
+    assert_eq!(s.journal.selected, Some(second));
+    s.requests.clear();
+    s.refresh();
+    assert!(
+        s.requests
+            .iter()
+            .any(|r| matches!(r, Request::Recent(id) if *id == first))
+    );
+    s.failed(Request::Recent(first), Error::Unavailable);
+    assert!(
+        s.shortcut("stop", &timer.id.to_string())
+            .contains("Reconnect")
+    );
+    let mut stopped = timer.clone();
+    stopped.ended_at = Some(s.now);
+    reply(&mut s, Request::Recent(first), Reply::Events(vec![stopped]));
+    assert!(!activity_snapshot(&s).contains(&first.to_string()));
+    assert!(
+        s.shortcut("stop", &timer.id.to_string())
+            .contains("isn’t running")
+    );
+    assert!(s.journal.outbox.is_empty());
+    let timer_id = timer.id.to_string();
+    reply(
+        &mut s,
+        Request::Recent(first),
+        Reply::Events(vec![timer.clone()]),
+    );
+    s.failed(Request::Recent(first), Error::Unauthorized);
+    assert!(!activity_snapshot(&s).contains(&timer_id));
+    assert!(s.shortcut("stop", &timer_id).contains("isn’t running"));
+    reply(&mut s, Request::Recent(first), Reply::Events(vec![timer]));
+    let mut profile = s.journal.profile.clone().unwrap();
+    profile.my_babies.retain(|b| b.id != first);
+    reply(&mut s, Request::Profile, Reply::Profile(profile));
+    assert!(!activity_snapshot(&s).contains(&first.to_string()));
+    assert!(!activity_snapshot(&s).contains(&timer_id));
+}
+
+#[test]
+fn widget_rejects_replays_and_changed_installations() {
+    let mut s = signed_in();
+    let scope = s.widget().unwrap().scope;
+    assert!(s.widget_action(&scope, "diaper"));
+    assert!(!s.widget_action(&scope, "diaper"));
+    let scope = s.widget().unwrap().scope;
+    s.owner.as_mut().unwrap().server.api = s.web.join("/other").unwrap();
+    assert!(!s.widget_action(&scope, "feed"));
+    s.journal.selected = Some(Id::new_v4());
+    assert!(!s.widget_action(&scope, "sleep"));
+    assert_eq!(s.journal.outbox.len(), 1);
+}
+
+#[test]
+fn widget_controls_only_the_displayed_sleep() {
+    let mut s = signed_in();
+    s.journal.recent.clear();
+    s.journal.recent.insert(s.journal.selected.unwrap(), vec![]);
+    let scope = s.widget().unwrap().scope;
+    assert!(s.widget_action(&scope, "sleep"));
+    let running = s.widget().unwrap().scope;
+    assert!(s.widget_action(&running, "wake"));
+    assert!(!s.widget_action(&running, "wake"));
+    assert!(s.widget_action(&s.widget().unwrap().scope, "feed"));
+    assert!(
+        s.events()
+            .iter()
+            .any(|e| e.kind() == Kind::Feed && e.running())
+    );
+}
+
+#[test]
+fn widget_waits_for_recent_and_dates_cached_totals() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    let before = serde_json::to_value(s.widget().unwrap()).unwrap();
+    s.begin_recent(baby);
+    assert!(s.widget_loading());
+    s.finish_recent(baby);
+    assert!(!s.widget_loading());
+    s.now += TimeDelta::days(1);
+    let after = serde_json::to_value(s.widget().unwrap()).unwrap();
+    assert_ne!(before["observed"], after["observed"]);
+    assert_eq!(before["feed"], after["feed"]);
+    assert_eq!(before["diaper"], after["diaper"]);
+}
+
+#[test]
+fn widget_resumes_the_paused_feed_and_rejects_stale_starts() {
+    let mut s = signed_in();
+    s.journal.recent.values_mut().for_each(Vec::clear);
+    let initial = s.widget().unwrap().scope;
+    assert!(s.widget_action(&initial, "feed"));
+    s.now += TimeDelta::minutes(1);
+    let controls = s.controls();
+    assert!(s.control(controls["feed"]["toggle"].as_str().unwrap()));
+    assert!(!s.widget_action(&initial, "feed"));
+    let paused = s.widget().unwrap().scope;
+    assert!(s.widget_action(&paused, "feed"));
+    assert_eq!(s.controls()["feed"]["side"], controls["feed"]["side"]);
+    assert!(s.journal.paused.is_empty());
+    assert!(!s.widget_action(&paused, "feed"));
+}
+
+#[test]
+fn removal_clears_native_surfaces_and_rejects_stale_commands_before_refresh() {
+    use crate::app::shortcuts::bridge::activity_snapshot;
+    let mut s = signed_in();
+    let id = s.journal.selected.unwrap();
+    s.journal.recent.values_mut().for_each(Vec::clear);
+    s.quick(Kind::Sleep);
+    let timer = s.events()[0].id;
+    let widget = s.widget().unwrap().scope;
+    let controls = s.controls();
+    let finish = controls["sleep"]["finish"].as_str().unwrap();
+    let create = controls["diaper"]["create"].as_str().unwrap();
+    assert!(activity_snapshot(&s).contains(&timer.to_string()));
+    s.journal.paused.insert(timer);
+    let before = s.journal.outbox.len();
+    reply(
+        &mut s,
+        Request::Archive(id, "Olive".into(), Some("Olive".into())),
+        Reply::Ok,
+    );
+    assert!(s.widget().is_none());
+    assert!(s.controls()["timers"].as_object().unwrap().is_empty());
+    assert!(!s.journal.paused.contains(&timer));
+    assert!(!activity_snapshot(&s).contains(&timer.to_string()));
+    assert!(!s.widget_action(&widget, "wake"));
+    assert!(!s.control(finish));
+    assert!(!s.control(create));
+    assert!(
+        s.shortcut("stop", &timer.to_string())
+            .contains("isn’t running")
+    );
+    assert_eq!(s.journal.outbox.len(), before);
+    assert!(s.journal.ready(s.now).is_none());
+}

@@ -1,1 +1,2 @@
 -keep class app.bubsie.mobile.BubsieActivity { *; }
+-keep class app.bubsie.mobile.Controls { *; }

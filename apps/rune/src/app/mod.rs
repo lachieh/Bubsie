@@ -1,6 +1,10 @@
 mod amounts;
 mod care;
+#[cfg(any(target_os = "android", test))]
+mod controls;
 mod links;
+#[cfg(any(test, target_os = "ios"))]
+mod shortcuts;
 mod sync;
 
 pub use amounts::{AmountDraft, Prompt};
@@ -169,6 +173,8 @@ pub struct State {
     waiting_for_recent: Option<(Id, Instant)>,
     pub reading: bool,
     pub read_failed: bool,
+    #[cfg(any(test, target_os = "ios"))]
+    timer_gaps: HashMap<Id, shortcuts::TimerGap>,
     pub growth_failed: std::collections::HashSet<Id>,
     pub redirect_deadline: Option<Instant>,
     variants: HashMap<Kind, Details>,
@@ -180,6 +186,8 @@ pub struct State {
     requests: VecDeque<Request>,
     current: Option<Request>,
     revision: u64,
+    #[cfg(target_os = "android")]
+    control_receipts: Vec<String>,
     saving: bool,
     next_refresh: Instant,
     next_poll: Instant,
@@ -244,6 +252,8 @@ impl Default for State {
             waiting_for_recent: None,
             reading: false,
             read_failed: false,
+            #[cfg(any(test, target_os = "ios"))]
+            timer_gaps: Default::default(),
             growth_failed: Default::default(),
             redirect_deadline: None,
             variants: HashMap::new(),
@@ -252,6 +262,8 @@ impl Default for State {
             requests: VecDeque::new(),
             current: None,
             revision: 0,
+            #[cfg(target_os = "android")]
+            control_receipts: vec![],
             saving: false,
             next_refresh: now + TimeDelta::minutes(1),
             next_poll: now,
@@ -782,3 +794,6 @@ fn valid_email(email: &str) -> bool {
         .is_some_and(|(name, host)| !name.is_empty() && host.contains('.') && !host.contains('@'))
         && !email.contains(char::is_whitespace)
 }
+
+#[cfg(any(test, target_os = "android"))]
+mod widget;

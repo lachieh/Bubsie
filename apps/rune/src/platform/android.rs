@@ -6,7 +6,7 @@ use super::CANCELLED;
 use crate::engine::{Inbox, Notice};
 use jni::{
     JNIEnv, JavaVM,
-    objects::{JObject, JString, JValue, WeakRef},
+    objects::{GlobalRef, JObject, JString, JValue, WeakRef},
 };
 
 static JVM: OnceLock<JavaVM> = OnceLock::new();
@@ -148,4 +148,93 @@ pub fn dismiss(id: i64) {
     if take(id).is_some() {
         let _ = present(id, false, true, None);
     }
+}
+
+static CONTROL_CLASS: OnceLock<GlobalRef> = OnceLock::new();
+static CONTROLS: Mutex<Option<Inbox>> = Mutex::new(None);
+
+pub fn connect_controls(inbox: Inbox) {
+    if let Ok(mut slot) = CONTROLS.lock() {
+        *slot = Some(inbox);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bubsie_mobile_Controls_bind(env: JNIEnv, controls: JObject) {
+    // Resolve with the app class loader before any native worker attaches.
+    if CONTROL_CLASS.get().is_none()
+        && let Ok(class) = env
+            .get_object_class(controls)
+            .and_then(|class| env.new_global_ref(class))
+    {
+        let _ = CONTROL_CLASS.set(class);
+    }
+    if let Ok(vm) = env.get_java_vm() {
+        let _ = JVM.set(vm);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bubsie_mobile_Controls_send(
+    mut env: JNIEnv,
+    _: JObject,
+    command: JString,
+) {
+    if let Ok(value) = env.get_string(&command)
+        && let Some(inbox) = CONTROLS.lock().ok().and_then(|slot| slot.clone())
+    {
+        inbox.deliver(Notice::Control(value.into()));
+    }
+}
+
+pub fn publish_controls(data: &str) {
+    let Some(class) = CONTROL_CLASS.get() else {
+        return;
+    };
+    let Some(vm) = JVM.get() else { return };
+    let Ok(mut env) = vm.attach_current_thread() else {
+        return;
+    };
+    let result = env.with_local_frame(4, |env| -> jni::errors::Result<()> {
+        let value = env.new_string(data)?;
+        env.call_static_method(
+            class,
+            "update",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&value)],
+        )?;
+        Ok(())
+    });
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+}
+
+pub fn exchange_widget(snapshot: &str) -> Option<String> {
+    let activity = ACTIVITY.lock().ok()?.clone()?;
+    let mut env = JVM.get()?.attach_current_thread().ok()?;
+    let result = env.with_local_frame(8, |env| -> jni::errors::Result<Option<String>> {
+        let Some(host) = activity.upgrade_local(env)? else {
+            return Ok(None);
+        };
+        let value = env.new_string(snapshot)?;
+        let reply = JString::from(
+            env.call_method(
+                host,
+                "exchangeWidget",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&value)],
+            )?
+            .l()?,
+        );
+        if reply.is_null() {
+            Ok(None)
+        } else {
+            Ok(Some(env.get_string(&reply)?.into()))
+        }
+    });
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+    result.ok().flatten()
 }

@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.edit
 import androidx.credentials.CreateCredentialResponse
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
@@ -23,6 +24,8 @@ import dev.rune.RuneActivity
 import java.util.concurrent.Executor
 
 class BubsieActivity : RuneActivity() {
+    fun exchangeWidget(snapshot: String): String? = CareWidget.exchange(this, snapshot)
+
     private external fun bindActivity()
     private external fun finishPasskey(id: Long, response: String?, error: String? = null)
 
@@ -32,8 +35,23 @@ class BubsieActivity : RuneActivity() {
     private var suggestion: Long? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Controls.attach(this)
         super.onCreate(savedInstanceState)
         bindActivity()
+        if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !getPreferences(MODE_PRIVATE).getBoolean("asked", false)
+        ) {
+            getPreferences(MODE_PRIVATE).edit { putBoolean("asked", true) }
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Controls.render()
+        CareWidget.refresh(this)
     }
 
     override fun onDestroy() {
@@ -42,6 +60,7 @@ class BubsieActivity : RuneActivity() {
             clearSuggestion(it)
             finishPasskey(it, null)
         }
+        Controls.detach(this)
         super.onDestroy()
     }
 

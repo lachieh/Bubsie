@@ -99,13 +99,23 @@ pub struct Journal {
     pub growth: HashMap<Id, Vec<Measurement>>,
     pub outbox: Vec<Pending>,
     pub prefs: Preferences,
+    #[serde(skip_serializing_if = "HashSet::is_empty")]
+    pub paused: HashSet<Id>,
     pub skipped_amounts: Vec<Id>,
 }
 
 impl Journal {
-    /// A partner may have stopped a server timer while this device was
-    /// asleep. Only the outbox can restore unconfirmed local timers.
+    /// Keep acknowledged timers only on hosts with persistent timer controls.
     pub fn snapshot(&self) -> Self {
+        self.snapshot_for_controls(cfg!(target_os = "android"))
+    }
+
+    pub fn snapshot_for_controls(&self, retain_timers: bool) -> Self {
+        // Android notification actions need the last known timer even if
+        // the first refresh fails. The next successful read replaces it.
+        if retain_timers {
+            return self.clone();
+        }
         let mut cached = self.clone();
         for events in cached.recent.values_mut() {
             events.retain(|event| !event.running());
@@ -115,6 +125,17 @@ impl Journal {
 
     pub fn set_profile(&mut self, profile: Profile) {
         let allowed = |id: &Id| profile.my_babies.iter().any(|b| b.id == *id);
+        for event in self
+            .recent
+            .values()
+            .flatten()
+            .chain(self.outbox.iter().map(|op| op.change.event()))
+        {
+            if !allowed(&event.baby_id) {
+                self.paused.remove(&event.id);
+                self.skipped_amounts.retain(|id| *id != event.id);
+            }
+        }
         self.recent.retain(|id, _| allowed(id));
         self.growth.retain(|id, _| allowed(id));
         self.selected = self

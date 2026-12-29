@@ -520,6 +520,7 @@ impl Entry {
         }
         let (start, end) = self.timing(fields, now)?;
         Ok(Event {
+            version: self.original.as_ref().and_then(|e| e.version),
             logged_by_id: self.original.as_ref().and_then(|e| e.logged_by_id),
             created_at: self.original.as_ref().and_then(|e| e.created_at),
             id: self.original.as_ref().map_or_else(Id::new_v4, |e| e.id),

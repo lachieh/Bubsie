@@ -18,11 +18,11 @@ extension CareTimer.ContentState {
   var buttons: some View {
     HStack {
       if kind == "Feed", side == "Left" || side == "Right" {
-        Button(intent: TimerButton(id, switchSide: true)) {
+        Button(intent: TimerButton("\(scope ?? "")/\(id)", switchSide: true)) {
           Label("Switch", systemImage: "arrow.left.arrow.right")
         }
       }
-      Button(intent: TimerButton(id)) {
+      Button(intent: TimerButton("\(scope ?? "")/\(id)")) {
         Label("Stop", systemImage: "stop.fill")
       }.tint(.orange)
     }.buttonStyle(.bordered).font(.subheadline.bold())

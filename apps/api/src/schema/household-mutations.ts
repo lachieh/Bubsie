@@ -1,4 +1,4 @@
-import { babies, events, households, users } from "@bubsie/db";
+import { babies, households, users } from "@bubsie/db";
 import { and, eq } from "drizzle-orm";
 
 import { invitePartner } from "../auth/magic-link";
@@ -6,6 +6,7 @@ import type { Context } from "../context";
 import { generateInviteCode } from "../utils/invite-code";
 import { builder } from "./builder";
 import { notAuthenticated, refuse } from "./errors";
+import { writeEvent } from "./event-sync";
 import { isInstantEventType, normalizeEventEndTime } from "./event-times";
 import {
   BabyEventType,
@@ -256,6 +257,7 @@ const buildMetadata = (
 builder.mutationField("logEvent", (t) =>
   t.field({
     args: {
+      operationId: t.arg.id({ required: false }),
       babyId: t.arg.string({ required: true }),
       diaperMeta: t.arg({ required: false, type: DiaperMetadataInput }),
       endedAt: t.arg.string({ required: false }),
@@ -270,13 +272,11 @@ builder.mutationField("logEvent", (t) =>
       startedAt: t.arg.string({ required: false }),
       type: t.arg({ required: true, type: EventTypeEnum }),
     },
-    resolve: async (_root, args, ctx) => {
+    resolve: (_root, args, ctx) => {
       if (args.id && !UUID.test(args.id)) {
         throw refuse("Event id must be a UUID");
       }
-      const { householdId, userId } = await requireHousehold(ctx);
-      await requireBabyAccess(ctx, args.babyId, householdId);
-
+      const userId = requireAuth(ctx);
       const queuedMs = args.queuedMs ?? 0;
       const receivedAt = Date.now();
       if (
@@ -295,9 +295,9 @@ builder.mutationField("logEvent", (t) =>
         args.endedAt ? new Date(args.endedAt) : null
       );
 
-      const [created] = await ctx.db
-        .insert(events)
-        .values({
+      return writeEvent(ctx.db, userId, args, {
+        kind: "create",
+        values: {
           babyId: args.babyId,
           createdAt,
           endedAt,
@@ -305,24 +305,8 @@ builder.mutationField("logEvent", (t) =>
           metadata,
           startedAt,
           type: args.type,
-          ...(args.id ? { id: args.id } : {}),
-        })
-        .onConflictDoNothing({ target: events.id })
-        .returning();
-      if (created) return created;
-
-      // The id is taken: a resend of this person's own create returns the
-      // event as it is now, edits and all. Anything else is refused without
-      // saying whose event it is or what it holds.
-      const [existing] = await ctx.db
-        .select()
-        .from(events)
-        .where(eq(events.id, args.id as string))
-        .limit(1);
-      const ownResend =
-        existing?.babyId === args.babyId && existing.loggedById === userId;
-      if (!ownResend) throw refuse("Event could not be saved");
-      return existing;
+        },
+      });
     },
     type: BabyEventType,
   })
@@ -331,6 +315,9 @@ builder.mutationField("logEvent", (t) =>
 builder.mutationField("updateEvent", (t) =>
   t.field({
     args: {
+      operationId: t.arg.id({ required: false }),
+      expectedVersion: t.arg.int({ required: false }),
+      predecessorId: t.arg.id({ required: false }),
       diaperMeta: t.arg({ required: false, type: DiaperMetadataInput }),
       endedAt: t.arg.string({ required: false }),
       feedMeta: t.arg({ required: false, type: FeedMetadataInput }),
@@ -340,55 +327,42 @@ builder.mutationField("updateEvent", (t) =>
       sleepMeta: t.arg({ required: false, type: SleepMetadataInput }),
       startedAt: t.arg.string({ required: false }),
     },
-    resolve: async (_root, args, ctx) => {
-      const { householdId } = await requireHousehold(ctx);
+    resolve: (_root, args, ctx) =>
+      writeEvent(ctx.db, requireAuth(ctx), args, {
+        kind: "update",
+        patch: (existing) => {
+          const updates: Record<string, unknown> = {};
+          const startedAt =
+            args.startedAt !== undefined && args.startedAt !== null
+              ? new Date(args.startedAt)
+              : existing.startedAt;
+          if (args.startedAt !== undefined && args.startedAt !== null) {
+            updates.startedAt = startedAt;
+          }
+          if (isInstantEventType(existing.type)) {
+            updates.endedAt = normalizeEventEndTime(
+              existing.type,
+              startedAt,
+              null
+            );
+          } else if (args.endedAt !== undefined && args.endedAt !== null) {
+            updates.endedAt = new Date(args.endedAt);
+          }
 
-      // Fetch event and verify household access
-      const [existing] = await ctx.db
-        .select()
-        .from(events)
-        .where(eq(events.id, args.id))
-        .limit(1);
-      if (!existing) throw refuse("Event not found");
-      await requireBabyAccess(ctx, existing.babyId, householdId);
+          // If any metadata input is provided, rebuild metadata
+          const hasMeta =
+            args.feedMeta ||
+            args.sleepMeta ||
+            args.diaperMeta ||
+            args.noteMeta ||
+            args.pumpMeta;
+          if (hasMeta) {
+            updates.metadata = buildMetadata(existing.type, args);
+          }
 
-      const updates: Record<string, unknown> = {};
-      const startedAt =
-        args.startedAt !== undefined && args.startedAt !== null
-          ? new Date(args.startedAt)
-          : existing.startedAt;
-      if (args.startedAt !== undefined && args.startedAt !== null) {
-        updates.startedAt = startedAt;
-      }
-      if (isInstantEventType(existing.type)) {
-        updates.endedAt = normalizeEventEndTime(existing.type, startedAt, null);
-      } else if (args.endedAt !== undefined && args.endedAt !== null) {
-        updates.endedAt = new Date(args.endedAt);
-      }
-
-      // If any metadata input is provided, rebuild metadata
-      const hasMeta =
-        args.feedMeta ||
-        args.sleepMeta ||
-        args.diaperMeta ||
-        args.noteMeta ||
-        args.pumpMeta;
-      if (hasMeta) {
-        updates.metadata = buildMetadata(existing.type, args);
-      }
-
-      if (Object.keys(updates).length === 0) {
-        return existing;
-      }
-
-      const [updated] = await ctx.db
-        .update(events)
-        .set(updates)
-        .where(eq(events.id, args.id))
-        .returning();
-
-      return updated;
-    },
+          return updates;
+        },
+      }),
     type: BabyEventType,
   })
 );
@@ -396,22 +370,13 @@ builder.mutationField("updateEvent", (t) =>
 builder.mutationField("deleteEvent", (t) =>
   t.field({
     args: {
+      operationId: t.arg.id({ required: false }),
+      expectedVersion: t.arg.int({ required: false }),
+      predecessorId: t.arg.id({ required: false }),
       id: t.arg.string({ required: true }),
     },
     resolve: async (_root, args, ctx) => {
-      const { householdId } = await requireHousehold(ctx);
-
-      const [existing] = await ctx.db
-        .select()
-        .from(events)
-        .where(eq(events.id, args.id))
-        .limit(1);
-      // Already gone: a resent delete has nothing left to do.
-      if (!existing) return true;
-      await requireBabyAccess(ctx, existing.babyId, householdId);
-
-      await ctx.db.delete(events).where(eq(events.id, args.id));
-
+      await writeEvent(ctx.db, requireAuth(ctx), args, { kind: "delete" });
       return true;
     },
     type: "Boolean",

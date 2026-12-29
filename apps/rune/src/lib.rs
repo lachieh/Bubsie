@@ -41,6 +41,11 @@ pub fn start() {
         // Match the web app’s grayscale antialiasing without outline dilation.
         .font_smoothing(rune::FontSmoothing::Off)
         .on_open_url(|s, url, _| s.open_link(url))
+        .on_network_change(|s, status, _| {
+            if status.online {
+                s.wake_replay();
+            }
+        })
         .on_focus(|s, focus, _| s.focused(focus))
         .run();
 }

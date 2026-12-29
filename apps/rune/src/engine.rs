@@ -8,6 +8,8 @@ use crate::{
 };
 
 pub enum Notice {
+    #[cfg(not(target_arch = "wasm32"))]
+    Clock(i64),
     #[cfg(target_os = "android")]
     Control(String),
     Response(Box<Result<Reply, Error>>),
@@ -40,11 +42,9 @@ pub struct Engine {
     pub inbox: Inbox,
     #[cfg(not(target_arch = "wasm32"))]
     jobs: Sender<Request>,
-    #[cfg(not(target_arch = "wasm32"))]
-    snapshots: Sender<(u64, Local)>,
+
     #[cfg(target_arch = "wasm32")]
     api: std::rc::Rc<std::cell::Cell<Option<Api>>>,
-    #[cfg(target_arch = "wasm32")]
     vault: Vault,
 }
 
@@ -55,27 +55,24 @@ impl Engine {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (jobs, requests) = mpsc::channel();
-            let (snapshots, writes) = mpsc::channel();
+
             let sink = inbox.clone();
             let credentials = vault.clone();
             std::thread::spawn(move || {
                 let mut api = Api::new(credentials);
                 for request in requests {
                     let result = pollster::block_on(api.run(&request));
+                    if let Some(offset) = api.clock_offset.take() {
+                        sink.deliver(Notice::Clock(offset));
+                    }
                     sink.deliver(Notice::Response(Box::new(result)));
-                }
-            });
-            let sink = inbox.clone();
-            std::thread::spawn(move || {
-                for (revision, snapshot) in writes {
-                    sink.deliver(Notice::Stored(revision, vault.save(&snapshot).is_ok()));
                 }
             });
             Self {
                 notices,
                 inbox,
                 jobs,
-                snapshots,
+                vault,
             }
         }
         #[cfg(target_arch = "wasm32")]
@@ -109,14 +106,10 @@ impl Engine {
         }
     }
 
-    pub fn store(&self, revision: u64, local: Local) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.snapshots.send((revision, local)).is_err() {
-            self.inbox.deliver(Notice::Stored(revision, false));
-        }
-        #[cfg(target_arch = "wasm32")]
-        self.inbox
-            .deliver(Notice::Stored(revision, self.vault.save(&local).is_ok()));
+    pub fn store(&self, revision: u64, local: Local) -> bool {
+        let saved = self.vault.save(&local).is_ok();
+        self.inbox.deliver(Notice::Stored(revision, saved));
+        saved
     }
 
     pub fn take(&self) -> Option<Notice> {

@@ -123,6 +123,7 @@ impl State {
         if self.station_note
             && self.page == Page::Station
             && self.log(Event {
+                version: None,
                 logged_by_id: None,
                 created_at: None,
                 id: Id::new_v4(),
@@ -151,6 +152,7 @@ impl State {
         };
         let details = self.suggested(kind, &self.events());
         let event = Event {
+            version: None,
             logged_by_id: None,
             created_at: None,
             id: Id::new_v4(),
@@ -222,7 +224,7 @@ impl State {
 
     pub fn delete_current(&mut self) {
         let now = if self.engine.is_some() {
-            chrono::Utc::now()
+            self.journal.corrected(chrono::Utc::now())
         } else {
             self.now
         };
@@ -233,18 +235,32 @@ impl State {
         self.delete_until = None;
         match self.page {
             Page::Entry => {
-                let Some(id) = self.entry.original.as_ref().map(|e| e.id) else {
+                let Some(original) = self.entry.original.clone() else {
                     return;
                 };
+                if self.blocked(original.id) {
+                    return;
+                }
                 self.back();
-                self.discard(id);
+                self.discard_original(original);
             }
             Page::Measurement(Some(id)) => self.submit(Request::DeleteMeasurement(id)),
             _ => {}
         }
     }
 
+    pub(super) fn blocked(&mut self, id: Id) -> bool {
+        if self.journal.blocked(id) {
+            self.warn("Resolve this entry’s sync conflict before changing it.");
+            return true;
+        }
+        false
+    }
+
     pub fn edit(&mut self, id: Id) {
+        if self.blocked(id) {
+            return;
+        }
         let Some(event) = self.event(id) else { return };
         self.entry = Entry::existing(event);
         self.entry
@@ -316,6 +332,11 @@ impl State {
                 return;
             }
         };
+        if let Some(id) = self.entry.original.as_ref().map(|e| e.id)
+            && self.blocked(id)
+        {
+            return;
+        }
         if let Some(before) = self.entry.original.as_ref() {
             if before.baby_id != baby || self.event(before.id).is_none() {
                 self.warn("This entry is no longer available.");
@@ -339,6 +360,9 @@ impl State {
     }
 
     pub fn stop(&mut self, id: Id) {
+        if self.blocked(id) {
+            return;
+        }
         let Some(before) = self.event(id).filter(Event::running) else {
             return;
         };
@@ -356,7 +380,7 @@ impl State {
         // A timer can be stopped before the next clock tick. Equal timestamps
         // denote a direct, already-finished log and would suppress its prompt.
         let stopped = if self.engine.is_some() {
-            chrono::Utc::now()
+            self.journal.corrected(chrono::Utc::now())
         } else {
             self.now
         };
@@ -383,7 +407,14 @@ impl State {
     }
 
     pub fn discard(&mut self, id: Id) {
+        if self.blocked(id) {
+            return;
+        }
         let Some(event) = self.event(id) else { return };
+        self.discard_original(event);
+    }
+
+    fn discard_original(&mut self, event: Event) {
         let pending = self
             .journal
             .queue(Change::Delete(event), self.now + TimeDelta::seconds(5));
@@ -405,6 +436,9 @@ impl State {
                 self.journal.undo_delete(pending, self.now);
             }
             Undo::Logged(id) => {
+                if self.blocked(id) {
+                    return;
+                }
                 if let Some(event) = self.event(id) {
                     self.journal.queue(Change::Delete(event), self.now);
                 }

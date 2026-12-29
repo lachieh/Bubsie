@@ -49,7 +49,9 @@ fn session(s: &State, p: Paint, event: &Event) -> El {
     let pending = s.journal.pending(id);
     if let Some(change) = pending {
         detail.push(
-            if change.error.is_some() {
+            if s.journal.blocked(id) {
+                "Sync conflict"
+            } else if change.error.is_some() {
                 "Not saved"
             } else {
                 "Saving…"
@@ -91,7 +93,15 @@ fn session(s: &State, p: Paint, event: &Event) -> El {
             )
             .on_press(move |s: &mut State| s.edit(id)),
     );
-    if pending.is_some_and(|op| op.error.is_some()) {
+    if let Some(op) = pending.filter(|_| s.journal.blocked(id)) {
+        let operation = op.id;
+        item = item.child(
+            p.link(&format!("resolve-{id}"), "Use server copy…")
+                .on_press(move |s: &mut State| {
+                    s.open(Page::Confirm(crate::app::Confirm::Resolve(operation)))
+                }),
+        );
+    } else if pending.is_some_and(|op| op.error.is_some()) {
         item = item.child(
             p.link("retry", "Retry")
                 .on_press(move |s: &mut State| s.retry(Some(id))),

@@ -19,3 +19,4 @@ apps/rune/**/*.jks
 apps/rune/**/__pycache__
 apps/web/public/rune/pkg
 apps/web/public/rune-sw.js
+crates/offline-sync/target

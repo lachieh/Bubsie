@@ -778,6 +778,11 @@ fn confirm(s: &State, p: Paint, action: Confirm) -> El {
             "Your family’s saved logs will be here when you sign back in.",
             "Sign out",
         ),
+        Confirm::Resolve(_) => (
+            "Discard local changes?",
+            "This removes all unsynced changes to this entry on this device. The server copy will be kept.",
+            "Discard local changes",
+        ),
         Confirm::Passkey(_) => (
             "Remove this passkey?",
             "You’ll still be able to sign in by email.",

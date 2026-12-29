@@ -1,6 +1,8 @@
 use super::State;
+#[cfg(any(target_os = "android", test))]
 use crate::journal::Change;
 use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
+#[cfg(any(target_os = "android", test))]
 use chrono::TimeDelta;
 use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -18,6 +20,13 @@ fn side(details: &Details) -> Option<Side> {
 
 impl State {
     // A notification or tile may survive a change of server, user or baby.
+    pub(super) fn control_scope(&self, id: Id) -> Option<String> {
+        let owner = self.owner.as_ref()?;
+        let mut hash = DefaultHasher::new();
+        (owner.user, &owner.server.web, &owner.server.api, id).hash(&mut hash);
+        Some(format!("{:x}", hash.finish()))
+    }
+
     fn scope(&self, baby: &Baby) -> Option<String> {
         let owner = self.owner.as_ref()?;
         if !self.journal.recent.contains_key(&baby.id)
@@ -27,9 +36,7 @@ impl State {
         {
             return None;
         }
-        let mut hash = DefaultHasher::new();
-        (owner.user, &owner.server.web, &owner.server.api, baby.id).hash(&mut hash);
-        Some(format!("{:x}", hash.finish()))
+        self.control_scope(baby.id)
     }
 
     fn timer(&self, events: &[Event], kind: Kind) -> Option<Event> {
@@ -47,7 +54,7 @@ impl State {
 
     pub(crate) fn controls(&self) -> Value {
         let Some(profile) = &self.journal.profile else {
-            return Value::Null;
+            return json!({"replayPending": self.replay_pending()});
         };
         let mut data = json!({"multiple":profile.my_babies.len()>1,"timers":{}});
         for baby in &profile.my_babies {
@@ -57,6 +64,7 @@ impl State {
             let selected = self.journal.selected == Some(baby.id) && self.ready();
             if selected {
                 data["baby"] = json!(baby.name);
+                data["scope"] = json!(scope);
             }
             let events = self
                 .journal
@@ -93,10 +101,16 @@ impl State {
                 }
             }
         }
+        data["replayPending"] = json!(self.replay_pending());
         data
     }
 
+    #[cfg(any(target_os = "android", test))]
     pub(crate) fn control(&mut self, command: &str) -> bool {
+        if command == "replay" {
+            self.wake_replay();
+            return true;
+        }
         let data = self.controls();
         let command = if let Some(stop) = command.strip_prefix("selected/") {
             if data["sleep"]["finish"].as_str() != Some(stop) {
@@ -162,6 +176,9 @@ impl State {
             }) else {
                 return false;
             };
+            if self.journal.blocked(id) {
+                return false;
+            }
             let mut details = event.details.clone();
             let resume = op == "toggle" && !event.running();
             if op == "switch" {
@@ -201,6 +218,7 @@ impl State {
                 details.set_amount(None);
                 self.journal.queue(
                     Change::Create(Event {
+                        version: None,
                         logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
                         created_at: Some(self.now),
                         id: Id::new_v4(),
@@ -218,8 +236,10 @@ impl State {
         false
     }
 
+    #[cfg(any(target_os = "android", test))]
     fn start_segment(&mut self, details: Details) -> bool {
         self.log(Event {
+            version: None,
             logged_by_id: None,
             created_at: None,
             id: Id::new_v4(),

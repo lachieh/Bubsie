@@ -109,6 +109,9 @@ impl State {
         let Some(timer) = timer else {
             return "That timer isn’t running.".into();
         };
+        if self.journal.blocked(timer.id) {
+            return "Resolve this entry’s sync conflict in Bubsie.".into();
+        }
         if self.timer_gaps.contains_key(&timer.baby_id)
             && !self
                 .journal
@@ -136,6 +139,7 @@ impl State {
         self.queue_stop(timer);
         self.journal.queue(
             crate::journal::Change::Create(Event {
+                version: None,
                 logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
                 created_at: Some(self.now),
                 id: Id::new_v4(),
@@ -154,6 +158,30 @@ impl State {
     }
 
     pub(super) fn shortcut(&mut self, action: &str, value: &str) -> String {
+        if action == "widget" {
+            let controls = self.controls();
+            for (key, argument) in [("sleep", ""), ("diaper", "wet")] {
+                if controls[key]["create"].as_str() == Some(value) {
+                    return self.shortcut(key, argument);
+                }
+            }
+            return "Open Bubsie to refresh this control.".into();
+        }
+        if matches!(action, "liveStop" | "liveSwitch") {
+            let valid = self.care_timers().iter().any(|(_, event)| {
+                self.control_scope(event.baby_id)
+                    .is_some_and(|scope| value == format!("{scope}/{}", event.id))
+            });
+            if !valid {
+                return "This timer is no longer available.".into();
+            }
+            let operation = if action == "liveStop" {
+                "stop"
+            } else {
+                "switch"
+            };
+            return self.control_timer(operation, value.split_once('/').unwrap().1);
+        }
         if action == "stop" || (action == "switch" && !value.is_empty()) {
             return self.control_timer(action, value);
         }
@@ -213,6 +241,7 @@ impl State {
         let kind = details.kind();
         let instant = matches!(action, "milk" | "bottle" | "diaper");
         if self.log(Event {
+            version: None,
             logged_by_id: None,
             created_at: None,
             id: Id::new_v4(),
@@ -246,6 +275,7 @@ pub(super) mod bridge {
     struct Command {
         id: u64,
         action: String,
+        scope: Option<String>,
         value: String,
         queued: std::time::Instant,
         refresh_started: bool,
@@ -262,9 +292,15 @@ pub(super) mod bridge {
     unsafe extern "C" fn bubsie_action(id: u64, action: *const c_char, value: *const c_char) {
         // Swift lends both null-terminated strings for the duration of this call.
         let copy = |p| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+        let action = copy(action);
+        let (scope, action) = match action.split_once('/') {
+            Some((scope, action)) => (Some(scope.to_owned()), action.to_owned()),
+            None => (None, action),
+        };
         REQUESTS.lock().unwrap().push(Command {
             id,
-            action: copy(action),
+            scope,
+            action,
             value: copy(value),
             queued: std::time::Instant::now(),
             refresh_started: false,
@@ -290,7 +326,7 @@ pub(super) mod bridge {
             }
             drop(last);
             let pending = std::mem::take(&mut *REQUESTS.lock().unwrap());
-            for command in pending {
+            for command in pending.into_iter().filter(|c| c.id != 0) {
                 send(command.id, c"Open Bubsie and retry startup first.".as_ptr());
             }
         }
@@ -402,7 +438,10 @@ pub(super) mod bridge {
         let mut requests = REQUESTS.lock().unwrap();
         requests
             .extract_if(.., |command| {
-                if !matches!(command.action.as_str(), "stop" | "switch" | "finishSleep") {
+                if !matches!(
+                    command.action.as_str(),
+                    "stop" | "switch" | "finishSleep" | "liveStop" | "liveSwitch"
+                ) {
                     return s.waiting_for_recent.is_none();
                 }
                 // An intent can reach the app before the focus notification starts a refresh.
@@ -418,8 +457,8 @@ pub(super) mod bridge {
     pub(in crate::app) fn activity_snapshot(s: &State) -> String {
         let mut timers = vec![];
         let mut preserve = vec![];
-        if let Some(owner) = &s.owner {
-            let scope = |id: Id| format!("{}:{}:{}", owner.server.api, owner.user, id);
+        if s.owner.is_some() {
+            let scope = |id: Id| s.control_scope(id).unwrap();
             if let Some(profile) = &s.journal.profile {
                 preserve.extend(
                     profile
@@ -451,7 +490,10 @@ pub(super) mod bridge {
             })
             .map(|op| op.change.event().id)
             .collect();
-        json!({"timers":timers, "preserve":preserve, "edited":edited}).to_string()
+        let controls = s.controls();
+        json!({"timers":timers, "preserve":preserve, "edited":edited,
+               "replayPending":s.replay_pending(),
+               "commands":{"scope":controls["scope"], "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }
 
     pub fn poll(s: &mut State, changed: bool) -> bool {
@@ -467,20 +509,32 @@ pub(super) mod bridge {
         }
         let requests = take_ready(s);
         let handled = !requests.is_empty();
+        let replay = requests.iter().any(|request| request.id == 0);
         for Command {
             id,
             action,
+            scope,
             value,
             queued,
             ..
         } in requests
         {
+            if id == 0 {
+                if action == "replay" {
+                    s.wake_replay();
+                }
+                continue;
+            }
             if queued.elapsed() >= std::time::Duration::from_secs(10) {
                 send(id, c"Bubsie took too long to open. Try again.".as_ptr());
                 continue;
             }
             let revision = s.revision;
-            let result = if s.owner.is_some() && !s.recovering() {
+            let result = if scope
+                .is_some_and(|expected| s.controls()["scope"].as_str() != Some(&expected))
+            {
+                "Open Bubsie to check the selected baby.".into()
+            } else if s.owner.is_some() && !s.recovering() {
                 s.shortcut(&action, &value)
             } else {
                 "Sign in to Bubsie first.".into()
@@ -503,10 +557,10 @@ pub(super) mod bridge {
             }
         }
         let mut last = LAST.lock().unwrap();
-        if changed || handled || last.0 != s.revision || last.1.is_empty() {
+        if !s.saving && (changed || handled || last.0 != s.revision || last.1.is_empty()) {
             let snapshot = activity_snapshot(s);
             last.0 = s.revision;
-            if last.1 != snapshot {
+            if replay || last.1 != snapshot {
                 last.1 = snapshot;
                 send(0, CString::new(last.1.as_str()).unwrap().as_ptr());
             }

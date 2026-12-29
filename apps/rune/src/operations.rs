@@ -36,8 +36,8 @@ const EDIT_BABY: &str = "mutation($id:String!,$name:String!,$birthDate:String!,$
     updateBaby(id:$id,name:$name,birthDate:$birthDate,birthWeightG:$birthWeightG,gender:$gender){id name birthDate birthWeightG gender}
 }";
 
-const RECENT: &str = "query($babyId:String!){
-    recentEvents(babyId:$babyId,limit:100){id version babyId loggedById createdAt type startedAt endedAt metadata}
+const RECENT: &str = "query($babyId:String!,$limit:Int!){
+    recentEvents(babyId:$babyId,limit:$limit,includeRunning:true){id version babyId loggedById createdAt type startedAt endedAt metadata}
 }";
 const RANGE: &str = "query($babyId:String!,$start:String!,$end:String!){
     eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id version babyId loggedById createdAt type startedAt endedAt metadata}

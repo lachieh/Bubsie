@@ -208,13 +208,9 @@ fn days(s: &State, p: Paint, mut page: El, events: &[Event]) -> El {
     if events.is_empty() {
         return page.child(empty(p));
     }
-    let covered = if events.len() < 100 {
-        14
-    } else {
-        (s.today() - local_day(events.last().unwrap().started_at))
-            .num_days()
-            .clamp(1, 14) as u64
-    };
+    let covered = crate::journal::recent_floor(events).map_or(14, |start| {
+        (s.today() - local_day(start)).num_days().clamp(1, 14) as u64
+    });
     let mut shown = 0;
     for index in 0..covered {
         let day = s.today() - Days::new(index);

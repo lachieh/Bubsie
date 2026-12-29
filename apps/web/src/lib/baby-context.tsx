@@ -117,7 +117,7 @@ const GET_MY_BABIES = `
 
 const GET_RECENT_EVENTS = `
   query RecentEvents($babyId: String!, $limit: Int) {
-    recentEvents(babyId: $babyId, limit: $limit) {
+    recentEvents(babyId: $babyId, limit: $limit, includeRunning: true) {
       id babyId type startedAt endedAt metadata
     }
   }

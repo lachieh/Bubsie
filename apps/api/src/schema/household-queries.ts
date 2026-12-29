@@ -1,5 +1,17 @@
 import { babies, events, households, users } from "@bubsie/db";
-import { and, isNull, isNotNull, asc, desc, eq, gte, lt } from "drizzle-orm";
+import {
+  and,
+  isNull,
+  isNotNull,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { requireCurrentUser } from "../auth/require-auth";
 import type { Context } from "../context";
@@ -73,6 +85,11 @@ builder.queryField("recentEvents", (t) =>
   t.field({
     args: {
       babyId: t.arg.string({ required: true }),
+      includeRunning: t.arg.boolean({
+        description:
+          "Also return active timers started before the recent page.",
+        required: false,
+      }),
       limit: t.arg.int({ required: false }),
       type: t.arg.string({ required: false }),
     },
@@ -99,12 +116,39 @@ builder.queryField("recentEvents", (t) =>
         conditions.push(eq(events.type, args.type));
       }
 
+      const order = [desc(events.startedAt), desc(events.id)];
+      const limit = args.limit ?? 20;
+      if (!args.includeRunning) {
+        return ctx.db
+          .select()
+          .from(events)
+          .where(and(...conditions))
+          .orderBy(...order)
+          .limit(limit);
+      }
+
+      // Read the page and all active timers from the same database snapshot.
+      const page = ctx.db
+        .select({ id: events.id })
+        .from(events)
+        .where(and(...conditions))
+        .orderBy(...order)
+        .limit(limit);
+      const running = and(
+        isNull(events.endedAt),
+        or(
+          inArray(events.type, ["pump", "sleep"]),
+          and(
+            eq(events.type, "feed"),
+            sql`${events.metadata}->>'method' is distinct from 'solid'`
+          )
+        )
+      );
       return ctx.db
         .select()
         .from(events)
-        .where(and(...conditions))
-        .orderBy(desc(events.startedAt))
-        .limit(args.limit ?? 20);
+        .where(and(...conditions, or(inArray(events.id, page), running)))
+        .orderBy(...order);
     },
     type: [BabyEventType],
   })

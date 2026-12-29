@@ -1048,14 +1048,10 @@ impl State {
             && self.pairing.as_ref().is_some_and(|p| p.code == code)
     }
 
-    // The newest 100 entries are authoritative only as far back as the
-    // oldest start in a full response. Preserve older history between visits.
+    // Every running timer is authoritative, but only the recent page covers
+    // completed entries. Keep older history between visits.
     fn reconcile_ranges(&mut self, baby: Id, recent: &[crate::model::Event]) {
-        let floor = if recent.len() < 100 {
-            None
-        } else {
-            recent.last().map(|e| e.started_at)
-        };
+        let floor = crate::journal::recent_floor(recent);
         let ids: std::collections::HashSet<_> = recent.iter().map(|e| e.id).collect();
         for period in self
             .range
@@ -1064,7 +1060,9 @@ impl State {
             .filter(|p| p.baby == baby)
         {
             period.events.retain(|e| {
-                !ids.contains(&e.id) && floor.is_some_and(|start| e.started_at <= start)
+                !e.running()
+                    && !ids.contains(&e.id)
+                    && floor.is_some_and(|start| e.started_at <= start)
             });
             period.events.extend(
                 recent

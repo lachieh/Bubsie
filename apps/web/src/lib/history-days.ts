@@ -74,11 +74,11 @@ export function fullyCoveredDays({
 }): number {
   if (events.length < limit) return maxDays;
 
-  let oldest = Number.POSITIVE_INFINITY;
-  for (const event of events) {
-    const t = new Date(event.startedAt).getTime();
-    if (t < oldest) oldest = t;
-  }
+  // Older timers can appear outside the contiguous page of recent history.
+  const oldest = events
+    .map((event) => new Date(event.startedAt).getTime())
+    .filter(Number.isFinite)
+    .toSorted((a, b) => b - a)[limit - 1];
   if (!Number.isFinite(oldest)) return maxDays;
 
   const firstFullDay = startOfDay(new Date(oldest));

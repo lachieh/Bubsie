@@ -131,6 +131,76 @@ fn stop_copy(server: &Event, now: crate::model::Instant) -> Event {
 }
 
 #[test]
+fn older_timer_survives_an_unrelated_write_and_relaunch_until_stopped() {
+    let (mut s, mut feed) = feeding();
+    feed.started_at = s.now - TimeDelta::days(4);
+    let mut page = recent_page(&feed, s.now);
+    page.push(feed.clone());
+    s.respond(
+        Request::Recent(feed.baby_id),
+        Reply::Events(page),
+        &mut Tx::default(),
+    );
+    s.quick(Kind::Diaper);
+    let diaper = next(&s);
+    let saved = diaper.change.event().clone();
+    written(&mut s, diaper, Some(saved));
+    reload(&mut s, true);
+    assert_eq!(s.event(feed.id), Some(feed.clone()));
+    assert_eq!(s.events().len(), 101);
+    assert_eq!(s.controls()["feed"]["side"], "Left");
+    s.stop(feed.id);
+    let stop = next(&s);
+    let stopped = stop_copy(&feed, s.now);
+    written(&mut s, stop, Some(stopped));
+    reload(&mut s, true);
+    assert_eq!(s.events().len(), 100);
+    assert!(s.event(feed.id).is_none());
+}
+
+fn recent_page(feed: &Event, now: Instant) -> Vec<Event> {
+    (1..=100)
+        .map(|minutes| Event {
+            id: Id::new_v4(),
+            started_at: now - TimeDelta::minutes(minutes),
+            ended_at: Some(now - TimeDelta::minutes(minutes - 1)),
+            ..feed.clone()
+        })
+        .collect()
+}
+
+#[test]
+fn older_timer_does_not_erase_cached_history_or_keep_a_stale_timer_running() {
+    let (mut s, mut feed) = feeding();
+    feed.started_at = s.now - TimeDelta::days(4);
+    let stale = Event {
+        id: Id::new_v4(),
+        started_at: s.now - TimeDelta::days(5),
+        ..feed.clone()
+    };
+    let old = Event {
+        id: Id::new_v4(),
+        started_at: s.now - TimeDelta::days(2),
+        ended_at: Some(s.now - TimeDelta::hours(47)),
+        ..feed.clone()
+    };
+    s.range = Some(Period {
+        baby: feed.baby_id,
+        from: s.now - TimeDelta::days(6),
+        to: s.now - TimeDelta::days(1),
+        events: vec![old.clone(), stale],
+    });
+    let mut page = recent_page(&feed, s.now);
+    page.push(feed.clone());
+    s.respond(
+        Request::Recent(feed.baby_id),
+        Reply::Events(page),
+        &mut Tx::default(),
+    );
+    assert_eq!(s.period_events(), [old, feed]);
+}
+
+#[test]
 fn backoff_holds_only_the_replacement_and_a_successful_stop_releases_it_once() {
     let (mut s, feed) = feeding();
     control(&mut s, Kind::Feed, "switch");

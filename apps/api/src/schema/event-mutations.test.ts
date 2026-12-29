@@ -17,6 +17,8 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 const databaseUrl = process.env.DATABASE_URL;
 
+const eventIds = (rows: { id: string }[]) => rows.map(({ id }) => ({ id }));
+
 const LOG_EVENT = `
   mutation LogEvent(
     $id: String
@@ -202,6 +204,58 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
 
   const rowsWithId = (id: string) =>
     db.select().from(events).where(eq(events.id, id));
+
+  it("keeps older timers visible without widening the recent history page", async () => {
+    const { babyId, parent, partner } = await createFamily(randomUUID());
+    const entry = (minute: number, type: string, metadata = {}) => ({
+      babyId,
+      id: randomUUID(),
+      loggedById: parent,
+      metadata,
+      startedAt: new Date(Date.UTC(2026, 10, 21, 0, minute)),
+      type,
+    });
+    const timers = [
+      entry(3, "feed", { method: "breast" }),
+      entry(2, "pump"),
+      entry(1, "sleep"),
+    ];
+    const page = [
+      entry(110, "feed", { method: "bottle" }),
+      ...Array.from({ length: 99 }, (_, i) => ({
+        ...entry(109 - i, "sleep"),
+        endedAt: new Date(Date.UTC(2026, 10, 21, 0, 110 - i)),
+      })),
+    ];
+    await db
+      .insert(events)
+      .values([
+        ...timers,
+        entry(4, "feed", { method: "solid" }),
+        entry(5, "diaper"),
+        entry(6, "note"),
+        ...page,
+      ]);
+    const query = `query Recent($babyId: String!) {
+      recent: recentEvents(babyId: $babyId, limit: 100) { id }
+      visible: recentEvents(babyId: $babyId, limit: 100, includeRunning: true) { id }
+      sleep: recentEvents(babyId: $babyId, type: "sleep", limit: 1, includeRunning: true) { id }
+    }`;
+    await expect(run(query, { babyId }, partner)).resolves.toStrictEqual({
+      recent: eventIds(page),
+      sleep: eventIds([page[1], timers[2]]),
+      visible: eventIds([...page, ...timers]),
+    });
+    const hidden = { recent: [], sleep: [], visible: [] };
+    await expect(
+      run(query, { babyId }, neighbours.parent)
+    ).resolves.toStrictEqual(hidden);
+    await db
+      .update(babies)
+      .set({ archivedAt: new Date() })
+      .where(eq(babies.id, babyId));
+    await expect(run(query, { babyId }, parent)).resolves.toStrictEqual(hidden);
+  });
 
   it("dates a quick log from the server clock minus its time offline", async () => {
     const queuedMs = 4 * 60 * 60 * 1000;

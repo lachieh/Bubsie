@@ -7,6 +7,13 @@ use serde_json::{Value, json};
 
 use crate::model::{Event, Id, Instant, Kind, Measurement, Preferences, Profile};
 
+pub const RECENT_LIMIT: usize = 100;
+
+/// Older active timers follow the newest-first page and do not extend its coverage.
+pub fn recent_floor(events: &[Event]) -> Option<Instant> {
+    events.get(RECENT_LIMIT - 1).map(|event| event.started_at)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Change {
     Create(Event),
@@ -488,7 +495,11 @@ impl Journal {
         }
         if let Some(recent) = self.recent.get_mut(&baby) {
             update_snapshot(recent, id, saved);
-            recent.truncate(100);
+            let mut position = 0;
+            recent.retain(|event| {
+                position += 1;
+                position <= RECENT_LIMIT || event.running()
+            });
         }
         Some((id, baby))
     }

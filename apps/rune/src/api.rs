@@ -810,7 +810,12 @@ impl Api {
                 )?))
             }
             Recent(id) => Ok(Reply::Events(events(
-                self.authorized(RECENT, json!({"babyId":id})).await?["recentEvents"].take(),
+                self.authorized(
+                    RECENT,
+                    json!({"babyId":id,"limit":crate::journal::RECENT_LIMIT}),
+                )
+                .await?["recentEvents"]
+                    .take(),
             )?)),
             Range { baby, start, end } => Ok(Reply::Events(events(
                 self.authorized(RANGE, json!({"babyId":baby,"start":start,"end":end}))

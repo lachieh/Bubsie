@@ -691,6 +691,17 @@ if (secondWeb) {
     await expect(field(page, "Email address")).toBeVisible();
     await openRune(page);
     await expect(button(page, "Open server")).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const worker = navigator.serviceWorker.controller;
+          return (
+            worker?.scriptURL === `${location.origin}/rune-sw.js` &&
+            (await caches.match("/rune/pkg/bubsie_bg.wasm"))?.ok
+          );
+        })
+      )
+      .toBe(true);
   });
 
   test("a station changes servers before the caregiver approves it", async ({
@@ -1966,6 +1977,7 @@ test("Rune restores a removed child and their history", async ({
   await expect(remove).toBeEnabled();
   await button(page, "Cancel").click();
   await (await scrollToButton(page, "Remove River")).click();
+  await waitForSheet(page, "Remove child?", "alertdialog");
   await button(page, "Continue").click();
   await expect(remove).toBeDisabled();
   await input.fill("  River  ");

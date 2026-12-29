@@ -7,10 +7,16 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(name);
-      // Revalidate the shell for this version. A matching ETag lets the
-      // browser reuse the Wasm it just downloaded for the first launch.
+      // A second navigation can stream Wasm while this worker installs.
+      // Chromium aborts that stream when both write the same HTTP cache
+      // entry. Store the install copy directly in the versioned Cache API.
       await cache.addAll(
-        assets.map((path) => new Request(path, { cache: "no-cache" }))
+        assets.map(
+          (path) =>
+            new Request(path, {
+              cache: path.endsWith(".wasm") ? "no-store" : "no-cache",
+            })
+        )
       );
       await self.skipWaiting();
     })()

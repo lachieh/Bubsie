@@ -109,7 +109,7 @@ internal object Controls {
 
     fun dispatch(context: Context, command: String) {
         val extras = PersistableBundle().apply { putString("command", command) }
-        val job = JobInfo.Builder(command.hashCode(), ComponentName(context, TimerJob::class.java))
+        val job = JobInfo.Builder(command.hashCode() and Int.MAX_VALUE, ComponentName(context, TimerJob::class.java))
             .setExtras(extras)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setExpedited(true)
@@ -138,7 +138,11 @@ internal object Controls {
             if (host != generation) return@post
             val next = JSONObject(data)
             val receipts = next.getJSONArray("receipts")
-            for (i in 0 until receipts.length()) pending.remove(receipts.getString(i))?.invoke()
+            for (i in 0 until receipts.length()) {
+                val command = receipts.getString(i)
+                if (command != "replay") pending.remove(command)?.invoke()
+            }
+            ReplayJob.update(app, next.getBoolean("replayPending"))
             if (receipts.length() > 0) releaseWhenIdle()
             next.remove("receipts")
             val value = next.toString()

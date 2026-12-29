@@ -15,12 +15,16 @@ import type {
 import { and, eq, gt } from "drizzle-orm";
 
 import { config } from "../env";
+import { passkeyOrigins } from "./passkey-origins";
 import { issueAuthTokens } from "./session";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 const rpId = new URL(config.webUrl).hostname;
-const rpOrigin = config.webUrl.replace(/\/$/, "");
+const expectedOrigin = passkeyOrigins(
+  config.webUrl,
+  config.androidCertificateSha256
+);
 const { rpName } = config;
 
 const fromBase64Url = (b: string): Uint8Array<ArrayBuffer> => {
@@ -148,7 +152,7 @@ export const finishPasskeyRegistration = async (
 
   const verification = await verifyRegistrationResponse({
     expectedChallenge: challenge,
-    expectedOrigin: rpOrigin,
+    expectedOrigin,
     expectedRPID: rpId,
     requireUserVerification: false,
     response,
@@ -268,7 +272,7 @@ export const finishPasskeyAuthentication = async (
       transports: parseTransports(cred.transports),
     },
     expectedChallenge: challenge,
-    expectedOrigin: rpOrigin,
+    expectedOrigin,
     expectedRPID: rpId,
     requireUserVerification: false,
     response,

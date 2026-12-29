@@ -1,3 +1,24 @@
+FROM rust:1.100-slim AS rune-web
+WORKDIR /app
+COPY --from=base /usr/local/bin/node /usr/local/bin/node
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git && \
+    rm -rf /var/lib/apt/lists/* && rustup target add wasm32-unknown-unknown
+COPY apps/rune/scripts/install-wasm-bindgen.sh ./apps/rune/scripts/
+RUN sh apps/rune/scripts/install-wasm-bindgen.sh
+COPY apps/rune/Cargo.toml apps/rune/Cargo.lock ./apps/rune/
+COPY apps/rune/src ./apps/rune/src
+COPY apps/rune/assets ./apps/rune/assets
+COPY apps/rune/web ./apps/rune/web
+COPY apps/rune/scripts/web.mjs ./apps/rune/scripts/
+COPY apps/web/src/app/globals.css ./apps/web/src/app/
+COPY apps/web/src/components/blob-shapes.json apps/web/src/components/icon-paths.json ./apps/web/src/components/
+COPY apps/web/src/lib/growth-tables.json apps/web/src/lib/privacy.json ./apps/web/src/lib/
+COPY apps/web/public ./apps/web/public
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/build \
+    CARGO_TARGET_DIR=/build node apps/rune/scripts/web.mjs
+
 FROM base AS installer
 
 # copy all source files and prune to app dependencies
@@ -27,6 +48,8 @@ USER nextjs
 COPY --from=builder /app/apps/web/.next/standalone  ./
 COPY --from=builder /app/apps/web/.next/static      ./apps/web/.next/static
 COPY --from=builder /app/apps/web/public            ./apps/web/public
+COPY --from=rune-web /app/apps/web/public/rune/pkg ./apps/web/public/rune/pkg
+COPY --from=rune-web /app/apps/web/public/rune-sw.js ./apps/web/public/rune-sw.js
 
 ENV HOSTNAME="0.0.0.0"
 ENV PORT=3000

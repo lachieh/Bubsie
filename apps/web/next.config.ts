@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
     viewTransition: true,
   },
   output: "standalone",
+  rewrites() {
+    return Promise.resolve([
+      { destination: "/rune/index.html", source: "/rune" },
+    ]);
+  },
   transpilePackages: [
     "@bubsie/db",
     "@bubsie/standard-config",

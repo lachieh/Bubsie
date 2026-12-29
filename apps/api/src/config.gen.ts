@@ -3,6 +3,8 @@
 
 
 export interface Config {
+  /** SHA-256 fingerprint of the trusted Bubsie Android signing certificate */
+  androidCertificateSha256?: string;
   /** PostgreSQL connection string */
   databaseUrl: string;
   /** Secret key for signing JWTs */

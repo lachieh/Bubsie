@@ -26,11 +26,6 @@ interface MailpitSearchResponse {
   messages: MailpitMessage[];
 }
 
-/** Delete all messages in Mailpit (call in beforeEach) */
-export async function clearMailpit(): Promise<void> {
-  await fetch(`${MAILPIT_URL}/api/v1/messages`, { method: "DELETE" });
-}
-
 /** Search for messages sent to a specific email address */
 export async function getMessagesForEmail(
   email: string,
@@ -89,4 +84,18 @@ export async function extractMagicLinkToken(
   const url = urlMatch ? urlMatch[1] : `/auth/verify?token=${token}`;
 
   return { token, url };
+}
+
+const DELETION_CODE = /\b\d{8}\b/u;
+
+export async function deletionCode(email: string): Promise<string> {
+  const messages = await getMessagesForEmail(email);
+  const message = messages.find(
+    ({ Subject }) => Subject === "Confirm account deletion in Bubsie"
+  );
+  if (!message) throw new Error("Expected a Bubsie deletion email");
+  const { Text } = await getMessageById(message.ID);
+  const code = DELETION_CODE.exec(Text)?.[0];
+  if (!code) throw new Error("Expected an eight-digit deletion code");
+  return code;
 }

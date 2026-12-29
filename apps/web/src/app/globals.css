@@ -1,5 +1,25 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("/fonts/PlusJakartaSans.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  font-display: swap;
+  src: url("/fonts/InstrumentSerif-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-display: swap;
+  src: url("/fonts/InstrumentSerif-Italic.ttf") format("truetype");
+}
+
 /* ============================================================
    Bubsie Design Tokens
    Aesthetic: Soft & organic, minimal, smart, serene

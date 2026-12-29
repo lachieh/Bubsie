@@ -1,11 +1,7 @@
 import { test, expect } from "./fixtures/auth";
-import { clearMailpit, getMessagesForEmail } from "./fixtures/mailpit";
+import { getMessagesForEmail } from "./fixtures/mailpit";
 
 test.describe("Magic link authentication", () => {
-  test.beforeEach(async () => {
-    await clearMailpit();
-  });
-
   test("full sign-in flow: request link, receive email, verify, reach dashboard", async ({
     page,
     signInWithMagicLink,
@@ -24,9 +20,9 @@ test.describe("Magic link authentication", () => {
     await page.goto("/auth/login");
 
     await expect(
-      page.getByRole("heading", { name: "Welcome back" })
+      page.getByRole("heading", { name: "Sign in or get started" })
     ).toBeVisible();
-    await expect(page.getByText("Sign in with a magic link")).toBeVisible();
+    await expect(page.getByText("No password needed.")).toBeVisible();
 
     await page.getByPlaceholder("you@example.com").fill(testEmail);
     await page.getByRole("button", { name: "Send magic link" }).click();
@@ -56,18 +52,22 @@ test.describe("Magic link authentication", () => {
   test("expired or invalid token shows error", async ({ page }) => {
     await page.goto("/auth/verify?token=00000000-0000-0000-0000-000000000000");
 
-    await expect(page.getByText("Something went wrong")).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.getByRole("link", { name: "Try again" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "This link has expired" })
+    ).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("link", { name: "Send a new link" }).click();
+    await expect(page).toHaveURL(/\/auth\/login$/u);
   });
 
   test("missing token shows error", async ({ page }) => {
     await page.goto("/auth/verify");
 
-    await expect(page.getByText("Missing token")).toBeVisible({
-      timeout: 5000,
-    });
+    await expect(
+      page.getByRole("heading", { name: "This link didn't open properly" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Send a new link" })
+    ).toHaveAttribute("href", "/auth/login");
   });
 
   test("login page renders correctly on mobile", async ({ page }) => {
@@ -75,7 +75,7 @@ test.describe("Magic link authentication", () => {
     await page.goto("/auth/login");
 
     await expect(
-      page.getByRole("heading", { name: "Welcome back" })
+      page.getByRole("heading", { name: "Sign in or get started" })
     ).toBeVisible();
 
     // Email input and submit button should be visible and usable

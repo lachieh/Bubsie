@@ -1,0 +1,131 @@
+package app.bubsie.mobile
+
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import androidx.credentials.CreateCredentialResponse
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PendingGetCredentialRequest
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.pendingGetCredentialRequest
+import dev.rune.RuneActivity
+import java.util.concurrent.Executor
+
+class BubsieActivity : RuneActivity() {
+    private external fun bindActivity()
+    private external fun finishPasskey(id: Long, response: String?, error: String? = null)
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val executor = Executor { mainHandler.post(it) }
+    private var pending: CancellationSignal? = null
+    private var suggestion: Long? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        bindActivity()
+    }
+
+    override fun onDestroy() {
+        pending?.cancel()
+        suggestion?.let {
+            clearSuggestion(it)
+            finishPasskey(it, null)
+        }
+        super.onDestroy()
+    }
+
+    private fun clearSuggestion(id: Long) {
+        if (suggestion == id) {
+            suggestion = null
+            runeView.pendingGetCredentialRequest = null
+        }
+    }
+
+    private fun suggest(id: Long, options: String) {
+        if (Build.VERSION.SDK_INT < 35) {
+            finishPasskey(id, null)
+            return
+        }
+        try {
+            val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(options)))
+            suggestion = id
+            runeView.pendingGetCredentialRequest = PendingGetCredentialRequest(request) { result ->
+                clearSuggestion(id)
+                finishPasskey(id, (result.credential as? PublicKeyCredential)?.authenticationResponseJson)
+            }
+        } catch (_: RuntimeException) {
+            clearSuggestion(id)
+            finishPasskey(id, null)
+        }
+    }
+
+    // Called by the Rune app. Keep the Activity and the system UI on the main looper.
+    @Suppress("unused")
+    fun requestPasskey(id: Long, register: Boolean, conditional: Boolean, options: String?) = runOnUiThread {
+        if (options == null) {
+            clearSuggestion(id)
+            return@runOnUiThread
+        }
+        if (isFinishing || isDestroyed) {
+            finishPasskey(id, null)
+            return@runOnUiThread
+        }
+        if (conditional) {
+            suggest(id, options)
+            return@runOnUiThread
+        }
+        if (Build.VERSION.SDK_INT < 28) {
+            finishPasskey(id, null, "Passkeys require Android 9 or later. Use an email link on this device.")
+            return@runOnUiThread
+        }
+        pending?.cancel()
+        val signal = CancellationSignal()
+        pending = signal
+        fun complete(result: String?, error: String? = null) {
+            if (pending === signal) pending = null
+            finishPasskey(id, result, error)
+        }
+        signal.setOnCancelListener { complete(null) }
+        try {
+            val manager = CredentialManager.create(this)
+            if (register) {
+                manager.createCredentialAsync(
+                    this, CreatePublicKeyCredentialRequest(options), signal, executor,
+                    object : CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException> {
+                        override fun onResult(result: CreateCredentialResponse) =
+                            complete((result as? CreatePublicKeyCredentialResponse)?.registrationResponseJson)
+                        override fun onError(e: CreateCredentialException) = complete(null)
+                    }
+                )
+            } else {
+                val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(options)))
+                manager.getCredentialAsync(
+                    this, request, signal, executor,
+                    object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                        override fun onResult(result: GetCredentialResponse) =
+                            complete((result.credential as? PublicKeyCredential)?.authenticationResponseJson)
+                        override fun onError(e: GetCredentialException) {
+                            val message = if (e is NoCredentialException) {
+                                "No matching passkey. Sign in by email to add one in Settings."
+                            } else null
+                            complete(null, message)
+                        }
+                    }
+                )
+            }
+        } catch (_: RuntimeException) {
+            complete(null)
+        }
+    }
+}

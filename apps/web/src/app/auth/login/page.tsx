@@ -11,6 +11,9 @@ import { isPasskeySupported, signInWithPasskey } from "@/lib/passkey";
 import { disableDeviceMode } from "@/lib/use-device-mode";
 import { useRedirectIfLoggedIn } from "@/lib/use-redirect-if-logged-in";
 
+import { savedLoginServer } from "../../../../public/rune/account-storage.js";
+import { ServerSettings } from "./server-settings";
+
 const REQUEST_MAGIC_LINK = `
   mutation RequestMagicLink($email: String!) {
     requestMagicLink(email: $email)
@@ -30,6 +33,7 @@ const Wordmark = () => (
     aria-label="Bubsie home"
     className="mx-auto flex min-h-11 w-fit items-center gap-3 rounded-xl"
     href="/"
+    prefetch={false}
   >
     <Image
       alt=""
@@ -68,9 +72,18 @@ export default function LoginPage() {
   const [cooldown, setCooldown] = useState(0);
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [signingInWithPasskey, setSigningInWithPasskey] = useState(false);
+  const [server, setServer] = useState<string | null>(null);
+  const [serverDraft, setServerDraft] = useState<string | null>(null);
+  const editingServer =
+    serverDraft !== null &&
+    serverDraft.trim() !== (server ?? window.location.origin);
 
   useEffect(() => {
     setPasskeySupported(isPasskeySupported());
+    // A pending invitation or approval must be completed on this site.
+    if (!new URLSearchParams(window.location.search).has("redirect")) {
+      setServer(savedLoginServer());
+    }
   }, []);
 
   useEffect(() => {
@@ -82,7 +95,8 @@ export default function LoginPage() {
   // Try conditional-mediation (autofill) sign in. Browsers that support it
   // will let the user pick a passkey from their password manager UI.
   useEffect(() => {
-    if (!passkeySupported) return;
+    if (!passkeySupported || checkingAuth || server || serverDraft !== null)
+      return;
     let cancelled = false;
 
     const tryAutofill = async () => {
@@ -109,7 +123,7 @@ export default function LoginPage() {
     return () => {
       cancelled = true;
     };
-  }, [passkeySupported, router]);
+  }, [checkingAuth, passkeySupported, router, server, serverDraft]);
 
   const handlePasskeyClick = useCallback(async () => {
     setErrorMsg("");
@@ -157,6 +171,7 @@ export default function LoginPage() {
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
+      if (editingServer || server) return;
       setErrorMsg("");
       setResendNote("");
       if (await sendLink()) {
@@ -165,7 +180,7 @@ export default function LoginPage() {
         setErrorMsg(SEND_FAILED);
       }
     },
-    [sendLink]
+    [editingServer, sendLink, server]
   );
 
   const handleResend = useCallback(async () => {
@@ -271,61 +286,99 @@ export default function LoginPage() {
       <div className="flex min-h-full flex-col items-center justify-center px-6 safe-bottom safe-top">
         <div className="animate-fade-up w-full max-w-sm">
           <Wordmark />
-          <h1 className="mt-10 text-center font-serif text-2xl text-neutral-900">
-            Sign in or get started
-          </h1>
-          <p className="mt-1 text-center text-sm text-neutral-400">
-            Enter your email and we&apos;ll send you a link. No password needed.
-          </p>
-          <form onSubmit={handleSubmit} className="mt-10 flex flex-col gap-3">
-            <label htmlFor="login-email" className="sr-only">
-              Email address
-            </label>
-            <input
-              id="login-email"
-              type="email"
-              value={email}
-              onChange={handleEmailChange}
-              placeholder="you@example.com"
-              required
-              // oxlint-disable-next-line jsx-a11y/autocomplete-valid
-              autoComplete="username webauthn"
-              className="min-h-[48px] rounded-xl border border-neutral-200 bg-surface-raised px-4 py-3 text-base text-neutral-800 placeholder:text-neutral-400 transition-colors duration-[var(--duration-fast)] focus-visible:border-primary-400"
-            />
-            <button
-              type="submit"
-              disabled={sending}
-              className="min-h-[48px] rounded-xl bg-primary-500 px-6 py-3 text-base font-semibold text-white transition-[background-color,transform] duration-[var(--duration-normal)] ease-[var(--ease-out)] hover:bg-primary-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-600 disabled:active:scale-100"
-            >
-              {sending ? "Sending..." : "Send magic link"}
-            </button>
-            {passkeySupported && (
-              <>
-                <div className="my-1 flex items-center gap-3 text-xs text-neutral-500">
-                  <span className="h-px flex-1 bg-neutral-200" />
-                  <span>or</span>
-                  <span className="h-px flex-1 bg-neutral-200" />
-                </div>
-                <button
-                  type="button"
-                  onClick={handlePasskeyClick}
-                  disabled={signingInWithPasskey}
-                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-surface-raised px-6 py-3 text-base font-semibold text-neutral-700 transition-[background-color,transform] duration-[var(--duration-normal)] hover:bg-neutral-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-500 disabled:active:scale-100"
+          {server ? (
+            <div className="mt-10 text-center">
+              <h1 className="font-serif text-2xl text-neutral-900">
+                Sign in on your server
+              </h1>
+              <p className="my-4 wrap-anywhere text-neutral-700">{server}</p>
+              {!editingServer && (
+                <a
+                  className="mb-4 flex min-h-12 items-center justify-center rounded-xl bg-primary-600 font-semibold text-white"
+                  href={`${server}/auth/login`}
+                  rel="noreferrer"
                 >
-                  <Icon className="h-5 w-5" name="passkey" />
-                  {signingInWithPasskey
-                    ? "Verifying..."
-                    : "Sign in with a passkey"}
+                  Open server
+                </a>
+              )}
+            </div>
+          ) : (
+            <>
+              <h1 className="mt-10 text-center font-serif text-2xl text-neutral-900">
+                Sign in or get started
+              </h1>
+              <p className="mt-1 text-center text-sm text-neutral-400">
+                Enter your email and we&apos;ll send you a link. No password
+                needed.
+              </p>
+              <form
+                onSubmit={handleSubmit}
+                className="mt-10 flex flex-col gap-3"
+              >
+                <label htmlFor="login-email" className="sr-only">
+                  Email address
+                </label>
+                <input
+                  id="login-email"
+                  type="email"
+                  value={email}
+                  onChange={handleEmailChange}
+                  placeholder="you@example.com"
+                  required
+                  // oxlint-disable-next-line jsx-a11y/autocomplete-valid
+                  autoComplete="username webauthn"
+                  className="min-h-[48px] rounded-xl border border-neutral-200 bg-surface-raised px-4 py-3 text-base text-neutral-800 placeholder:text-neutral-400 transition-colors duration-[var(--duration-fast)] focus-visible:border-primary-400"
+                />
+                <button
+                  type="submit"
+                  disabled={sending || editingServer}
+                  className="min-h-[48px] rounded-xl bg-primary-500 px-6 py-3 text-base font-semibold text-white transition-[background-color,transform] duration-[var(--duration-normal)] ease-[var(--ease-out)] hover:bg-primary-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-600 disabled:active:scale-100"
+                >
+                  {sending ? "Sending..." : "Send magic link"}
                 </button>
-              </>
-            )}
-            <p
-              aria-live="polite"
-              className="min-h-5 text-center text-sm text-danger-500"
-            >
-              {errorMsg}
-            </p>
-          </form>
+                {passkeySupported && (
+                  <>
+                    <div className="my-1 flex items-center gap-3 text-xs text-neutral-500">
+                      <span className="h-px flex-1 bg-neutral-200" />
+                      <span>or</span>
+                      <span className="h-px flex-1 bg-neutral-200" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handlePasskeyClick}
+                      disabled={signingInWithPasskey || editingServer}
+                      className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-surface-raised px-6 py-3 text-base font-semibold text-neutral-700 transition-[background-color,transform] duration-[var(--duration-normal)] hover:bg-neutral-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-500 disabled:active:scale-100"
+                    >
+                      <Icon className="h-5 w-5" name="passkey" />
+                      {signingInWithPasskey
+                        ? "Verifying..."
+                        : "Sign in with a passkey"}
+                    </button>
+                  </>
+                )}
+                <p
+                  aria-live="polite"
+                  className="min-h-5 text-center text-sm text-danger-500"
+                >
+                  {errorMsg}
+                </p>
+              </form>
+            </>
+          )}
+          <ServerSettings
+            busy={sending || signingInWithPasskey}
+            draft={serverDraft}
+            onDraft={setServerDraft}
+            onSaved={setServer}
+            server={server}
+          />
+          <Link
+            className="mx-auto flex min-h-11 w-fit items-center text-sm font-medium text-primary-ink"
+            href="/privacy"
+            prefetch={false}
+          >
+            Privacy policy
+          </Link>
         </div>
       </div>
     </main>

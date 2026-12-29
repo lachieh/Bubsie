@@ -1,0 +1,11 @@
+/target/
+xcuserdata/
+*.xcuserstate
+*.xcarchive/
+*.ipa
+__pycache__/
+*.mobileprovision
+*.p12
+*.p8
+*.keystore
+*.jks

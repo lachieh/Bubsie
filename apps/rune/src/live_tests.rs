@@ -1,0 +1,458 @@
+//! Exercises the real Bubsie server, PostgreSQL, Mailpit and the mobile transport.
+//! Only enabled explicitly, against isolated loopback services.
+use chrono::{TimeDelta, Utc};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use url::Url;
+
+use crate::{
+    api::{Api, Error, Reply, Request},
+    journal::{Change, Pending},
+    model::{Details, Event, Feed, Id, Kind, Profile},
+    storage::{Local, Owner, Vault},
+};
+
+fn run(api: &mut Api, request: Request) -> Reply {
+    pollster::block_on(api.run(&request)).unwrap()
+}
+
+fn service(name: &str) -> Url {
+    let url = Url::parse(&std::env::var(name).expect("Use an isolated local stack")).unwrap();
+    assert!(matches!(url.host_str(), Some("127.0.0.1" | "localhost")));
+    url
+}
+
+fn local_web(name: &str) -> Url {
+    let web = service(name);
+    let mut config = ureq::get(web.join(".well-known/config").unwrap().as_str())
+        .call()
+        .unwrap();
+    let cfg: Value = config.body_mut().read_json().unwrap();
+    assert!(matches!(
+        Url::parse(cfg["apiUrl"].as_str().unwrap())
+            .unwrap()
+            .host_str(),
+        Some("127.0.0.1" | "localhost")
+    ));
+    web
+}
+
+fn client(temp: &TempDir, name: &str) -> (Api, Vault) {
+    let vault = Vault::isolated(temp.path().join(name));
+    let mut api = Api::new(vault.clone());
+    run(&mut api, Request::SaveServer(local_web("BUBSIE_TEST_WEB")));
+    (api, vault)
+}
+
+fn mail_text(email: &str, deletion: bool) -> String {
+    let mail = service("BUBSIE_TEST_MAIL");
+    let mut search = mail.join("api/v1/search").unwrap();
+    search
+        .query_pairs_mut()
+        .append_pair("query", &format!("to:{email}"));
+    for _ in 0..40 {
+        let mut result = ureq::get(search.as_str()).call().unwrap();
+        let list: Value = result.body_mut().read_json().unwrap();
+        if let Some(message) = list["messages"].as_array().unwrap().iter().find(|m| {
+            m["To"][0]["Address"] == email
+                && (m["Subject"] == "Confirm account deletion in Bubsie") == deletion
+        }) {
+            let id = message["ID"].as_str().unwrap();
+            let mut resp = ureq::get(mail.join(&format!("api/v1/message/{id}")).unwrap().as_str())
+                .call()
+                .unwrap();
+            let message: Value = resp.body_mut().read_json().unwrap();
+            return message["Text"].as_str().unwrap().to_owned();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("No email was received by Mailpit")
+}
+
+fn verify(api: &mut Api, email: &str) -> Option<String> {
+    let link = mail_text(email, false)
+        .split_whitespace()
+        .filter(|s| s.starts_with("http"))
+        .find_map(|s| Url::parse(s).ok())
+        .unwrap();
+    assert_eq!(link.origin(), service("BUBSIE_TEST_WEB").origin());
+    let field = |key| {
+        link.query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.to_string())
+    };
+    assert!(matches!(
+        run(api, Request::Verify(field("token").unwrap())),
+        Reply::SignedIn(..)
+    ));
+    field("join")
+}
+
+fn profile(api: &mut Api) -> Profile {
+    let Reply::Profile(profile) = run(api, Request::Profile) else {
+        panic!("missing profile")
+    };
+    profile
+}
+
+fn write(api: &mut Api, change: Change) -> Option<Event> {
+    let request = Request::Write(Box::new(Pending {
+        id: Id::new_v4(),
+        change,
+        due: Utc::now(),
+        error: None,
+    }));
+    let Reply::Written(saved) = run(api, request) else {
+        panic!("unsaved event")
+    };
+    saved
+}
+
+fn transfer_station(temp: &TempDir, caregiver: &mut Api, baby: Id) {
+    let original = local_web("BUBSIE_TEST_SECOND_WEB");
+    let family = local_web("BUBSIE_TEST_WEB");
+    assert_ne!(original.origin(), family.origin());
+    let (mut station, vault) = client(temp, "transferred-station");
+    let (mut phone, _) = client(temp, "redirect");
+    run(&mut station, Request::SaveServer(original.clone()));
+    run(&mut phone, Request::SaveServer(original));
+    let Reply::Device(link, _) = run(&mut station, Request::Device) else {
+        panic!("expected a pairing code")
+    };
+    let code = link.code;
+    run(
+        &mut phone,
+        Request::Redirect {
+            code: code.clone(),
+            web: family.clone(),
+        },
+    );
+    assert!(matches!(
+        run(&mut phone, Request::CheckRedirect(code.clone())),
+        Reply::Pending
+    ));
+    assert!(matches!(
+        run(&mut station, Request::Poll(code.clone())),
+        Reply::Redirected(url) if url == family
+    ));
+    assert!(matches!(
+        run(&mut phone, Request::CheckRedirect(code.clone())),
+        Reply::Pending
+    ));
+    let transfer = Request::MoveStation {
+        code: code.clone(),
+        to: family.clone(),
+    };
+    let Reply::Device(link, web) = run(&mut station, transfer) else {
+        panic!("expected the station to register the same code on the family server")
+    };
+    assert_eq!(web, family);
+    assert_eq!(link.code, code);
+    assert!(vault.read_session().unwrap().is_none());
+    assert!(matches!(
+        run(&mut phone, Request::CheckRedirect(code.clone())),
+        Reply::Redirected(url) if url == family
+    ));
+    run(caregiver, Request::Approve(code.clone()));
+    let Reply::Approved(tokens) = run(&mut station, Request::Poll(code)) else {
+        panic!("expected approval from the new server")
+    };
+    assert!(vault.read_session().unwrap().is_none());
+    assert!(matches!(
+        run(&mut station, Request::FinishPairing(tokens)),
+        Reply::SignedIn(owner, _) if owner.server.web == family
+    ));
+    let mut restored = Api::new(vault);
+    run(&mut restored, Request::Restore);
+    assert_eq!(profile(&mut restored).my_babies[0].id, baby);
+}
+
+#[test]
+fn the_signed_out_server_survives_a_restart_and_supersedes_a_cached_api() {
+    let web = local_web("BUBSIE_TEST_WEB");
+    let temp = TempDir::new().unwrap();
+    let vault = Vault::isolated(temp.path().to_owned());
+    let mut app = Api::new(vault.clone());
+    if std::env::var_os("BUBSIE_TEST_SECOND_WEB").is_some() {
+        let previous = local_web("BUBSIE_TEST_SECOND_WEB");
+        run(&mut app, Request::SaveServer(previous.clone()));
+        assert!(matches!(run(&mut app, Request::Device), Reply::Device(_, url) if url == previous));
+    }
+    run(&mut app, Request::SaveServer(web.clone()));
+    let email = format!("{}@example.test", Id::new_v4());
+    run(&mut app, Request::SendLink(email.clone()));
+    drop(app);
+    assert!(vault.read_session().unwrap().is_none());
+
+    let mut reopened = Api::new(vault.clone());
+    assert!(matches!(run(&mut reopened, Request::Restore), Reply::SignedOut(url) if url == web));
+    verify(&mut reopened, &email);
+    assert_eq!(profile(&mut reopened).me.email, email);
+    let change = Request::SaveServer(Url::parse("https://other.example.test").unwrap());
+    assert!(matches!(
+        pollster::block_on(reopened.run(&change)),
+        Err(Error::Invalid(_))
+    ));
+    run(&mut reopened, Request::SignOut);
+    assert!(
+        matches!(run(&mut Api::new(vault), Request::Restore), Reply::SignedOut(url) if url == web)
+    );
+}
+
+#[test]
+fn deletion_ends_other_sessions_and_clears_only_the_deleted_caregivers_journal() {
+    let temp = TempDir::new().unwrap();
+    let (mut phone, vault) = client(&temp, "phone");
+    let email = format!("{}@example.test", Id::new_v4());
+    run(&mut phone, Request::SendLink(email.clone()));
+    verify(&mut phone, &email);
+    let session = vault.read_session().unwrap().unwrap();
+    let (mut tablet, tablet_vault) = client(&temp, "tablet");
+    tablet_vault.save_session(&session).unwrap();
+    run(&mut tablet, Request::Restore);
+    assert_eq!(profile(&mut tablet).me.email, email);
+
+    let mut local = Local::default();
+    let other = Owner {
+        user: Id::new_v4(),
+        ..session.owner()
+    };
+    let draft = |text: &str| {
+        Change::Create(Event {
+            id: Id::new_v4(),
+            baby_id: Id::new_v4(),
+            started_at: Utc::now(),
+            ended_at: None,
+            details: Details::Note { text: text.into() },
+        })
+    };
+    local.select(other.clone());
+    let retained = local.journal.queue(draft("Other caregiver"), Utc::now());
+    local.select(session.owner());
+    local.journal.set_profile(profile(&mut phone));
+    local.journal.queue(draft("My draft"), Utc::now());
+    vault.save(&local).unwrap();
+
+    assert!(matches!(
+        run(&mut phone, Request::SendDeletionCode),
+        Reply::Ok
+    ));
+    let code = mail_text(&email, true)
+        .split(|ch: char| !ch.is_ascii_digit())
+        .find(|s| s.len() == 8)
+        .unwrap()
+        .to_owned();
+    let wrong = if code == "00000000" {
+        "11111111"
+    } else {
+        "00000000"
+    };
+    assert!(matches!(
+        pollster::block_on(phone.run(&Request::DeleteAccount(wrong.into()))),
+        Err(Error::Refused(_))
+    ));
+    assert_eq!(profile(&mut phone).me.email, email);
+    assert_eq!(vault.read().unwrap().journal.outbox.len(), 1);
+    assert!(matches!(
+        run(&mut phone, Request::DeleteAccount(code)),
+        Reply::AccountDeleted {
+            cleanup_failed: false
+        }
+    ));
+    assert!(vault.read_session().unwrap().is_none());
+    let mut cleaned = vault.read().unwrap();
+    assert!(cleaned.owner.is_none());
+    assert!(cleaned.journal.outbox.is_empty());
+    assert!(cleaned.journal.profile.is_none());
+    cleaned.select(other);
+    assert_eq!(cleaned.journal.outbox.len(), 1);
+    assert_eq!(cleaned.journal.outbox[0].id, retained);
+    assert!(matches!(
+        run(&mut Api::new(vault), Request::Restore),
+        Reply::SignedOut(_)
+    ));
+    assert!(matches!(
+        pollster::block_on(tablet.run(&Request::Passkeys)),
+        Err(Error::Expired)
+    ));
+    assert!(tablet_vault.read_session().unwrap().is_none());
+}
+
+#[test]
+fn two_caregivers_pair_a_station_log_and_sync() {
+    let temp = TempDir::new().unwrap();
+    let (mut first, vault) = client(&temp, "first");
+    let email = format!("{}@example.test", Id::new_v4());
+    run(&mut first, Request::SendLink(email.clone()));
+    assert!(verify(&mut first, &email).is_none());
+    assert_eq!(profile(&mut first).me.email, email);
+    run(&mut first, Request::CreateHousehold);
+    let mut fields =
+        json!({"name":"Ari","birthDate":"2026-01-17","gender":"female","birthWeightG":3130});
+    let Reply::Baby(baby) = run(
+        &mut first,
+        Request::SaveBaby {
+            id: None,
+            fields: fields.clone(),
+        },
+    ) else {
+        panic!()
+    };
+    fields["id"] = json!(baby.id);
+    fields["name"] = json!("Aria");
+    run(
+        &mut first,
+        Request::SaveBaby {
+            id: Some(baby.id),
+            fields,
+        },
+    );
+    let partner = format!("{}@example.test", Id::new_v4());
+    run(&mut first, Request::Invite(partner.clone()));
+    let (mut second, _) = client(&temp, "second");
+    let code = verify(&mut second, &partner).unwrap();
+    run(&mut second, Request::Join(code));
+    let shared = profile(&mut second);
+    assert_eq!(shared.household_members.len(), 2);
+    assert_eq!(shared.my_babies[0].name, "Aria");
+    assert_eq!(shared.my_babies[0].birth_weight_g, Some(3130));
+
+    let (mut station, _) = client(&temp, "station");
+    let Reply::Device(code, _) = run(&mut station, Request::Device) else {
+        panic!()
+    };
+    assert!(matches!(
+        run(&mut station, Request::Poll(code.code.clone())),
+        Reply::Pending
+    ));
+    run(&mut first, Request::Approve(code.code.clone()));
+    let Reply::Approved(tokens) = run(&mut station, Request::Poll(code.code)) else {
+        panic!("expected station approval")
+    };
+    assert!(matches!(
+        run(&mut station, Request::FinishPairing(tokens)),
+        Reply::SignedIn(..)
+    ));
+    assert_eq!(profile(&mut station).my_babies[0].id, baby.id);
+    if std::env::var_os("BUBSIE_TEST_SECOND_WEB").is_some() {
+        transfer_station(&temp, &mut first, baby.id);
+    }
+
+    let start = "2026-03-18T10:01:00.123Z".parse().unwrap();
+    for kind in Kind::ALL {
+        let details = match kind {
+            Kind::Feed => Details::Feed {
+                feed: Feed::Bottle {
+                    amount_ml: Some(73),
+                },
+                notes: Some("warm".into()),
+            },
+            Kind::Note => Details::Note {
+                text: "First smile".into(),
+            },
+            _ => Details::inferred(kind, &[]),
+        };
+        let e = Event {
+            id: Id::new_v4(),
+            baby_id: baby.id,
+            started_at: start,
+            ended_at: details.instant().then_some(start),
+            details,
+        };
+        assert_eq!(
+            write(&mut station, Change::Create(e.clone())),
+            Some(e.clone())
+        );
+        assert_eq!(
+            write(&mut station, Change::Create(e.clone())),
+            Some(e.clone())
+        );
+        let mut after = e.clone();
+        after.details.set_notes("Updated");
+        if e.running() {
+            after.ended_at = Some(start + TimeDelta::minutes(12));
+        }
+        assert_eq!(
+            write(
+                &mut second,
+                Change::Edit {
+                    before: e,
+                    after: after.clone()
+                }
+            ),
+            Some(after)
+        );
+    }
+    let Reply::Events(events) = run(
+        &mut first,
+        Request::Range {
+            baby: baby.id,
+            start,
+            end: start + TimeDelta::hours(1),
+        },
+    ) else {
+        panic!()
+    };
+    assert_eq!(events.len(), 5);
+    assert!(
+        events
+            .iter()
+            .all(|e| e.details.notes() == Some("Updated") && !e.running())
+    );
+    assert_eq!(events.iter().find_map(|e| e.details.amount()), Some(73));
+    for event in events {
+        assert!(write(&mut first, Change::Delete(event)).is_none());
+    }
+    let Reply::Events(events) = run(&mut station, Request::Recent(baby.id)) else {
+        panic!()
+    };
+    assert!(events.is_empty());
+    let mut fields = json!({"babyId":baby.id,"measuredAt":"2026-03-19T12:00:00Z","weightG":4832,"lengthMm":564,"headMm":384,"notes":"visit"});
+    let Reply::Measurement(m) = run(
+        &mut first,
+        Request::SaveMeasurement {
+            id: None,
+            fields: fields.clone(),
+        },
+    ) else {
+        panic!()
+    };
+    fields["id"] = json!(m.id);
+    fields["weightG"] = json!(4880);
+    run(
+        &mut second,
+        Request::SaveMeasurement {
+            id: Some(m.id),
+            fields,
+        },
+    );
+    let Reply::Growth(points) = run(&mut station, Request::Growth(baby.id)) else {
+        panic!()
+    };
+    assert_eq!(points[0].weight_g, Some(4880));
+    run(&mut second, Request::DeleteMeasurement(m.id));
+    let Reply::Growth(points) = run(&mut first, Request::Growth(baby.id)) else {
+        panic!()
+    };
+    assert!(points.is_empty());
+    assert!(matches!(
+        run(
+            &mut first,
+            Request::StartPasskey {
+                register: true,
+                email: None
+            }
+        ),
+        Reply::Passkey(_)
+    ));
+    assert!(matches!(run(&mut first, Request::Passkeys), Reply::Passkeys(keys) if keys.is_empty()));
+
+    let mut revived = Api::new(vault.clone());
+    assert!(matches!(
+        run(&mut revived, Request::Restore),
+        Reply::SignedIn(..)
+    ));
+    assert_eq!(profile(&mut revived).me.email, email);
+    run(&mut revived, Request::SignOut);
+    assert!(vault.read_session().unwrap().is_none());
+}

@@ -6,6 +6,8 @@ import { useCallback, useEffect, useId, useState } from "react";
 
 import { gqlRequest } from "@/lib/gql-request";
 
+import { AccountLinks } from "../../account-links";
+
 const CHECK_HOUSEHOLD = `
   query { myHousehold { id } }
 `;
@@ -40,6 +42,7 @@ const Screen = ({ children }: { children: React.ReactNode }) => (
   <main className="h-dvh overflow-y-auto overscroll-contain bg-surface">
     <div className="flex min-h-full flex-col items-center justify-center px-6 safe-bottom safe-top">
       {children}
+      <AccountLinks />
     </div>
   </main>
 );

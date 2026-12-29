@@ -1,0 +1,632 @@
+use chrono::Days;
+
+use super::*;
+use crate::{
+    app::{Confirm, History},
+    model::Kind,
+    scenes,
+    storage::{Owner, Server},
+};
+
+fn signed_in() -> State {
+    let mut s = State::default();
+    scenes::today(&mut s);
+    s.owner = Some(Owner {
+        server: Server {
+            web: s.web.clone(),
+            api: s.web.join("/graphql").unwrap(),
+        },
+        user: s.journal.profile.as_ref().unwrap().me.id,
+    });
+    s
+}
+
+#[test]
+fn idle_reads_keep_the_current_frame_but_refreshes_that_enable_actions_repaint() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    let profile = s.journal.profile.clone().unwrap();
+    let recent = s.events();
+    let growth = s.measurements().to_vec();
+    let mut tx = Tx::default();
+    assert!(!s.respond(Request::Profile, Reply::Profile(profile), &mut tx));
+    assert!(!s.respond(
+        Request::Recent(baby),
+        Reply::Events(recent.clone()),
+        &mut tx
+    ));
+    assert!(!s.respond(
+        Request::Growth(baby),
+        Reply::Growth(growth.clone()),
+        &mut tx
+    ));
+    s.begin_recent(baby);
+    assert!(!s.ready());
+    assert!(s.respond(Request::Recent(baby), Reply::Events(recent), &mut tx));
+    assert!(s.ready());
+    s.growth_failed.insert(baby);
+    assert!(s.respond(Request::Growth(baby), Reply::Growth(growth), &mut tx));
+    assert!(s.growth_failed.is_empty());
+}
+
+#[test]
+fn an_unsynced_timer_keeps_ticking_on_the_log_but_not_on_static_pages() {
+    let mut s = signed_in();
+    s.quick(Kind::Sleep);
+    assert_eq!(s.visible_clock(s.now), Some(1));
+    let nap = s
+        .events()
+        .into_iter()
+        .find(|event| event.running())
+        .unwrap();
+    s.edit(nap.id);
+    assert_eq!(s.visible_clock(s.now), Some(1));
+    s.back();
+    s.open(Page::Settings);
+    assert_eq!(s.visible_clock(s.now), None);
+    s.back();
+    assert_eq!(s.visible_clock(s.now), Some(1));
+}
+
+fn reply(s: &mut State, request: Request, result: Reply) {
+    s.respond(request, result, &mut Tx::default());
+}
+
+#[test]
+fn a_server_change_waits_for_a_successful_save_and_drops_old_sign_in_links() {
+    let mut s = State {
+        page: Page::Login,
+        ..State::default()
+    };
+    let initial = s.web.clone();
+    s.fields.set("email", "caregiver@example.test");
+    s.fields.set("link", "private-link");
+    s.last_link = Some((
+        "caregiver@example.test".into(),
+        s.now + TimeDelta::seconds(15),
+    ));
+    s.toggle_advanced();
+    for invalid in [
+        "",
+        "family.local",
+        "file:///secret",
+        "http:bad",
+        "https:family.local/path://example.test",
+        "https:///two",
+        "http://host:0",
+        "https://name:password@host",
+        "https://host/?token=private",
+        "https://host/#station=private",
+    ] {
+        s.fields.set("server", invalid);
+        s.connect();
+        assert!(
+            s.error.is_some() && s.requests.is_empty(),
+            "Accepted {invalid}"
+        );
+    }
+    s.fields
+        .set("server", "  http://Family.Local:3456/dashboard  ");
+    s.send_link();
+    assert!(s.requests.is_empty());
+    s.connect();
+    let request = s.requests.pop_front().unwrap();
+    let web = url::Url::parse("http://family.local:3456").unwrap();
+    assert!(matches!(&request, Request::SaveServer(url) if *url == web));
+    s.failed(request, Error::Invalid("Storage unavailable"));
+    assert_eq!(s.web, initial);
+    assert!(s.advanced);
+    assert_eq!(s.fields.get("link"), "private-link");
+    s.connect();
+    let request = s.requests.pop_front().unwrap();
+    reply(&mut s, request, Reply::ServerSaved(web.clone()));
+    assert_eq!(s.web, web);
+    assert!(!s.advanced);
+    assert_eq!(s.fields.get("email"), "caregiver@example.test");
+    assert!(s.fields.get("link").is_empty());
+    assert!(s.resend_delay().is_none());
+    s.toggle_advanced();
+    assert_eq!(s.fields.get("server"), "http://family.local:3456");
+    s.back();
+    assert!(!s.advanced);
+    assert_eq!(s.web, web);
+}
+
+fn awaiting_deletion_code() -> State {
+    let mut s = signed_in();
+    s.open(Page::DeleteAccount);
+    s.request_deletion();
+    let send = s.requests.pop_front().unwrap();
+    assert!(matches!(send, Request::SendDeletionCode));
+    reply(&mut s, send, Reply::Ok);
+    assert_eq!(s.page, Page::DeletionCode);
+    s
+}
+
+#[test]
+fn deletion_can_be_cancelled_and_cannot_be_submitted_without_review() {
+    let mut s = awaiting_deletion_code();
+    assert_eq!(s.deletion_delay(), 60);
+    s.request_deletion();
+    s.fields.set("deletion", "1234567x");
+    s.review_deletion();
+    assert_eq!(s.page, Page::DeletionCode);
+    assert!(s.error.is_some());
+    s.fields.set("deletion", "01234567");
+    s.confirm(Confirm::Account);
+    assert!(s.requests.is_empty());
+    s.review_deletion();
+    assert_eq!(s.page, Page::Confirm(Confirm::Account));
+    s.back();
+    assert_eq!(s.page, Page::DeletionCode);
+    assert!(s.owner.is_some());
+    s.back();
+    assert!(s.fields.get("deletion").is_empty());
+    s.request_deletion();
+    assert_eq!(s.page, Page::DeletionCode);
+    assert!(s.requests.is_empty());
+    s.now += TimeDelta::seconds(60);
+    s.request_deletion();
+    assert!(matches!(
+        s.requests.pop_front(),
+        Some(Request::SendDeletionCode)
+    ));
+}
+
+#[test]
+fn unsuccessful_deletion_requires_a_new_confirmation_and_keeps_local_work() {
+    for error in [Error::Refused("Expired code".into()), Error::Unavailable] {
+        let mut s = awaiting_deletion_code();
+        s.fields.set("deletion", "12345678");
+        s.review_deletion();
+        s.confirm(Confirm::Account);
+        let request = s.requests.pop_front().unwrap();
+        s.failed(request, error);
+        assert_eq!(s.page, Page::DeletionCode);
+        assert!(s.fields.get("deletion").is_empty());
+        assert!(s.error.is_some());
+        assert!(s.owner.is_some());
+        assert!(s.journal.profile.is_some());
+        assert!(s.requests.is_empty());
+    }
+}
+
+#[test]
+fn committed_deletion_resets_the_app_even_when_local_cleanup_needs_help() {
+    for cleanup_failed in [false, true] {
+        let mut s = awaiting_deletion_code();
+        s.fields.set("deletion", "01234567");
+        s.review_deletion();
+        s.confirm(Confirm::Account);
+        s.confirm(Confirm::Account);
+        assert_eq!(s.requests.len(), 1);
+        let request = s.requests.pop_front().unwrap();
+        assert!(matches!(&request, Request::DeleteAccount(code) if code == "01234567"));
+        s.enqueue(Request::Profile);
+        reply(&mut s, request, Reply::AccountDeleted { cleanup_failed });
+        assert_eq!(s.page, Page::AccountDeleted);
+        assert_eq!(s.error.is_some(), cleanup_failed);
+        assert!(s.owner.is_none());
+        assert!(s.journal.profile.is_none());
+        assert!(s.journal.recent.is_empty());
+        assert!(s.journal.growth.is_empty());
+        assert!(s.fields.get("deletion").is_empty());
+        assert!(s.requests.is_empty());
+        assert!(!s.back());
+    }
+}
+
+fn station() -> State {
+    let mut s = State {
+        page: Page::Login,
+        ..State::default()
+    };
+    s.open(Page::Device);
+    let request = s.requests.pop_front().unwrap();
+    let link = crate::api::DeviceCode {
+        code: "ABCDEFGH".into(),
+        expires_at: s.now + TimeDelta::minutes(15),
+    };
+    let web = s.web.clone();
+    reply(&mut s, request, Reply::Device(link, web));
+    s
+}
+
+#[test]
+fn station_contacts_a_different_server_only_after_confirmation() {
+    let mut s = station();
+    let web = url::Url::parse("https://family.example.test").unwrap();
+    reply(
+        &mut s,
+        Request::Poll("ABCDEFGH".into()),
+        Reply::Redirected(web.clone()),
+    );
+    assert!(s.requests.is_empty());
+    assert!(s.pairing.is_none());
+    assert_ne!(s.web, web);
+    s.transfer
+        .clone()
+        .unwrap()
+        .accept(&mut s, &mut Tx::default());
+    assert!(
+        matches!(s.requests.pop_front(), Some(Request::MoveStation { code, to }) if code == "ABCDEFGH" && to == web)
+    );
+}
+
+#[test]
+fn closing_pairing_ignores_late_approval_and_discards_old_polls() {
+    let mut s = station();
+    let tokens = crate::storage::Tokens {
+        token: "test".into(),
+        refresh_token: "test".into(),
+        user: signed_in().journal.profile.unwrap().me,
+    };
+    s.enqueue(Request::Poll("ABCDEFGH".into()));
+    s.back();
+    assert_eq!(s.page, Page::Login);
+    reply(
+        &mut s,
+        Request::Poll("ABCDEFGH".into()),
+        Reply::Approved(tokens.clone()),
+    );
+    assert!(s.requests.is_empty());
+    assert!(s.owner.is_none());
+    let mut s = station();
+    reply(
+        &mut s,
+        Request::Poll("ZZZZZZZZ".into()),
+        Reply::Approved(tokens.clone()),
+    );
+    assert!(s.requests.is_empty());
+    s.failed(Request::Poll("ZZZZZZZZ".into()), Error::Unavailable);
+    assert!(!s.offline);
+    reply(
+        &mut s,
+        Request::Poll("ABCDEFGH".into()),
+        Reply::Approved(tokens),
+    );
+    assert!(matches!(
+        s.requests.pop_front(),
+        Some(Request::FinishPairing(_))
+    ));
+}
+
+#[test]
+fn changing_address_does_not_inherit_the_previous_resend_timer() {
+    let mut s = State {
+        page: Page::Login,
+        ..State::default()
+    };
+    s.fields.set("email", "First@example.test");
+    assert_eq!(s.resend_delay(), None);
+    s.send_link();
+    let sent = s.requests.pop_front().unwrap();
+    reply(&mut s, sent, Reply::Ok);
+    assert_eq!(s.page, Page::Mail);
+    assert_eq!(s.resend_delay(), Some(30));
+    s.now += TimeDelta::milliseconds(29_500);
+    assert_eq!(s.resend_delay(), Some(1));
+    s.back();
+    s.send_link();
+    assert!(s.requests.is_empty());
+    assert_eq!(s.page, Page::Mail);
+    s.back();
+    s.fields.set("email", "Second@example.test");
+    assert_eq!(s.resend_delay(), None);
+    s.send_link();
+    assert!(
+        matches!(s.requests.pop_front(), Some(Request::SendLink(email)) if email == "second@example.test")
+    );
+}
+
+#[test]
+fn links_and_manual_entry_accept_formatted_codes_and_reject_incomplete_ones() {
+    let mut s = State {
+        page: Page::Login,
+        ..State::default()
+    };
+    for path in [
+        "/rune?join=",
+        "/dashboard/join?code=zzzzzzzz",
+        "/rune?approve=01234567",
+        "/auth/approve",
+    ] {
+        s.error = None;
+        s.open_link(s.web.join(path).unwrap().as_str());
+        assert_eq!(s.page, Page::Login);
+        assert!(s.error.is_some(), "{path}");
+        assert!(s.approve.is_none() && s.join.is_none() && s.requests.is_empty());
+    }
+    s.open_link(s.web.join("/rune/?join=AB12-34cd").unwrap().as_str());
+    assert_eq!(s.join.as_deref(), Some("ab1234cd"));
+    s.open_link(
+        s.web
+            .join("/auth/approve?code=abcd%20efgh")
+            .unwrap()
+            .as_str(),
+    );
+    assert_eq!(s.page, Page::Approve);
+    assert_eq!(s.code().as_deref(), Some("ABCDEFGH"));
+    s.fields.set("join", "00Ff-2 3d5");
+    s.join();
+    assert!(matches!(s.requests.pop_front(), Some(Request::Join(code)) if code == "00ff23d5"));
+}
+
+#[test]
+fn cross_server_links_cannot_select_a_destination_or_submit_credentials() {
+    let mut s = State {
+        page: Page::Login,
+        ..State::default()
+    };
+    let token = Id::new_v4();
+    s.open_link(&format!("https://elsewhere.example/rune?token={token}"));
+    assert!(s.error.is_some());
+    assert!(s.requests.is_empty());
+    s.open_link(
+        s.web
+            .join(&format!("/rune?token={token}&join=abc12345"))
+            .unwrap()
+            .as_str(),
+    );
+    assert!(matches!(s.requests.pop_front(),Some(Request::Verify(t)) if t==token.to_string()));
+    assert_eq!(s.join.as_deref(), Some("abc12345"));
+}
+
+#[test]
+fn signed_out_invitation_and_approval_survive_verification() {
+    for (path, target, key) in [
+        ("/rune?join=abc12345", Page::Join, "join"),
+        ("/auth/approve?code=ABCDEFGH", Page::Approve, "code"),
+        ("/rune?approve=ABCDEFGH", Page::Approve, "code"),
+    ] {
+        let mut signed = signed_in();
+        let mut profile = signed.journal.profile.take().unwrap();
+        profile.my_household = None;
+        profile.my_babies.clear();
+        let mut s = State {
+            page: Page::Login,
+            ..State::default()
+        };
+        let url = s.web.join(path).unwrap();
+        s.open_link(url.as_str());
+        if target == Page::Approve {
+            s.approve_code();
+        }
+        reply(
+            &mut s,
+            Request::Verify(String::new()),
+            Reply::SignedIn(signed.owner.unwrap(), Box::default()),
+        );
+        reply(&mut s, Request::Profile, Reply::Profile(profile));
+        assert_eq!(s.page, target);
+        assert_eq!(s.fields.get(key), url.query_pairs().next().unwrap().1);
+    }
+}
+
+#[test]
+fn shared_codes_work_with_the_original_web_routes_and_native_receivers() {
+    let mut s = State {
+        web: url::Url::parse("https://family.example.test:8443").unwrap(),
+        page: Page::Login,
+        ..State::default()
+    };
+    let invite = s.invitation_url("abc12345");
+    assert_eq!(
+        invite.as_str(),
+        "https://family.example.test:8443/dashboard/join?code=abc12345"
+    );
+    s.open_link(invite.as_str());
+    assert_eq!(s.join.as_deref(), Some("abc12345"));
+
+    let pairing = State::pairing_url(&s.web, "ABCDEFGH");
+    assert_eq!(
+        pairing.as_str(),
+        "https://family.example.test:8443/auth/approve?code=ABCDEFGH"
+    );
+    s.open_link(pairing.as_str());
+    assert_eq!(s.page, Page::Approve);
+    assert_eq!(s.fields.get("code"), "ABCDEFGH");
+}
+
+#[test]
+fn web_history_and_dashboard_links_open_the_corresponding_native_views() {
+    let mut s = signed_in();
+    for (path, page, history) in [
+        ("/history/days", Page::History, Some(History::Days)),
+        (
+            "/history/week?week=2026-09-08",
+            Page::History,
+            Some(History::Week),
+        ),
+        ("/history/averages", Page::History, Some(History::Averages)),
+        ("/dashboard/pump", Page::Pump, None),
+        ("/dashboard/growth", Page::Growth, None),
+        ("/dashboard", Page::Home, None),
+        ("/history", Page::History, Some(History::List)),
+        (
+            "/history/list?date=2026-09-10",
+            Page::History,
+            Some(History::List),
+        ),
+    ] {
+        s.open_link(s.web.join(path).unwrap().as_str());
+        assert_eq!(s.page, page, "{path}");
+        if let Some(history) = history {
+            assert_eq!(s.history, history);
+        }
+    }
+    assert_eq!(s.day, Some("2026-09-10".parse().unwrap()));
+    assert_eq!(s.week, "2026-09-06".parse::<crate::model::Day>().unwrap());
+}
+
+#[test]
+fn deep_link_before_launch_waits_for_profile_and_round_trips_the_selected_week() {
+    let mut signed = signed_in();
+    let mut s = State {
+        now: signed.now,
+        ..State::default()
+    };
+    let week = s.web.join("/rune?view=week&week=2026-09-08").unwrap();
+    s.open_link(week.as_str());
+    reply(
+        &mut s,
+        Request::Restore,
+        Reply::SignedIn(signed.owner.unwrap(), Box::default()),
+    );
+    reply(
+        &mut s,
+        Request::Profile,
+        Reply::Profile(signed.journal.profile.take().unwrap()),
+    );
+    assert_eq!((s.page, s.history), (Page::History, History::Week));
+    assert!(s.week_url().ends_with("/history/week?week=2026-09-06"));
+    assert!(s.requests.iter().any(|r|matches!(r,Request::Range {start,end,..} if *start==crate::model::midnight(s.week) && *end==crate::model::midnight(s.week+Days::new(7)))));
+}
+
+#[test]
+fn quick_log_waits_for_the_correct_baby_and_recovers_offline() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    s.begin_recent(baby);
+    assert!(!s.ready());
+    s.finish_recent(Id::new_v4());
+    s.quick(Kind::Sleep);
+    assert!(s.journal.outbox.is_empty());
+    s.failed(Request::Recent(baby), Error::Unavailable);
+    assert!(s.offline && s.ready());
+    s.quick(Kind::Sleep);
+    s.quick(Kind::Sleep);
+    assert_eq!(s.journal.outbox.len(), 1);
+    s.failed(Request::Profile, Error::Expired);
+    assert_eq!(s.page, Page::Login);
+    assert!(s.events().is_empty() && s.owner.is_none() && s.journal.profile.is_none());
+}
+
+#[test]
+fn a_late_save_after_expiry_keeps_work_private_until_the_newest_revision_is_safe() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let owner = s.owner.clone();
+    let pending = s.journal.outbox[0].id;
+    s.revision = 2;
+    s.saving = true;
+    s.failed(Request::Profile, Error::Expired);
+    assert!(s.recovering());
+    assert!(s.owner.is_none() && s.journal.profile.is_none() && s.events().is_empty());
+    assert!(s.recovery_owner == owner);
+    assert_eq!(s.journal.outbox[0].id, pending);
+    assert!(!s.saved(1, true));
+    assert!(s.saving && s.recovering());
+    assert!(s.saved(2, false));
+    assert!(s.unsaved && s.can_retry_startup());
+    assert!(s.recovering());
+    assert_eq!(s.journal.outbox[0].id, pending);
+    s.open_link(s.web.join("/rune?view=growth").unwrap().as_str());
+    assert_eq!(s.page, Page::Loading);
+    assert!(s.saved(2, true));
+    assert_eq!(s.page, Page::Login);
+    assert!(!s.recovering());
+    assert!(s.journal.outbox.is_empty() && s.owner.is_none());
+}
+
+#[test]
+fn storage_retry_writes_an_expired_caregivers_outbox_to_its_original_account() {
+    use std::sync::{Arc, mpsc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data");
+    std::fs::write(&path, "directory unavailable").unwrap();
+    let vault = Vault::isolated(path.clone());
+    let mut s = signed_in();
+    let owner = s.owner.clone();
+    let (wake, notice) = mpsc::channel();
+    s.engine = Some(Engine::new(
+        vault.clone(),
+        Arc::new(move || {
+            let _ = wake.send(());
+        }),
+    ));
+    s.now = Utc::now();
+    s.next_refresh = s.now + TimeDelta::minutes(10);
+    s.quick(Kind::Diaper);
+    let pending = s.journal.outbox[0].id;
+    notice.recv_timeout(Duration::from_secs(5)).unwrap();
+    s.poll(0., &mut Tx::default());
+    assert!(s.unsaved && s.current.is_none());
+    s.failed(Request::Profile, Error::Expired);
+    assert!(s.recovering() && s.can_retry_startup());
+    std::fs::remove_file(path).unwrap();
+    s.retry(None);
+    notice.recv_timeout(Duration::from_secs(5)).unwrap();
+    s.poll(0., &mut Tx::default());
+    assert_eq!(s.page, Page::Login);
+    assert!(s.journal.outbox.is_empty());
+    let local = vault.read().unwrap();
+    assert!(local.owner == owner);
+    assert_eq!(local.journal.outbox[0].id, pending);
+    assert!(local.journal.profile.is_none() && local.journal.recent.is_empty());
+}
+
+#[test]
+fn growth_distinguishes_failed_request_from_confirmed_empty_measurements() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    s.journal.growth.clear();
+    s.tab(Page::Growth);
+    s.failed(Request::Growth(baby), Error::Unavailable);
+    assert!(s.growth_failed.contains(&baby));
+    assert!(!s.journal.growth.contains_key(&baby));
+    reply(&mut s, Request::Growth(baby), Reply::Growth(vec![]));
+    assert!(s.growth_failed.is_empty());
+    assert_eq!(s.journal.growth.get(&baby), Some(&vec![]));
+}
+
+#[test]
+fn return_to_a_week_reuses_its_snapshot_and_revalidates_it() {
+    let mut s = signed_in();
+    s.tab(Page::History);
+    s.history_tab(History::Week);
+    let first = s.week;
+    let events = s.events();
+    let request = s.requests.pop_back().unwrap();
+    reply(&mut s, request, Reply::Events(events));
+    assert!(!s.period_events().is_empty());
+    s.choose_week(first - Days::new(7));
+    assert!(s.period_events().is_empty());
+    s.choose_week(first);
+    assert!(s.reading);
+    assert!(!s.period_events().is_empty());
+    let baby = s.journal.selected.unwrap();
+    s.reconcile_ranges(baby, &[]);
+    assert!(s.period_events().is_empty());
+}
+
+#[test]
+fn newly_added_baby_receives_pending_history_link_after_onboarding() {
+    let mut signed = signed_in();
+    let mut profile = signed.journal.profile.take().unwrap();
+    let baby = profile.my_babies.remove(0);
+    let mut s = State {
+        page: Page::Login,
+        now: signed.now,
+        ..State::default()
+    };
+    let link = s.web.join("/rune?view=list&date=2026-10-01").unwrap();
+    s.open_link(link.as_str());
+    reply(
+        &mut s,
+        Request::Verify(String::new()),
+        Reply::SignedIn(signed.owner.unwrap(), Box::default()),
+    );
+    reply(&mut s, Request::Profile, Reply::Profile(profile));
+    reply(
+        &mut s,
+        Request::SaveBaby {
+            id: None,
+            fields: serde_json::json!({}),
+        },
+        Reply::Baby(baby),
+    );
+    assert_eq!(s.page, Page::History);
+    assert_eq!(s.day, Some("2026-10-01".parse().unwrap()));
+}

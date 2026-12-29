@@ -138,17 +138,7 @@ test.describe("Profile sheet — overflow handling", () => {
 
     await page.getByRole("button", { name: "Settings" }).click();
     const sheet = page.getByRole("dialog", { name: "Profile" });
-    await expect(sheet).toBeVisible();
-
-    const sheetBox = await sheet.boundingBox();
-    const viewport = page.viewportSize();
-    expect(sheetBox).not.toBeNull();
-    expect(viewport).not.toBeNull();
-    // Sheet top edge must sit at or below the viewport top.
-    expect(sheetBox!.y).toBeGreaterThanOrEqual(0);
-    // Sheet bottom must not extend past the viewport bottom.
-    expect(sheetBox!.y + sheetBox!.height).toBeLessThanOrEqual(
-      viewport!.height + 1
-    );
+    // The panel is visible before its slide-in animation has finished.
+    await expect(sheet).toBeInViewport({ ratio: 1 });
   });
 });

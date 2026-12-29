@@ -1,3 +1,4 @@
+import { tokenPayload } from "../../public/rune/account-storage.js";
 import { clearAppCache } from "./app-cache";
 import { randomUUID } from "./random-uuid";
 import {
@@ -6,13 +7,19 @@ import {
   loadRuntimeConfig,
 } from "./runtime-config";
 
-const getToken = () =>
-  typeof window === "undefined" ? null : localStorage.getItem("bubsie_token");
+const readCredential = (key: string) => {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    // Public operations such as account deletion work without site storage.
+    return null;
+  }
+};
 
-const getRefreshToken = () =>
-  typeof window === "undefined"
-    ? null
-    : localStorage.getItem("bubsie_refresh_token");
+const getToken = () => readCredential("bubsie_token");
+
+const getRefreshToken = () => readCredential("bubsie_refresh_token");
 
 const REFRESH_TOKEN_MUTATION = `
   mutation RefreshToken($refreshToken: String!) {
@@ -36,7 +43,7 @@ type RefreshOutcome = "refreshed" | "rejected" | "unavailable" | "signed-out";
  * so a clock that moves cannot confuse it. */
 const SESSION_KEY = "bubsie_session";
 
-const currentSession = () => localStorage.getItem(SESSION_KEY) ?? "";
+const currentSession = () => readCredential(SESSION_KEY) ?? "";
 
 const startNewSession = () => {
   localStorage.setItem(SESSION_KEY, randomUUID());
@@ -107,13 +114,9 @@ const readJson = async (
   }
 };
 
-const tokenPayload = (token: string): { exp?: number; sub?: string } | null => {
-  try {
-    const part = token.split(".")[1].replaceAll("-", "+").replaceAll("_", "/");
-    return JSON.parse(atob(part)) as { exp?: number; sub?: string };
-  } catch {
-    return null;
-  }
+export const currentUserEmail = (): string | null => {
+  const email = tokenPayload(getToken())?.email;
+  return typeof email === "string" ? email : null;
 };
 
 /** The signed-in user, read from the access token without a request. */

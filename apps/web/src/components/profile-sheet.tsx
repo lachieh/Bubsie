@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 
@@ -690,6 +691,25 @@ const ProfileContent = ({
         </div>
       </section>
 
+      <section>
+        <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-neutral-400">
+          Account and privacy
+        </h3>
+        <div className="divide-y divide-neutral-200 rounded-xl bg-neutral-50 px-4">
+          <Link
+            className="flex min-h-11 items-center text-sm font-medium text-primary-ink"
+            href="/privacy"
+          >
+            Privacy policy
+          </Link>
+          <Link
+            className="flex min-h-11 items-center text-sm font-medium text-danger-500"
+            href="/account/delete"
+          >
+            Delete account
+          </Link>
+        </div>
+      </section>
       <SignOutButton onSignOut={onSignOut} />
     </div>
   );

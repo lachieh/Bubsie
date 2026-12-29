@@ -103,9 +103,12 @@ const iconSource = readFileSync(
   "utf8"
 );
 const stroke = Number(iconSource.match(/ICON_STROKE = ([\d.]+)/)[1]);
-const iconPaths = {};
-for (const m of iconSource.matchAll(/^\s+(\w+):\s*\n?\s*"([^"]+)"/gm))
-  iconPaths[m[1]] = m[2];
+const iconPaths = JSON.parse(
+  readFileSync(
+    path.join(repo, "apps/web/src/components/icon-paths.json"),
+    "utf8"
+  )
+);
 
 Object.assign(iconPaths, {
   check: "M5 13l4 4L19 7",

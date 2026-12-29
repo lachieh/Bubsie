@@ -1,0 +1,1001 @@
+use std::time::Duration;
+
+use chrono::{TimeDelta, Utc};
+use rune::{ColorScheme, Tx, Waker};
+
+use super::{Page, Period, State, Transfer};
+use crate::{
+    api::{Error, Reply, Request},
+    engine::{Engine, Notice},
+    journal::{Change, update_snapshot},
+    model::{Id, Instant, Profile, Theme, dark_mode, local_day},
+    storage::{Local, Vault},
+};
+
+impl Request {
+    fn changes_session(&self) -> bool {
+        matches!(
+            self,
+            Self::SignOut
+                | Self::DeleteAccount(_)
+                | Self::SaveServer(_)
+                | Self::Verify(_)
+                | Self::FinishPairing(_)
+                | Self::FinishPasskey {
+                    register: false,
+                    ..
+                }
+        )
+    }
+
+    fn foreground(&self) -> bool {
+        !matches!(
+            self,
+            Self::Recent(_)
+                | Self::Range { .. }
+                | Self::Growth(_)
+                | Self::Write(_)
+                | Self::Profile
+                | Self::Passkeys
+                | Self::Poll(_)
+                | Self::CheckRedirect(_)
+        )
+    }
+}
+
+impl State {
+    pub fn setup(&mut self, wake: Waker) {
+        if self.page != Page::Loading || self.engine.is_some() {
+            return;
+        }
+        let Some(vault) = Vault::system() else {
+            self.startup_wake = Some(wake);
+            self.warn("Bubsie couldn’t open device storage. Unlock your device and try again.");
+            return;
+        };
+        #[cfg(target_arch = "wasm32")]
+        {
+            let incoming = crate::browser::incoming();
+            if incoming.contains('?') || incoming.contains("#station=") {
+                self.pending_link = Some(incoming);
+            }
+        }
+        let engine = Engine::new(vault, wake);
+        #[cfg(target_arch = "wasm32")]
+        crate::browser::listen(engine.inbox.clone());
+        self.engine = Some(engine);
+        self.enqueue(Request::Restore);
+        self.dispatch();
+    }
+
+    pub fn busy(&self) -> bool {
+        self.credential.is_some()
+            || self.current.as_ref().is_some_and(Request::foreground)
+            || self.requests.iter().any(Request::foreground)
+    }
+
+    pub fn can_retry_startup(&self) -> bool {
+        self.current.is_none() && self.requests.is_empty() && !self.saving
+    }
+
+    pub fn recovering(&self) -> bool {
+        self.recovery_owner.is_some()
+    }
+
+    pub fn submit(&mut self, request: Request) {
+        if self.busy() {
+            return;
+        }
+        self.error = None;
+        self.requests.push_front(request);
+    }
+
+    pub fn enqueue(&mut self, request: Request) {
+        let same = |r: &Request| match (r, &request) {
+            (Request::Profile, Request::Profile) | (Request::Passkeys, Request::Passkeys) => true,
+            (Request::Recent(a), Request::Recent(b)) | (Request::Growth(a), Request::Growth(b)) => {
+                a == b
+            }
+            (Request::Poll(a), Request::Poll(b))
+            | (Request::CheckRedirect(a), Request::CheckRedirect(b)) => a == b,
+            _ => false,
+        };
+        if !self.current.as_ref().is_some_and(same) && !self.requests.iter().any(same) {
+            self.requests.push_back(request);
+        }
+    }
+
+    pub fn persist(&mut self) {
+        let Some(engine) = &self.engine else { return };
+        self.revision += 1;
+        self.saving = true;
+        engine.store(
+            self.revision,
+            Local {
+                web: Some(self.web.clone()),
+                owner: self.owner.clone().or_else(|| self.recovery_owner.clone()),
+                journal: self.journal.snapshot(),
+                #[cfg(not(target_arch = "wasm32"))]
+                suspended: self.suspended.clone(),
+            },
+        );
+    }
+
+    fn dispatch(&mut self) {
+        if self.current.is_some() {
+            return;
+        }
+        let Some(engine) = &self.engine else { return };
+        let front = self.requests.front();
+        // A failed save still blocks sync, but a confirmed sign-out can
+        // discard local changes once the file writer has finished.
+        if self.saving && front.is_some_and(Request::changes_session) {
+            return;
+        }
+        let request = if front.is_some_and(Request::foreground) {
+            self.requests.pop_front()
+        } else if self.owner.is_some()
+            && !self.saving
+            && !self.unsaved
+            && self.now >= self.next_send
+            && let Some(change) = self.journal.ready(self.now)
+        {
+            Some(Request::Write(Box::new(change.clone())))
+        } else {
+            self.requests.pop_front()
+        };
+        if let Some(request) = request {
+            engine.start(request.clone());
+            self.current = Some(request);
+        }
+    }
+
+    pub fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
+        if self.engine.is_none() {
+            return false;
+        }
+        let previous = self.now;
+        self.now = Utc::now();
+        let mut changed = false;
+        while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
+            match notice {
+                #[cfg(target_arch = "wasm32")]
+                Notice::Browser(event) => {
+                    match event.as_str() {
+                        "online" => self.focused(true),
+                        "session-changed" => {
+                            if !self.recovering() {
+                                self.expired();
+                            }
+                        }
+                        "installation" => {}
+                        "transfer-unconfirmed" => self.warn(
+                            "This station is ready. Scan the code again on your phone to finish pairing.",
+                        ),
+                        "installation-error" => self
+                            .warn("Couldn’t install Bubsie. Try again from your browser’s menu."),
+                        "storage-error" => {
+                            self.warn("Couldn’t read another tab’s unsaved entries. Try reloading.")
+                        }
+                        "recover" => {
+                            if self.owner.is_some() {
+                                match crate::browser::recover_pending() {
+                                    Ok(pending) => {
+                                        let mut ids: std::collections::HashSet<_> = self
+                                            .journal
+                                            .outbox
+                                            .iter()
+                                            .map(|entry| entry.id)
+                                            .collect();
+                                        self.journal.outbox.extend(
+                                            pending
+                                                .into_iter()
+                                                .filter(|entry| ids.insert(entry.id)),
+                                        );
+                                        self.persist();
+                                    }
+                                    Err(message) => self.warn(message),
+                                }
+                            }
+                        }
+                        "offline" => self.offline = true,
+                        "back" => {
+                            self.back();
+                        }
+                        url => self.open_link(url),
+                    }
+                    self.published = None;
+                    changed = true;
+                }
+                Notice::Stored(revision, success) => changed |= self.saved(revision, success),
+                #[cfg(any(target_os = "ios", target_os = "android"))]
+                Notice::AutofillOptions(id, options) => {
+                    if self.can_autofill()
+                        && let Some(offer) = self.autofill.as_ref().filter(|o| o.id == id)
+                        && let Some(engine) = &self.engine
+                    {
+                        offer.present(options, engine.inbox.clone());
+                    }
+                }
+                #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+                Notice::Autofilled(id, response) => {
+                    if self.can_autofill() && self.autofill.as_ref().is_some_and(|o| o.id == id) {
+                        self.submit(Request::FinishPasskey {
+                            register: false,
+                            response,
+                            nickname: None,
+                        });
+                        changed = true;
+                    }
+                }
+                Notice::Credential(result) => {
+                    if let Some(register) = self.credential.take() {
+                        match result {
+                            Ok(response) => self.submit(Request::FinishPasskey {
+                                register,
+                                response,
+                                nickname: self.fields.optional("nickname"),
+                            }),
+                            Err(message) => self.warn(message),
+                        }
+                        changed = true;
+                    }
+                }
+                Notice::Response(result) => {
+                    if let Some(request) = self.current.take() {
+                        match *result {
+                            Ok(reply) => {
+                                changed |= self.offline;
+                                self.offline = false;
+                                changed |= self.respond(request, reply, tx);
+                            }
+                            Err(error) => {
+                                self.failed(request, error);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+        if !self.can_autofill() {
+            self.autofill = None;
+        } else if self.autofill.is_none()
+            && (cfg!(target_arch = "wasm32") || self.fields.read("email").focused)
+            && let Some(engine) = &self.engine
+        {
+            self.autofill = Some(crate::platform::Autofill::start(
+                self.web.clone(),
+                engine.inbox.clone(),
+            ));
+        }
+        let scheme = match self.journal.prefs.theme {
+            Theme::Light => ColorScheme::Light,
+            Theme::Dark => ColorScheme::Dark,
+            Theme::Auto if dark_mode(Theme::Auto, self.now, false) => ColorScheme::Dark,
+            Theme::Auto => ColorScheme::System,
+        };
+        if self.appearance != Some(scheme) {
+            tx.set_color_scheme(scheme);
+            #[cfg(target_arch = "wasm32")]
+            crate::browser::appearance(match scheme {
+                ColorScheme::Light => "light",
+                ColorScheme::Dark => "dark",
+                _ => "light dark",
+            });
+            self.appearance = Some(scheme);
+            changed = true;
+        }
+        let hold = self.journal.prefs.station && self.owner.is_some();
+        if hold != self.hold_screen {
+            tx.set_keep_awake(hold);
+            self.hold_screen = hold;
+        }
+        if self.delete_until.is_some_and(|until| self.now >= until) {
+            self.delete_until = None;
+            changed = true;
+        }
+        if self.toast.as_ref().is_some_and(|t| self.now >= t.until) {
+            self.toast = None;
+            changed = true;
+        }
+        if self.now < previous - TimeDelta::seconds(2)
+            || self.now > previous + TimeDelta::minutes(1)
+        {
+            self.focused(true);
+        }
+        if let Some((id, deadline)) = self.waiting_for_recent
+            && self.now >= deadline
+        {
+            self.finish_recent(id);
+            self.offline = true;
+            changed = true;
+        }
+        if self.owner.is_some() && self.now >= self.next_refresh {
+            self.refresh();
+        }
+        if self.now >= self.next_poll {
+            changed |= self.poll_device();
+        }
+        self.dispatch();
+        let clock = self.visible_clock(previous);
+        let live = clock == Some(1)
+            || self.waiting_for_recent.is_some()
+            || self.redirect_deadline.is_some()
+            || self.toast.is_some()
+            || !self.journal.outbox.is_empty();
+        let seconds = if live { 1 } else { 10 };
+        tx.wake_after(Duration::from_millis(
+            (seconds * 1000 - self.now.timestamp_millis().rem_euclid(seconds * 1000)) as u64,
+        ));
+        #[cfg(target_arch = "wasm32")]
+        self.publish_location();
+        // Retry deadlines still wake the engine while static screens are idle.
+        changed
+            || clock.is_some_and(|interval| {
+                self.now.timestamp().div_euclid(interval)
+                    != previous.timestamp().div_euclid(interval)
+            })
+            || (self.now.timestamp().div_euclid(60) != previous.timestamp().div_euclid(60)
+                && self.today() != local_day(previous))
+    }
+
+    fn visible_clock(&self, previous: Instant) -> Option<i64> {
+        match self.page {
+            Page::Device if self.pairing.is_some() => Some(1),
+            Page::DeleteAccount | Page::DeletionCode
+                if self.deletion_resend_at.is_some_and(|end| end > previous) =>
+            {
+                Some(1)
+            }
+            Page::Mail
+                if self
+                    .last_link
+                    .as_ref()
+                    .is_some_and(|(_, end)| *end > previous) =>
+            {
+                Some(1)
+            }
+            Page::Entry | Page::Measurement(_) if self.delete_until.is_some() => Some(1),
+            Page::Entry
+            | Page::Home
+            | Page::Pump
+            | Page::Station
+            | Page::History
+            | Page::StationSettings => {
+                let running = self.journal.selected.is_some_and(|baby| {
+                    self.journal
+                        .recent
+                        .get(&baby)
+                        .is_some_and(|events| events.iter().any(|e| e.running()))
+                        || self.journal.outbox.iter().any(|item| {
+                            let e = item.change.event();
+                            e.baby_id == baby && e.running()
+                        })
+                });
+                Some(if running { 1 } else { 10 })
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+    fn can_autofill(&self) -> bool {
+        self.page == Page::Login
+            && self.owner.is_none()
+            && !self.busy()
+            && !self.advanced
+            && self.login_server() == &self.web
+    }
+
+    fn poll_device(&mut self) -> bool {
+        self.next_poll = self.now + TimeDelta::seconds(3);
+        if self.page == Page::Device
+            && let Some(link) = &self.pairing
+        {
+            if self.now >= link.expires_at {
+                self.pairing = None;
+                self.warn("This code expired. Request another code.");
+                return true;
+            }
+            self.enqueue(Request::Poll(link.code.clone()));
+        }
+        if self.page == Page::Redirect
+            && let Some(deadline) = self.redirect_deadline
+        {
+            if self.now >= deadline {
+                self.redirect_deadline = None;
+                self.warn("Your station didn’t connect. Check the address and try again.");
+                return true;
+            }
+            if let Some(code) = self.code() {
+                self.enqueue(Request::CheckRedirect(code));
+            }
+        }
+        false
+    }
+
+    pub fn focused(&mut self, focused: bool) {
+        if focused {
+            self.next_refresh = self.now;
+            self.next_send = self.now;
+            self.next_poll = self.now;
+        }
+    }
+
+    pub fn refresh(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        crate::browser::recover();
+        self.next_refresh = self.now + TimeDelta::seconds(30);
+        if let Some(baby) = self.journal.selected {
+            self.enqueue(Request::Recent(baby));
+            if self.page == Page::Growth {
+                self.enqueue(Request::Growth(baby));
+            }
+            if self.page == Page::History && !self.reading {
+                self.fetch_range();
+            }
+        }
+        self.enqueue(Request::Profile);
+    }
+
+    pub fn retry(&mut self, id: Option<Id>) {
+        self.error = None;
+        self.next_send = self.now;
+        if self.recovering() {
+            self.persist();
+            return;
+        }
+        if self.page == Page::Loading && self.owner.is_none() {
+            if let Some(wake) = self.startup_wake.take() {
+                self.setup(wake);
+            } else {
+                self.submit(Request::Restore);
+            }
+            return;
+        }
+        self.journal.retry(id);
+        self.persist();
+        if self.owner.is_some() {
+            self.refresh();
+            if self.page == Page::Passkeys {
+                self.enqueue(Request::Passkeys);
+            }
+        }
+    }
+
+    fn saved(&mut self, revision: u64, success: bool) -> bool {
+        if revision != self.revision {
+            return false;
+        }
+        self.saving = false;
+        let changed = self.unsaved == success;
+        self.unsaved = !success;
+        if self.recovering() && success {
+            self.journal.outbox.clear();
+            self.recovery_owner = None;
+            self.root(Page::Login);
+            self.warn(Error::Expired.message());
+            if let Some(link) = self.pending_link.take() {
+                self.open_link(&link);
+            }
+            return true;
+        }
+        changed || self.recovering() || self.page == Page::Loading
+    }
+
+    // Expiration can arrive from a background read before the file writer
+    // finishes. Hide the account immediately, but retain its unsaved outbox
+    // until the latest snapshot succeeds or the caregiver discards it.
+    fn expired(&mut self) {
+        let recovery = self
+            .owner
+            .take()
+            .filter(|_| (self.saving || self.unsaved) && !self.journal.outbox.is_empty());
+        let pending = std::mem::take(&mut self.journal.outbox);
+        self.signed_out();
+        if let Some(owner) = recovery {
+            self.page = Page::Loading;
+            self.recovery_owner = Some(owner);
+            self.journal.outbox = pending;
+            self.unsaved = !self.saving;
+        } else {
+            self.warn(Error::Expired.message());
+        }
+    }
+
+    pub(super) fn discard_recovery(&mut self) {
+        self.signed_out();
+        self.persist();
+    }
+
+    fn signed_out(&mut self) {
+        let engine = self.engine.take();
+        let web = self.web.clone();
+        let (saving, revision) = (self.saving, self.revision);
+        *self = Self {
+            engine,
+            web,
+            saving,
+            revision,
+            #[cfg(not(target_arch = "wasm32"))]
+            suspended: std::mem::take(&mut self.suspended),
+            hold_screen: self.hold_screen,
+            page: Page::Login,
+            ..Self::default()
+        };
+    }
+
+    fn show_profile(&mut self, profile: Profile) {
+        if self.owner.as_ref().is_none_or(|o| o.user != profile.me.id) {
+            return;
+        }
+        let old = self.journal.selected;
+        let family = profile.my_household.is_some();
+        let changed = self.journal.profile.as_ref() != Some(&profile);
+        let loading = self.page == Page::Loading;
+        self.journal.set_profile(profile);
+        if loading || old != self.journal.selected {
+            self.reset_ranges();
+            self.variants.clear();
+            self.amounts.clear();
+            self.cancel_station_note();
+            if !family {
+                self.root(Page::Family);
+            } else if self.journal.selected.is_none() {
+                self.root(Page::Family);
+                self.baby_form(None);
+            } else {
+                self.root(if self.journal.prefs.station {
+                    Page::Station
+                } else {
+                    Page::Home
+                });
+            }
+            if let Some(code) = self.join.take()
+                && !family
+            {
+                self.fields.set("join", code);
+                self.open(Page::Join);
+            } else if let Some(code) = self.approve.take() {
+                self.fields.set("code", code);
+                self.open(Page::Approve);
+            }
+        }
+        if let Some(baby) = self.journal.selected
+            && (loading || old != Some(baby))
+        {
+            self.begin_recent(baby);
+        }
+        if loading {
+            self.resume_destination();
+        }
+        if changed || loading {
+            self.persist();
+        }
+        if let Some(link) = self.pending_link.take() {
+            self.open_link(&link);
+        }
+    }
+
+    // Return whether this reply changes the UI. Most periodic reads are unchanged.
+    fn respond(&mut self, request: Request, reply: Reply, tx: &mut Tx) -> bool {
+        use Request as R;
+        match reply {
+            Reply::AccountDeleted { cleanup_failed } => {
+                self.signed_out();
+                self.root(Page::AccountDeleted);
+                if cleanup_failed {
+                    self.warn("Your account was deleted. Clear this device’s app or site data to remove any remaining local copies.");
+                }
+            }
+            Reply::SignedOut(web) => {
+                if matches!(request, R::SignOut) {
+                    self.signed_out();
+                    self.persist();
+                } else {
+                    self.root(Page::Login);
+                }
+                self.web = web;
+                if let Some(link) = self.pending_link.take() {
+                    self.open_link(&link);
+                }
+            }
+            Reply::SignedIn(owner, local) => {
+                let paired = matches!(request, R::FinishPairing(_));
+                self.advanced = false;
+                self.web = owner.server.web.clone();
+                self.owner = Some(owner);
+                #[cfg(target_arch = "wasm32")]
+                self.resume_browser_link(matches!(request, R::Verify(_)));
+                self.journal = local.journal;
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.suspended = local.suspended;
+                }
+                self.journal.prefs.station |= paired;
+                self.pairing = None;
+                self.requests.clear();
+                self.fields = Default::default();
+                self.root(Page::Loading);
+                if let Some(profile) = self.journal.profile.clone() {
+                    self.show_profile(profile);
+                } else {
+                    self.persist();
+                }
+                self.refresh();
+            }
+            Reply::ServerSaved(web) => {
+                if web != self.web {
+                    self.last_link = None;
+                    self.join = None;
+                    self.approve = None;
+                    self.destination = None;
+                    self.fields.set("link", "");
+                    self.fields.set("code", "");
+                    self.fields.set("join", "");
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.web = web;
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.preferred_server = (web != self.web).then_some(web);
+                }
+                self.advanced = false;
+                self.fields.set("server", "");
+                self.toast("Server saved", None);
+            }
+            Reply::Profile(profile) => {
+                if self.page != Page::Loading
+                    && self.pending_link.is_none()
+                    && self.journal.profile.as_ref() == Some(&profile)
+                {
+                    return false;
+                }
+                self.show_profile(profile);
+            }
+            Reply::Baby(baby) => {
+                let id = baby.id;
+                let adding = matches!(request, R::SaveBaby { id: None, .. });
+                if let Some(profile) = self.journal.profile.as_mut() {
+                    if let Some(entry) = profile.my_babies.iter_mut().find(|b| b.id == id) {
+                        *entry = baby;
+                    } else {
+                        profile.my_babies.push(baby);
+                    }
+                }
+                if adding {
+                    self.fields.setup = None;
+                    self.choose_baby(id);
+                    if let Some(email) = self.fields.optional("partner") {
+                        self.fields.set("invite", &email);
+                        self.submit(R::Invite(email));
+                    }
+                } else {
+                    self.back();
+                    self.persist();
+                }
+                self.enqueue(R::Profile);
+                self.toast(
+                    if adding {
+                        "Baby added"
+                    } else {
+                        "Profile updated"
+                    },
+                    None,
+                );
+            }
+            Reply::Device(link, web) => {
+                self.web = web;
+                if self.page == Page::Device {
+                    self.transfer = None;
+                    self.pairing = Some(link);
+                    self.next_poll = self.now + TimeDelta::seconds(3);
+                }
+            }
+            Reply::Pending => {}
+            Reply::Approved(tokens) => {
+                if let R::Poll(code) = request
+                    && self.waiting_for_station(&code)
+                {
+                    self.pairing = None;
+                    self.submit(R::FinishPairing(tokens));
+                }
+            }
+            Reply::Redirected(web) => {
+                if let R::Poll(code) = request {
+                    if self.waiting_for_station(&code) {
+                        self.pairing = None;
+                        self.transfer = Some(Transfer::Leave { to: web, code });
+                    }
+                    return true;
+                }
+                self.redirect_deadline = None;
+                if self.page != Page::Redirect {
+                    return false;
+                }
+                if let Some(code) = self.code() {
+                    let url = Self::pairing_url(&web, &code);
+                    if tx.open_url_same_tab_redacted(url.as_str()).is_err() {
+                        self.warn("Open your own Bubsie server and approve this code there.");
+                    } else {
+                        self.back();
+                        self.toast("Finish pairing on your own server", None);
+                    }
+                }
+            }
+            Reply::Passkey(options) => {
+                if let R::StartPasskey { register, .. } = request
+                    && let Some(engine) = &self.engine
+                {
+                    self.credential = Some(register);
+                    crate::platform::passkey(register, options, engine.inbox.clone());
+                }
+            }
+            Reply::Passkeys(keys) => self.passkeys = Some(keys),
+            Reply::Events(events) => match request {
+                R::Recent(id) => {
+                    self.next_send = self.now;
+                    if self
+                        .journal
+                        .profile
+                        .as_ref()
+                        .is_some_and(|p| p.my_babies.iter().any(|b| b.id == id))
+                    {
+                        if self.journal.recent.get(&id) != Some(&events) {
+                            self.reconcile_ranges(id, &events);
+                            self.journal.recent.insert(id, events);
+                            self.persist();
+                        } else if self.waiting_for_recent.is_none() {
+                            return false;
+                        }
+                        self.finish_recent(id);
+                    }
+                }
+                R::Range { baby, start, end }
+                    if !self.requests.iter().any(|r| matches!(r, R::Range { .. }))
+                        && Some(baby) == self.journal.selected =>
+                {
+                    self.range = Some(Period {
+                        baby,
+                        from: start,
+                        to: end,
+                        events,
+                    });
+                    self.reading = false;
+                    self.read_failed = false;
+                }
+                _ => {}
+            },
+            Reply::Written(saved) => {
+                if let R::Write(pending) = request
+                    && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
+                {
+                    for period in self
+                        .range
+                        .iter_mut()
+                        .chain(&mut self.cached_ranges)
+                        .filter(|p| p.baby == baby)
+                    {
+                        let item = saved
+                            .as_ref()
+                            .filter(|e| e.overlaps(period.from, period.to, self.now))
+                            .cloned();
+                        update_snapshot(&mut period.events, id, item);
+                    }
+                    self.persist();
+                }
+            }
+            Reply::Growth(mut items) => {
+                if let R::Growth(baby) = request
+                    && self
+                        .journal
+                        .profile
+                        .as_ref()
+                        .is_some_and(|p| p.my_babies.iter().any(|b| b.id == baby))
+                {
+                    let recovered = self.growth_failed.remove(&baby);
+                    items.retain(|m| m.baby_id == baby);
+                    items.sort_by_key(|m| std::cmp::Reverse(m.measured_at));
+                    if self.journal.growth.get(&baby) != Some(&items) {
+                        self.journal.growth.insert(baby, items);
+                        self.persist();
+                    } else {
+                        return recovered;
+                    }
+                }
+            }
+            Reply::Measurement(item) => {
+                let items = self.journal.growth.entry(item.baby_id).or_default();
+                items.retain(|m| m.id != item.id);
+                items.push(item);
+                items.sort_by_key(|m| std::cmp::Reverse(m.measured_at));
+                self.point = None;
+                self.persist();
+                self.back();
+                self.feedback(tx);
+                self.toast("Measurement saved", None);
+            }
+            Reply::Ok => self.completed(request),
+        }
+        true
+    }
+
+    fn waiting_for_station(&self, code: &str) -> bool {
+        self.page == Page::Device
+            && self.owner.is_none()
+            && self.pairing.as_ref().is_some_and(|p| p.code == code)
+    }
+
+    // The newest 100 entries are authoritative only as far back as the
+    // oldest start in a full response. Preserve older history between visits.
+    fn reconcile_ranges(&mut self, baby: Id, recent: &[crate::model::Event]) {
+        let floor = if recent.len() < 100 {
+            None
+        } else {
+            recent.last().map(|e| e.started_at)
+        };
+        let ids: std::collections::HashSet<_> = recent.iter().map(|e| e.id).collect();
+        for period in self
+            .range
+            .iter_mut()
+            .chain(&mut self.cached_ranges)
+            .filter(|p| p.baby == baby)
+        {
+            period.events.retain(|e| {
+                !ids.contains(&e.id) && floor.is_some_and(|start| e.started_at <= start)
+            });
+            period.events.extend(
+                recent
+                    .iter()
+                    .filter(|e| e.overlaps(period.from, period.to, self.now))
+                    .cloned(),
+            );
+        }
+    }
+
+    fn completed(&mut self, request: Request) {
+        use Request::*;
+        match request {
+            SendDeletionCode => {
+                self.fields.set("deletion", "");
+                self.deletion_resend_at = Some(self.now + TimeDelta::minutes(1));
+                if self.page == Page::DeletionCode {
+                    self.toast("Check your email for a new code", None);
+                } else {
+                    self.open(Page::DeletionCode);
+                }
+            }
+            SendLink(email) => {
+                #[cfg(target_arch = "wasm32")]
+                let _ = crate::browser::share_destination(&email);
+                self.fields.set("email", &email);
+                self.last_link = Some((email, self.now + TimeDelta::seconds(30)));
+                if self.page != Page::Mail {
+                    self.open(Page::Mail);
+                } else {
+                    self.toast("Another link is on its way", None);
+                }
+            }
+            CreateHousehold | Join(_) => {
+                self.join = None;
+                self.root(Page::Loading);
+                self.enqueue(Profile);
+            }
+            Invite(_) => {
+                self.fields.set("invite", "");
+                self.toast("Invitation sent", None);
+            }
+            Approve(_) => {
+                self.approve = None;
+                self.fields.set("code", "");
+                if !self.back() {
+                    self.root(Page::Loading);
+                    self.enqueue(Profile);
+                }
+                self.toast("Device paired", None);
+            }
+            Redirect { .. } => {
+                self.redirect_deadline = Some(self.now + TimeDelta::seconds(90));
+                self.next_poll = self.now;
+            }
+            DeleteMeasurement(id) => {
+                if let Some(baby) = self.journal.selected
+                    && let Some(items) = self.journal.growth.get_mut(&baby)
+                {
+                    items.retain(|m| m.id != id);
+                    self.point = None;
+                    self.persist();
+                }
+                self.back();
+                self.toast("Measurement removed", None);
+            }
+            Revoke(_) | FinishPasskey { register: true, .. } => {
+                if matches!(request, Revoke(_)) {
+                    self.back();
+                }
+                self.fields.set("nickname", "");
+                self.enqueue(Passkeys);
+                self.toast("Passkeys updated", None);
+            }
+            _ => {}
+        }
+    }
+
+    fn failed(&mut self, request: Request, error: Error) {
+        if let Request::Poll(code) = &request
+            && !self.waiting_for_station(code)
+        {
+            return;
+        }
+        if error == Error::Expired {
+            self.expired();
+            return;
+        }
+        self.offline = error == Error::Unavailable;
+        if let Request::Write(op) = request {
+            if matches!(error, Error::Unavailable | Error::Unauthorized) {
+                self.next_send = self.now + TimeDelta::seconds(15);
+            } else {
+                self.journal.reject(op.id, error.message());
+                self.persist();
+                if self.journal.outbox.iter().any(|p| p.id == op.id) {
+                    self.warn(if matches!(op.change, Change::Delete(_)) {
+                        "Couldn’t delete this entry. It’s back in the log."
+                    } else {
+                        "An entry needs your attention."
+                    });
+                }
+            }
+            return;
+        }
+        if let Request::Recent(id) = &request {
+            self.finish_recent(*id);
+        }
+        match request {
+            #[cfg(target_arch = "wasm32")]
+            Request::RegisterStation { .. } => self.transfer = None,
+            #[cfg(not(target_arch = "wasm32"))]
+            Request::MoveStation { .. } => self.transfer = None,
+            Request::DeleteAccount(_) => {
+                self.back();
+                self.fields.set("deletion", "");
+                if self.offline {
+                    self.warn("Couldn’t confirm deletion. Reconnect and check your account before trying again.");
+                    return;
+                }
+            }
+            Request::Range { .. } => {
+                if self
+                    .requests
+                    .iter()
+                    .any(|r| matches!(r, Request::Range { .. }))
+                {
+                    return;
+                }
+                self.read_failed = true;
+                self.reading = false;
+            }
+            Request::Poll(_) | Request::CheckRedirect(_) if !self.offline => {
+                self.pairing = None;
+                self.redirect_deadline = None;
+            }
+            Request::Growth(id) => {
+                self.growth_failed.insert(id);
+                return;
+            }
+            Request::Recent(_) | Request::Profile if self.page != Page::Loading && self.offline => {
+                return;
+            }
+            _ => {}
+        }
+        self.warn(error.message());
+    }
+}
+
+#[cfg(test)]
+#[path = "sync_tests.rs"]
+mod tests;

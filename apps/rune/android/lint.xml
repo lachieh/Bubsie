@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- The pinned Rune host compiles as source. It gates its isolated ApiNN
+         objects at the call sites, which lint cannot see inside the objects. -->
+    <issue id="NewApi">
+        <ignore regexp="[/\\]dev[/\\]rune[/\\]Rune(Activity|PhotoPicker|Share|ShareProvider|UserPresence|View)\.kt" />
+    </issue>
+    <!-- Rune uses OnBackInvokedDispatcher on 33+ and retains the legacy
+         onBackPressed method for 26-32. Bubsie registers dismissible surfaces. -->
+    <issue id="GestureBackNavigation">
+        <ignore path="**/dev/rune/RuneActivity.kt" />
+    </issue>
+</lint>

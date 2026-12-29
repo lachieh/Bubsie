@@ -17,9 +17,12 @@ export interface AuthTokens {
   user: AuthUser;
 }
 
-export const issueAuthTokens = async (user: AuthUser): Promise<AuthTokens> => {
+export const issueAuthTokens = async (
+  user: AuthUser,
+  store: Pick<typeof db, "insert"> = db
+): Promise<AuthTokens> => {
   const refreshToken = createRefreshToken();
-  await db.insert(refreshSessions).values({
+  await store.insert(refreshSessions).values({
     expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
     tokenHash: hashRefreshToken(refreshToken),
     userId: user.id,

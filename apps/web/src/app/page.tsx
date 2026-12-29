@@ -496,6 +496,25 @@ export default function Home() {
           <p>Bubsie. Built for tired parents.</p>
           <Link
             className="flex min-h-11 items-center font-semibold text-neutral-500 transition-colors hover:text-neutral-800"
+            href="/privacy"
+          >
+            Privacy policy
+          </Link>
+          <Link
+            className="flex min-h-11 items-center font-semibold text-neutral-500 transition-colors hover:text-neutral-800"
+            href="/account/delete"
+          >
+            Delete account
+          </Link>
+          {/* oxlint-disable-next-line nextjs/no-html-link-for-pages -- Rune loads a standalone HTML document. */}
+          <a
+            className="flex min-h-11 items-center font-semibold text-neutral-500 transition-colors hover:text-neutral-800"
+            href="/rune"
+          >
+            Open Bubsie with Rune
+          </a>
+          <Link
+            className="flex min-h-11 items-center font-semibold text-neutral-500 transition-colors hover:text-neutral-800"
             href="/auth/login"
           >
             Sign in to Bubsie

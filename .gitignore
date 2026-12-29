@@ -163,3 +163,7 @@ test-results/
 
 # Private deployment notes
 INFRA.md
+
+# Rune WebAssembly bundle and matching offline worker
+/apps/web/public/rune/pkg/
+/apps/web/public/rune-sw.js

@@ -53,30 +53,42 @@ const requireBabyAccess = async (
 
 // --- Household ---
 
+// The last caregiver deleting a family and a new caregiver joining it
+// must agree on who still belongs to it and which invite code is valid.
+const enterHousehold = (ctx: Context, inviteCode?: string) => {
+  const userId = requireAuth(ctx);
+  return ctx.db.transaction(async (tx) => {
+    const [user] = await tx
+      .select({ householdId: users.householdId })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
+    if (!user) throw notAuthenticated();
+    if (user.householdId) throw refuse("Already in a household");
+
+    const [household] =
+      inviteCode === undefined
+        ? await tx
+            .insert(households)
+            .values({ inviteCode: generateInviteCode() })
+            .returning()
+        : await tx
+            .select()
+            .from(households)
+            .where(eq(households.inviteCode, inviteCode))
+            .for("update");
+    if (!household) throw refuse("Invalid invite code");
+    await tx
+      .update(users)
+      .set({ householdId: household.id })
+      .where(eq(users.id, userId));
+    return household;
+  });
+};
+
 builder.mutationField("createHousehold", (t) =>
   t.field({
-    resolve: async (_root, _args, ctx) => {
-      const userId = requireAuth(ctx);
-
-      const [existingUser] = await ctx.db
-        .select({ householdId: users.householdId })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
-      if (existingUser?.householdId) throw refuse("Already in a household");
-
-      const [household] = await ctx.db
-        .insert(households)
-        .values({ inviteCode: generateInviteCode() })
-        .returning();
-
-      await ctx.db
-        .update(users)
-        .set({ householdId: household.id })
-        .where(eq(users.id, userId));
-
-      return household;
-    },
+    resolve: (_root, _args, ctx) => enterHousehold(ctx),
     type: HouseholdType,
   })
 );
@@ -86,30 +98,7 @@ builder.mutationField("joinHousehold", (t) =>
     args: {
       inviteCode: t.arg.string({ required: true }),
     },
-    resolve: async (_root, args, ctx) => {
-      const userId = requireAuth(ctx);
-
-      const [existingUser] = await ctx.db
-        .select({ householdId: users.householdId })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
-      if (existingUser?.householdId) throw refuse("Already in a household");
-
-      const [household] = await ctx.db
-        .select()
-        .from(households)
-        .where(eq(households.inviteCode, args.inviteCode))
-        .limit(1);
-      if (!household) throw refuse("Invalid invite code");
-
-      await ctx.db
-        .update(users)
-        .set({ householdId: household.id })
-        .where(eq(users.id, userId));
-
-      return household;
-    },
+    resolve: (_root, args, ctx) => enterHousehold(ctx, args.inviteCode),
     type: HouseholdType,
   })
 );
@@ -118,6 +107,7 @@ builder.mutationField("invitePartner", (t) =>
   t.field({
     args: {
       email: t.arg.string({ required: true }),
+      rune: t.arg.boolean({ required: false }),
     },
     resolve: async (_root, args, ctx) => {
       const { householdId } = await requireHousehold(ctx);
@@ -129,7 +119,7 @@ builder.mutationField("invitePartner", (t) =>
         .limit(1);
       if (!household) throw refuse("Household not found");
 
-      await invitePartner(args.email, household.inviteCode);
+      await invitePartner(args.email, household.inviteCode, args.rune ?? false);
       return true;
     },
     type: "Boolean",

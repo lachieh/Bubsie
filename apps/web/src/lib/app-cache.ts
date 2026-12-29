@@ -43,8 +43,10 @@ export const writeDevice = (
   }
 };
 
+export const clearMemory = () => memory.clear();
+
 export const clearAppCache = () => {
-  memory.clear();
+  clearMemory();
   if (typeof window === "undefined") return;
   try {
     for (const key of Object.keys(localStorage)) {

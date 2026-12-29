@@ -18,6 +18,10 @@ RUN --mount=type=secret,id=TURBO_TOKEN,env=TURBO_TOKEN \
     --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm turbo build --filter=@bubsie/api
 
+# Drizzle can generate owner-only directories. The non-root service must be
+# able to discover every migration, including those from a local checkout.
+RUN chmod -R a+rX packages/db/src/migrations
+
 FROM runner
 
 RUN addgroup --system --gid 1001 nodejs && \

@@ -84,6 +84,11 @@ jobs:
             esac
           done
 
+          # The Cargo app is outside the pnpm dependency graph.
+          if ! git diff --quiet "${{ github.event.before || 'HEAD^' }}" HEAD -- apps/rune; then
+            WEB=true
+          fi
+
           echo "api=$API" >> "$GITHUB_OUTPUT"
           echo "web=$WEB" >> "$GITHUB_OUTPUT"
           echo "API affected: $API, Web affected: $WEB"

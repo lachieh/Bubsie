@@ -6,6 +6,8 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { gqlRequest } from "@/lib/gql-request";
 
+import { AccountLinks } from "../../account-links";
+
 const JOIN_HOUSEHOLD = `
   mutation JoinHousehold($inviteCode: String!) {
     joinHousehold(inviteCode: $inviteCode) { id }
@@ -131,6 +133,7 @@ const JoinContent = () => {
           >
             No code? Set up a new family instead
           </Link>
+          <AccountLinks />
         </div>
       </div>
     </main>

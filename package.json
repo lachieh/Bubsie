@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "turbo dev",
-    "build": "turbo build",
+    "build": "pnpm rune:web && turbo build",
     "check": "ultracite check",
     "fix": "ultracite fix",
     "typecheck": "turbo typecheck",
@@ -19,6 +19,11 @@
     "docker:dev:down": "docker compose -f docker-compose.yml down",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
+    "rune:web": "node apps/rune/scripts/web.mjs",
+    "rune:dev": "pnpm rune:web && pnpm dev",
+    "rune:ios": "python3 apps/rune/scripts/ios.py",
+    "rune:testflight-link": "node apps/rune/scripts/testflight.mjs",
+    "rune:android": "cd apps/rune/android && ./gradlew assembleDebug",
     "icons": "node scripts/render-icons.mjs"
   },
   "devDependencies": {

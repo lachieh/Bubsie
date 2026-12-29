@@ -7,10 +7,14 @@
 /// queue requests: a second copy of the same intent here is what made the
 /// two disagree.
 
-// Bumped to v2 to evict the v1 cache, which served stale HTML referencing
-// content-hashed JS chunks that no longer exist after a deploy — leaving
-// returning users with a blank page until they hard-refreshed.
-const CACHE_NAME = "bubsie-v2";
+// Evict route prefetches that older workers stored alongside public assets.
+const CACHE_NAME = "bubsie-v3";
+const SIGN_IN_ASSETS = [
+  "/fonts/InstrumentSerif-Regular.ttf",
+  "/fonts/InstrumentSerif-Italic.ttf",
+  "/fonts/PlusJakartaSans.ttf",
+  "/icons/icon.svg",
+];
 
 // Where the previously deployed worker queued requests that failed offline.
 const LEGACY_QUEUES = ["bubsie-queue", "babytalk-queue"];
@@ -22,12 +26,18 @@ const LEGACY_PATH = "/queue";
 let apiUrl = null;
 let latestAuthorization = null;
 
-// Install: take over as soon as possible. We intentionally skip pre-caching
-// HTML routes — Next.js content-hashes its JS/CSS chunks per build, so a
-// pre-cached HTML page from an old build references chunks that 404 after
-// the next deploy.
-self.addEventListener("install", () => {
+// A navigation away from sign-in can stall in WebKit while the worker is
+// fetching fonts and icons for the old page. Warm them before taking control.
+self.addEventListener("install", (event) => {
   self.skipWaiting();
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(SIGN_IN_ASSETS))
+      .catch(() => {
+        // A missing asset must not block the worker or legacy queue recovery.
+      })
+  );
 });
 
 // Activate: clean old caches (the legacy queues stay until drained) and take
@@ -39,7 +49,12 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== CACHE_NAME && !LEGACY_QUEUES.includes(k))
+            .filter(
+              (k) =>
+                k !== CACHE_NAME &&
+                !k.startsWith("bubsie-rune-") &&
+                !LEGACY_QUEUES.includes(k)
+            )
             .map((k) => caches.delete(k))
         )
       )
@@ -47,70 +62,56 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Fetch strategies:
-// - Anything but GET (GraphQL mutations included): straight to the network
-// - GraphQL GETs: straight to the network
-// - HTML navigations: network-only (never cache — see CACHE_NAME comment)
-// - Hashed static assets (/_next/static/*): cache-first (immutable by hash)
-// - Everything else: network with cache fallback
+const cachedFile = (request) =>
+  caches.match(request, { cacheName: CACHE_NAME }).catch(() => undefined);
+
+const fetchAndStore = async (event) => {
+  const { request } = event;
+  const response = await fetch(request);
+  if (response.status === 200) {
+    const copy = response.clone();
+    event.waitUntil(
+      caches
+        .open(CACHE_NAME)
+        .then((cache) => cache.put(request, copy))
+        .catch(() => {
+          // Storage can be full or disabled. The online response still works.
+        })
+    );
+  }
+  return response;
+};
+
+// Leave navigation, Next.js route prefetches, Rune and API traffic to the
+// browser. Only cache the web app's public files and runtime configuration.
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET") return;
+  if (request.method !== "GET" || request.mode === "navigate") return;
 
   const url = new URL(request.url);
-  if (url.pathname.includes("/graphql")) return;
-
-  const isNavigation =
-    request.mode === "navigate" ||
-    request.destination === "document" ||
-    (request.headers.get("accept") || "").includes("text/html");
-
-  // HTML navigations: always go to the network. Caching HTML is unsafe with
-  // Next.js because the HTML embeds references to per-build, content-hashed
-  // chunk filenames; serving a stale HTML after a deploy points at chunks
-  // that have been removed from the server.
-  if (isNavigation) {
-    event.respondWith(fetch(request));
-    return;
-  }
-
-  const isHashedStatic = url.pathname.startsWith("/_next/static/");
-
-  // Hashed static assets are immutable, so cache-first is safe.
-  if (isHashedStatic) {
+  if (url.origin !== self.location.origin) return;
+  if (
+    url.pathname.startsWith("/_next/static/") ||
+    SIGN_IN_ASSETS.includes(url.pathname)
+  ) {
     event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((response) => {
-            if (response.status === 200) {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(request, clone);
-              });
-            }
-            return response;
-          })
-      )
+      cachedFile(request).then((cached) => cached || fetchAndStore(event))
     );
     return;
   }
 
-  // Everything else (icons, manifest, etc.): network, fall back to cache.
+  if (
+    url.pathname !== "/.well-known/config" &&
+    url.pathname !== "/manifest.json" &&
+    !url.pathname.startsWith("/icons/")
+  )
+    return;
+
+  // Check for changes before falling back to the offline copy.
   event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response.status === 200) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(request, clone);
-          });
-        }
-        return response;
-      })
-      .catch(() =>
-        caches.match(request).then((cached) => cached || Response.error())
-      )
+    fetchAndStore(event).catch(
+      async () => (await cachedFile(request)) || Response.error()
+    )
   );
 });
 

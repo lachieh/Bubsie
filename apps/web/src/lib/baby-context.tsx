@@ -31,6 +31,7 @@ import {
   adoptClosedTabs,
   resumeOutbox,
   dispatchOutbox as dispatch,
+  forgetOutbox,
   getOutboxState,
   getServerOutboxState,
   isOutboxDurable,
@@ -41,6 +42,8 @@ import {
 import { randomUUID } from "@/lib/random-uuid";
 import { retryUntil } from "@/lib/retry-until";
 import type { ToastPhase } from "@/lib/toast-copy";
+
+import { ACCOUNT_DELETED } from "../../public/rune/account-storage.js";
 
 /* ── Types ─────────────────────────────────────────────────── */
 
@@ -273,7 +276,16 @@ export const BabyContextProvider = ({
   }, [baby]);
 
   useLayoutEffect(() => {
-    startOutbox(currentUserId());
+    const owner = currentUserId();
+    startOutbox(owner);
+    const deleted = (event: StorageEvent) => {
+      if (owner && event.key === ACCOUNT_DELETED && event.newValue === owner) {
+        forgetOutbox();
+        window.location.replace("/");
+      }
+    };
+    window.addEventListener("storage", deleted);
+    return () => window.removeEventListener("storage", deleted);
   }, []);
 
   // Load events when baby is known

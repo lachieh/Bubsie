@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta
+      name="theme-color"
+      content="#f8f1e7"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#0e0b05"
+      media="(prefers-color-scheme: dark)"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="modulepreload" href="/rune/pkg/bubsie.js" />
+    <link rel="icon" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/rune/manifest.webmanifest" />
+    <title>Bubsie</title>
+    <style>
+      html {
+        color-scheme: light dark;
+        background: light-dark(#f8f1e7, #0e0b05);
+        color: light-dark(#28231e, #f5eadb);
+      }
+      body {
+        margin: 0;
+        font:
+          16px system-ui,
+          sans-serif;
+      }
+      #boot {
+        min-height: 100dvh;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 1rem;
+        padding-inline: 24px;
+        text-align: center;
+      }
+      a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot" role="status">
+      <img src="/icons/icon.svg" width="52" height="52" alt="Bubsie" />
+      <span id="message">Opening your log…</span>
+      <a hidden href="/auth/login">Use the web app</a>
+      <noscript>Enable JavaScript to use Bubsie.</noscript>
+    </div>
+    <script type="module" src="/rune/start.js"></script>
+  </body>
+</html>

@@ -19,14 +19,22 @@ mod slider;
 mod summary;
 mod timeline;
 mod timers;
+#[cfg(any(target_os = "android", test))]
+mod tokens;
 mod week;
 
 use crate::{
     app::{Confirm, Page, State},
     model::dark_mode,
 };
+#[cfg(any(target_os = "android", test))]
+pub(crate) use activity::{concise, running_name};
 use kit::*;
 use rune::{BackGestureEvent, Cx, El, LiveRegion, ScrollSpec, Tx, col, el, row};
+#[cfg(any(target_os = "android", test))]
+pub(crate) use summary::{detail, shape_count};
+#[cfg(any(target_os = "android", test))]
+pub(crate) use tokens::tokens;
 
 const STATUS_GAP: f32 = 6.;
 const MAX_COLUMN: f32 = 576.;

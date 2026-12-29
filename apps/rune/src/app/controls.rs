@@ -27,7 +27,7 @@ impl State {
         Some(format!("{:x}", hash.finish()))
     }
 
-    fn scope(&self, baby: &Baby) -> Option<String> {
+    pub(super) fn scope(&self, baby: &Baby) -> Option<String> {
         let owner = self.owner.as_ref()?;
         if !self.journal.recent.contains_key(&baby.id)
             || self.unsaved
@@ -39,7 +39,7 @@ impl State {
         self.control_scope(baby.id)
     }
 
-    fn timer(&self, events: &[Event], kind: Kind) -> Option<Event> {
+    pub(super) fn timer(&self, events: &[Event], kind: Kind) -> Option<Event> {
         events
             .iter()
             .find(|e| e.kind() == kind && e.running())
@@ -108,9 +108,13 @@ impl State {
 
     #[cfg(any(target_os = "android", test))]
     pub(crate) fn control(&mut self, command: &str) -> bool {
-        if command == "replay" {
+        // A widget asks to refresh when its saved copy is out of date.
+        if matches!(command, "replay" | "refresh") {
             self.wake_replay();
             return true;
+        }
+        if let Some((command, tap)) = command.split_once('?') {
+            return self.tap(command, tap);
         }
         let data = self.controls();
         let command = if let Some(stop) = command.strip_prefix("selected/") {
@@ -124,10 +128,7 @@ impl State {
         for kind in [Kind::Sleep, Kind::Feed, Kind::Pump, Kind::Diaper] {
             if data[kind.key()]["create"].as_str() == Some(command) {
                 let events = self.events();
-                if events
-                    .iter()
-                    .any(|e| e.kind() == kind && self.now - e.end(self.now) < TimeDelta::seconds(3))
-                {
+                if self.just_ended(&events, kind) {
                     return false;
                 }
                 let details = match kind {
@@ -149,7 +150,7 @@ impl State {
                     ),
                     _ => Details::inferred(kind, &events),
                 };
-                return self.start_segment(details);
+                return self.start_segment(Id::new_v4(), details);
             }
         }
         let Some(timers) = data["timers"].as_object() else {
@@ -242,13 +243,21 @@ impl State {
         false
     }
 
+    /// Two quick taps are one entry.
     #[cfg(any(target_os = "android", test))]
-    fn start_segment(&mut self, details: Details) -> bool {
+    pub(super) fn just_ended(&self, events: &[Event], kind: Kind) -> bool {
+        events
+            .iter()
+            .any(|e| e.kind() == kind && self.now - e.end(self.now) < TimeDelta::seconds(3))
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn start_segment(&mut self, id: Id, details: Details) -> bool {
         self.log(Event {
             version: None,
             logged_by_id: None,
             created_at: None,
-            id: Id::new_v4(),
+            id,
             baby_id: self.journal.selected.unwrap(),
             started_at: self.now,
             ended_at: details.instant().then_some(self.now),

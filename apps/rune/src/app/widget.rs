@@ -15,6 +15,7 @@ pub(crate) struct Widget {
     started: Option<i64>,
     sleeping: bool,
     feeding: bool,
+    home: super::home_widgets::Facts,
 }
 
 impl State {
@@ -71,6 +72,7 @@ impl State {
             started: timer.map(|e| e.started_at.timestamp_millis()),
             sleeping: running(Kind::Sleep).is_some(),
             feeding: running(Kind::Feed).is_some(),
+            home: self.home_widgets(&events)?,
         })
     }
 

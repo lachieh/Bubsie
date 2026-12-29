@@ -129,6 +129,9 @@ pub struct Journal {
     #[serde(skip_serializing_if = "HashSet::is_empty")]
     pub paused: HashSet<Id>,
     pub skipped_amounts: Vec<Id>,
+    #[cfg(any(target_os = "android", test))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undoable: Option<crate::app::Undoable>,
 }
 
 #[derive(Default)]

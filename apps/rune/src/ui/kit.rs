@@ -442,7 +442,7 @@ pub fn brand_icon(size: f32) -> El {
     icon(OwnedIcon::from_parts("bubsie", 512., body), size).a11y_hidden()
 }
 
-static ICONS: LazyLock<HashMap<String, [OwnedIcon; 3]>> = LazyLock::new(|| {
+pub(super) static ICON_PATHS: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     let mut paths: HashMap<String, String> =
         serde_json::from_str(include_str!("../../../web/src/components/icon-paths.json"))
             .expect("Bubsie icon paths");
@@ -484,20 +484,29 @@ static ICONS: LazyLock<HashMap<String, [OwnedIcon; 3]>> = LazyLock::new(|| {
         ("share", "M12 3v12M7 8l5-5 5 5M5 11H4v10h16V11h-1"),
         ("mail", "M3 5h18v14H3zM3 6l9 7 9-7"),
         (
+            "lock",
+            "M8 11h8a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3zM8 11V8a4 4 0 0 1 8 0v3",
+        ),
+        ("undo", "M8.5 5L4.5 9l4 4M5 9h9.5a5 5 0 0 1 0 10H10"),
+        (
             "user",
             "M7 8a5 5 0 1 1 10 0 5 5 0 1 1-10 0M3 21c0-8 18-8 18 0",
         ),
     ] {
         paths.insert(name.into(), path.into());
     }
-    paths.into_iter().map(|(name, path)| {
+    paths
+});
+
+static ICONS: LazyLock<HashMap<String, [OwnedIcon; 3]>> = LazyLock::new(|| {
+    ICON_PATHS.iter().map(|(name, path)| {
         let icons = [1.5, 1.75, 2.].map(|weight| {
             let body = format!(
                 r#"<path d="{path}" fill="none" stroke="currentColor" stroke-width="{weight}" stroke-linecap="round" stroke-linejoin="round"/>"#
             );
             OwnedIcon::from_parts(format!("bubsie-{name}-{weight}"), 24., body)
         });
-        (name, icons)
+        (name.clone(), icons)
     }).collect()
 });
 

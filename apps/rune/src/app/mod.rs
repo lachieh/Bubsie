@@ -804,4 +804,10 @@ fn valid_email(email: &str) -> bool {
 }
 
 #[cfg(any(test, target_os = "android"))]
+mod home_widgets;
+#[cfg(any(test, target_os = "android"))]
 mod widget;
+#[cfg(any(test, target_os = "android"))]
+pub use home_widgets::Undoable;
+#[cfg(any(test, target_os = "android"))]
+pub(crate) use home_widgets::present;

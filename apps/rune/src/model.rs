@@ -430,27 +430,7 @@ impl Event {
     }
 
     pub fn recency(&self, now: Instant) -> String {
-        if self.kind() == Kind::Sleep {
-            let Some(woke_at) = self.ended_at else {
-                return "Asleep now".into();
-            };
-            return match (now - woke_at).num_minutes() {
-                ..=0 => "Just woke".into(),
-                minutes => format!("Awake {}", duration(TimeDelta::minutes(minutes))),
-            };
-        }
-        if self.running() {
-            return if self.kind() == Kind::Pump {
-                "Pumping now"
-            } else {
-                "Feeding now"
-            }
-            .into();
-        }
-        match (now - self.started_at).num_minutes() {
-            ..=0 => "Just now".into(),
-            minutes => format!("{} ago", duration(TimeDelta::minutes(minutes))),
-        }
+        recency(self.kind(), self.started_at, self.effective_end(), now)
     }
 
     pub fn description(&self, prefs: &Preferences) -> String {
@@ -465,6 +445,23 @@ impl Event {
         }
         parts.retain(|p| !p.is_empty());
         parts.join(" · ")
+    }
+}
+
+pub fn recency(kind: Kind, started: Instant, ended: Option<Instant>, now: Instant) -> String {
+    let ago = |time: Instant| (now - time).num_minutes();
+    match (kind, ended) {
+        (Kind::Sleep, None) => "Asleep now".into(),
+        (Kind::Sleep, Some(woke_at)) => match ago(woke_at) {
+            ..=0 => "Just woke".into(),
+            minutes => format!("Awake {}", duration(TimeDelta::minutes(minutes))),
+        },
+        (Kind::Pump, None) => "Pumping now".into(),
+        (_, None) => "Feeding now".into(),
+        _ => match ago(started) {
+            ..=0 => "Just now".into(),
+            minutes => format!("{} ago", duration(TimeDelta::minutes(minutes))),
+        },
     }
 }
 
@@ -626,9 +623,11 @@ pub fn growth_age(days: i64) -> String {
     }
 }
 
+pub const DAYTIME: std::ops::Range<u32> = 7..20;
+
 pub fn dark_mode(theme: Theme, now: Instant, system_dark: bool) -> bool {
     match theme {
-        Theme::Auto => system_dark || !(7..20).contains(&now.with_timezone(&Local).hour()),
+        Theme::Auto => system_dark || !DAYTIME.contains(&now.with_timezone(&Local).hour()),
         Theme::Dark => true,
         Theme::Light => false,
     }

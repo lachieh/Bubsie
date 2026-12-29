@@ -248,3 +248,29 @@ fn sync_widget(inbox: &Inbox, snapshot: &str, allow_commands: bool) -> Option<St
     }
     result.ok().flatten()
 }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bubsie_mobile_WidgetCore_tokens<'a>(
+    env: JNIEnv<'a>,
+    _: JObject<'a>,
+) -> JString<'a> {
+    env.new_string(crate::ui::tokens()).unwrap_or_default()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bubsie_mobile_WidgetCore_present<'a>(
+    mut env: JNIEnv<'a>,
+    _: JObject<'a>,
+    facts: JString<'a>,
+    now: i64,
+    seen: i64,
+    hidden: jni::sys::jboolean,
+) -> JString<'a> {
+    let facts: Option<String> = if facts.is_null() {
+        None
+    } else {
+        env.get_string(&facts).ok().map(Into::into)
+    };
+    let view = crate::app::present(facts.as_deref(), now, seen, hidden != 0);
+    env.new_string(view).unwrap_or_default()
+}

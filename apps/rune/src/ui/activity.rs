@@ -107,7 +107,15 @@ fn today(s: &State, p: Paint, events: &[Event], height: f32) -> El {
     }
 }
 
-pub(super) fn concise(details: &Details) -> String {
+pub(crate) fn running_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Sleep => "Asleep",
+        Kind::Pump => "Pumping",
+        _ => "Feeding",
+    }
+}
+
+pub(crate) fn concise(details: &Details) -> String {
     match details {
         Details::Feed {
             feed: Feed::Breast { side },
@@ -163,11 +171,7 @@ fn quick_action(s: &State, p: Paint, kind: Kind, events: &[Event], station: bool
     let suggested = s.suggested(kind, events);
     let variant = concise(&suggested);
     let name = if active {
-        match kind {
-            Kind::Sleep => "Asleep",
-            Kind::Pump => "Pumping",
-            _ => "Feeding",
-        }
+        running_name(kind)
     } else {
         kind.label()
     };

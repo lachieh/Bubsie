@@ -196,7 +196,7 @@ fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
     serde_json::from_value(value).map_err(|_| BAD_REPLY)
 }
 
-fn event(mut value: Value) -> Result<Event> {
+pub(crate) fn event(mut value: Value) -> Result<Event> {
     let metadata = value["metadata"].as_str().ok_or(BAD_REPLY)?;
     value["metadata"] = serde_json::from_str(metadata).map_err(|_| BAD_REPLY)?;
     parse(value)
@@ -804,7 +804,24 @@ impl Api {
                     Change::Edit { .. } => (EDIT, "updateEvent"),
                     Change::Delete(_) => (DELETE, "deleteEvent"),
                 };
-                let value = self.authorized(query, pending.change.variables()).await?[key].take();
+                let mut value = match self
+                    .authorized(query, pending.change.sync_variables(chrono::Utc::now()))
+                    .await
+                {
+                    Err(Error::Validation(message))
+                        if key == "logEvent"
+                            && message.starts_with(
+                                "Unknown argument \"queuedMs\" on field \"Mutation.logEvent\"",
+                            ) =>
+                    {
+                        let legacy = CREATE
+                            .replace("$queuedMs:Float,", "")
+                            .replace("queuedMs:$queuedMs,", "");
+                        self.authorized(&legacy, pending.change.variables()).await?
+                    }
+                    result => result?,
+                };
+                let value = value[key].take();
                 if key == "deleteEvent" {
                     if value != true {
                         return Err(BAD_REPLY);

@@ -37,23 +37,23 @@ const EDIT_BABY: &str = "mutation($id:String!,$name:String!,$birthDate:String!,$
 }";
 
 const RECENT: &str = "query($babyId:String!){
-    recentEvents(babyId:$babyId,limit:100){id babyId type startedAt endedAt metadata}
+    recentEvents(babyId:$babyId,limit:100){id babyId loggedById createdAt type startedAt endedAt metadata}
 }";
 const RANGE: &str = "query($babyId:String!,$start:String!,$end:String!){
-    eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id babyId type startedAt endedAt metadata}
+    eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id babyId loggedById createdAt type startedAt endedAt metadata}
 }";
-const CREATE: &str = "mutation($id:String!,$babyId:String!,$type:EventType!,$startedAt:String!,$endedAt:String,
+const CREATE: &str = "mutation($id:String!,$babyId:String!,$queuedMs:Float,$type:EventType!,$startedAt:String,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
-    logEvent(id:$id,babyId:$babyId,type:$type,startedAt:$startedAt,endedAt:$endedAt,
+    logEvent(id:$id,babyId:$babyId,queuedMs:$queuedMs,type:$type,startedAt:$startedAt,endedAt:$endedAt,
         feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
-        id babyId type startedAt endedAt metadata
+        id babyId loggedById createdAt type startedAt endedAt metadata
     }
 }";
 const EDIT: &str = "mutation($id:String!,$startedAt:String,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
     updateEvent(id:$id,startedAt:$startedAt,endedAt:$endedAt,
         feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
-        id babyId type startedAt endedAt metadata
+        id babyId loggedById createdAt type startedAt endedAt metadata
     }
 }";
 const DELETE: &str = "mutation($id:String!){deleteEvent(id:$id)}";

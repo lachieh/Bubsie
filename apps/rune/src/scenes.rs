@@ -348,6 +348,8 @@ pub fn today(s: &mut State) {
         ] {
             let start = offset - TimeDelta::minutes(minutes);
             events.push(Event {
+                logged_by_id: None,
+                created_at: None,
                 id: Id::from_u128(100 + events.len() as u128),
                 baby_id,
                 started_at: start,
@@ -419,6 +421,8 @@ pub fn nap(s: &mut State) {
             start += TimeDelta::seconds(7);
         }
         events.push(Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::from_u128(400 + events.len() as u128),
             baby_id,
             started_at: start,
@@ -471,6 +475,8 @@ fn history(s: &mut State, view: History, full: bool) {
             ] {
                 let started_at = s.now - TimeDelta::minutes(i64::from(day * 1440 + minutes));
                 events.push(Event {
+                    logged_by_id: None,
+                    created_at: None,
                     id: Id::from_u128(400 + events.len() as u128),
                     baby_id,
                     started_at,

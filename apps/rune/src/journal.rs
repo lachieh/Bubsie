@@ -45,6 +45,19 @@ impl Change {
         vars
     }
 
+    pub fn sync_variables(&self, now: Instant) -> Value {
+        let mut vars = self.variables();
+        if let Self::Create(event) = self
+            && let Some(created) = event.created_at
+        {
+            vars["queuedMs"] = json!((now - created).num_milliseconds().max(0));
+            if event.details.instant() && event.started_at == created {
+                vars["startedAt"] = Value::Null;
+            }
+        }
+        vars
+    }
+
     fn apply(&self, events: &mut HashMap<Id, Event>) {
         match self {
             Self::Create(e) => {
@@ -196,6 +209,13 @@ impl Journal {
     }
 
     pub fn visible(&self, baby: Id, snapshot: &[Event]) -> Vec<Event> {
+        if self
+            .profile
+            .as_ref()
+            .is_some_and(|profile| !profile.my_babies.iter().any(|b| b.id == baby))
+        {
+            return vec![];
+        }
         let mut by_id: HashMap<_, _> = snapshot
             .iter()
             .filter(|e| e.baby_id == baby)

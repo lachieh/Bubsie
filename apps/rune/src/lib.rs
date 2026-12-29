@@ -2,6 +2,9 @@
 
 mod api;
 mod app;
+pub mod assistant;
+#[cfg(test)]
+mod assistant_tests;
 mod engine;
 mod forms;
 mod journal;

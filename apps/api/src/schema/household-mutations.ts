@@ -274,6 +274,7 @@ builder.mutationField("logEvent", (t) =>
       id: t.arg.string({ required: false }),
       noteMeta: t.arg({ required: false, type: NoteMetadataInput }),
       pumpMeta: t.arg({ required: false, type: PumpMetadataInput }),
+      queuedMs: t.arg.float({ required: false }),
       sleepMeta: t.arg({ required: false, type: SleepMetadataInput }),
       startedAt: t.arg.string({ required: false }),
       type: t.arg({ required: true, type: EventTypeEnum }),
@@ -286,10 +287,18 @@ builder.mutationField("logEvent", (t) =>
         const { householdId, userId } = await requireHousehold(ctx, tx);
         await requireBabyAccess({ ...ctx, db: tx }, args.babyId, householdId);
 
+        const queuedMs = args.queuedMs ?? 0;
+        const receivedAt = Date.now();
+        if (
+          !Number.isSafeInteger(queuedMs) ||
+          queuedMs < 0 ||
+          queuedMs > receivedAt
+        ) {
+          throw refuse("Invalid time waiting to sync");
+        }
+        const createdAt = new Date(receivedAt - queuedMs);
         const metadata = buildMetadata(args.type, args);
-        const startedAt = args.startedAt
-          ? new Date(args.startedAt)
-          : new Date();
+        const startedAt = args.startedAt ? new Date(args.startedAt) : createdAt;
         const endedAt = normalizeEventEndTime(
           args.type,
           startedAt,
@@ -300,6 +309,7 @@ builder.mutationField("logEvent", (t) =>
           .insert(events)
           .values({
             babyId: args.babyId,
+            createdAt,
             endedAt,
             loggedById: userId,
             metadata,

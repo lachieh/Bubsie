@@ -17,6 +17,8 @@ the keyboard. Use [src/platform](src/platform) and the native hosts for
 OS integrations. Send their actions through [src/app](src/app) so they
 follow the same validation, offline saving and sync rules as the screens.
 
+See [Caregiver queries](ASSISTANT.md) for spoken answers, handovers and undo.
+
 Run the commands below from the repository root. Use a current stable Rust
 toolchain (1.99 or newer) with rustup. Cargo pins Rune and its dependencies in
 `Cargo.lock`. The first build fetches the pinned Git revision.

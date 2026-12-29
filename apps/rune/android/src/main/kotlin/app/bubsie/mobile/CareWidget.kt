@@ -5,12 +5,11 @@ import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.appwidget.AppWidgetProviderInfo
 import android.content.BroadcastReceiver
-import android.content.IntentFilter
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -18,21 +17,14 @@ import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicReference
 
-private val pending = AtomicReference<String?>()
 private fun Context.store() = getSharedPreferences("care-widget", Context.MODE_PRIVATE)
 private fun Context.locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
 class WidgetAction : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val data = intent.data
-        val prefs = store()
-        if (state == null && !locked() && data != null && data.host == prefs.getString("generation", "")) {
-            val scope = JSONObject(prefs.getString("snapshot", "{}")!!).optString("scope")
-            pending.compareAndSet(null, "${data.lastPathSegment}\n$scope")
-        }
+        if (state == null) intent.data?.let { CareWidget.accept(this, it) }
         startActivity(Intent(this, BubsieActivity::class.java))
         finish()
     }
@@ -49,6 +41,15 @@ class CareWidget : AppWidgetProvider() {
 
     companion object {
         private var listening = false
+        private val commands = WidgetCommands()
+
+        @Synchronized
+        fun accept(context: Context, data: Uri) {
+            val prefs = context.store()
+            if (context.locked() || data.host != prefs.getString("generation", "")) return
+            val scope = JSONObject(prefs.getString("snapshot", "{}")!!).optString("scope")
+            commands.offer(data.lastPathSegment ?: return, scope, SystemClock.elapsedRealtime())
+        }
 
         @Synchronized
         fun observe(context: Context) {
@@ -73,23 +74,40 @@ class CareWidget : AppWidgetProvider() {
             }
         }
 
+        @Synchronized
         fun exchange(context: Context, snapshot: String): String? {
             val prefs = context.store()
             val value = snapshot.takeIf { it.startsWith("{") } ?: "{}"
             if (prefs.getString("snapshot", null) != value) {
-                val generation = UUID.randomUUID().toString()
-                prefs.edit().putString("snapshot", value).putString("generation", generation).apply()
+                val oldScope = JSONObject(prefs.getString("snapshot", "{}")!!).optString("scope")
+                val generation = if (oldScope == JSONObject(value).optString("scope")) {
+                    prefs.getString("generation", null) ?: UUID.randomUUID().toString()
+                } else UUID.randomUUID().toString()
+                prefs.edit().putString("snapshot", value).putString("generation", generation)
+                    .putLong("observed", System.currentTimeMillis()).apply()
                 refresh(context)
             }
-            return pending.getAndSet(null)?.takeUnless { context.locked() }
+            return commands.take(context.locked(), SystemClock.elapsedRealtime())
         }
 
+        @Synchronized
         private fun render(context: Context, manager: AppWidgetManager, id: Int, hide: Boolean = false) {
             observe(context)
             val prefs = context.store()
             val snapshot = JSONObject(prefs.getString("snapshot", "{}")!!)
             val category = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)
-            val privateMode = hide || category != AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN || context.locked()
+            val views = buildViews(
+                context, snapshot, prefs.getString("generation", "").orEmpty(),
+                prefs.getLong("observed", 0), category, hide || context.locked()
+            )
+            manager.updateAppWidget(id, views)
+        }
+
+        internal fun buildViews(
+            context: Context, snapshot: JSONObject, generation: String,
+            observed: Long, category: Int, locked: Boolean
+        ): RemoteViews {
+            val showDetails = WidgetPolicy.showDetails(category, locked)
             val views = RemoteViews(context.packageName, R.layout.care_widget)
             val open = PendingIntent.getActivity(context, 0, Intent(context, BubsieActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.panel, open)
@@ -102,8 +120,12 @@ class CareWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.actions, View.GONE)
             views.setViewVisibility(R.id.timer, View.GONE)
             views.setChronometer(R.id.timer, 0, null, false)
-            if (snapshot.has("scope")) {
-                val generation = prefs.getString("generation", "")
+            // Stopping a reused Chronometer leaves its last formatted text in the host.
+            views.setTextViewText(R.id.timer, "")
+            for (button in listOf(R.id.change, R.id.start, R.id.nap)) {
+                views.setOnClickPendingIntent(button, null)
+            }
+            if (snapshot.has("scope") && showDetails) {
                 fun button(view: Int, action: String) {
                     val intent = Intent(context, WidgetAction::class.java)
                         .setData(Uri.parse("bubsie-widget://$generation/$action"))
@@ -114,21 +136,23 @@ class CareWidget : AppWidgetProvider() {
                 button(R.id.start, "feed")
                 val sleeping = snapshot.getBoolean("sleeping")
                 button(R.id.nap, if (sleeping) "wake" else "sleep")
-                if (!privateMode) {
-                    views.setTextViewText(R.id.baby, snapshot.getString("name"))
-                    views.setTextViewText(R.id.feed, context.getString(R.string.widget_feed, snapshot.getString("feed")))
-                    views.setTextViewText(R.id.diaper, context.getString(R.string.widget_diaper, snapshot.getString("diaper")))
-                    views.setTextViewText(R.id.sleep, context.getString(R.string.widget_sleep, snapshot.getString("sleep")))
-                    if (sleeping) views.setTextViewText(R.id.nap, context.getString(R.string.widget_stop))
-                    if (snapshot.getBoolean("feeding")) views.setViewVisibility(R.id.start, View.GONE)
-                    if (!snapshot.isNull("started")) {
-                        val elapsed = System.currentTimeMillis() - snapshot.getLong("started")
-                        views.setViewVisibility(R.id.timer, View.VISIBLE)
-                        views.setChronometer(R.id.timer, SystemClock.elapsedRealtime() - elapsed, snapshot.getString("timer") + "  %s", true)
-                    }
+                views.setTextViewText(R.id.baby, snapshot.getString("name"))
+                views.setTextViewText(R.id.feed, context.getString(R.string.widget_feed, snapshot.getString("feed")))
+                views.setTextViewText(R.id.diaper, context.getString(R.string.widget_diaper, snapshot.getString("diaper")))
+                views.setTextViewText(R.id.sleep, context.getString(R.string.widget_sleep, snapshot.getString("sleep"), snapshot.optString("observed", "—")))
+                if (sleeping) views.setTextViewText(R.id.nap, context.getString(R.string.widget_stop))
+                if (snapshot.getBoolean("feeding")) views.setViewVisibility(R.id.start, View.GONE)
+                val now = System.currentTimeMillis()
+                val started = snapshot.optLong("started")
+                if (WidgetPolicy.showTimer(started, observed, now)) {
+                    val elapsed = now - started
+                    views.setViewVisibility(R.id.timer, View.VISIBLE)
+                    val format = snapshot.getString("timer") + "  %s"
+                    views.setString(R.id.timer, "setFormat", format)
+                    views.setChronometer(R.id.timer, SystemClock.elapsedRealtime() - elapsed, format, true)
                 }
             }
-            manager.updateAppWidget(id, views)
+            return views
         }
     }
 }

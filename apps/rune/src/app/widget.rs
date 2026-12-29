@@ -1,15 +1,16 @@
 use super::State;
-use crate::model::{Kind, clock, day_label, duration, local_day};
+use crate::model::{Kind, clock, duration, local_day};
 use crate::reports::Summary;
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub(super) struct Widget {
+pub(crate) struct Widget {
     pub scope: String,
     name: String,
     feed: String,
     diaper: String,
     sleep: String,
+    observed: String,
     timer: String,
     started: Option<i64>,
     sleeping: bool,
@@ -17,7 +18,7 @@ pub(super) struct Widget {
 }
 
 impl State {
-    pub(super) fn widget(&self) -> Option<Widget> {
+    pub(crate) fn widget(&self) -> Option<Widget> {
         let owner = self.owner.as_ref()?;
         let baby = self.baby()?;
         if !self.ready()
@@ -34,13 +35,9 @@ impl State {
                 || "—".into(),
                 |e| {
                     let day = local_day(e.started_at);
-                    let prefix = if day == self.today() {
-                        String::new()
-                    } else {
-                        format!("{} ", day_label(day, self.today()))
-                    };
                     format!(
-                        "{prefix}{} · {}",
+                        "{} {} · {}",
+                        day.format("%b %-d"),
                         clock(e.started_at),
                         e.details.summary(&self.journal.prefs)
                     )
@@ -59,6 +56,7 @@ impl State {
         let sleep = Summary::day(self.today(), &events, self.now).sleep;
         Some(Widget {
             scope,
+            observed: format!("{} {}", self.today().format("%b %-d"), clock(self.now)),
             name: baby.name.clone(),
             feed: recent(Kind::Feed),
             diaper: recent(Kind::Diaper),
@@ -74,7 +72,11 @@ impl State {
         })
     }
 
-    pub(super) fn widget_action(&mut self, scope: &str, action: &str) -> bool {
+    pub(super) fn widget_loading(&self) -> bool {
+        self.page == super::Page::Loading || self.waiting_for_recent.is_some()
+    }
+
+    pub(crate) fn widget_action(&mut self, scope: &str, action: &str) -> bool {
         let Some(view) = self.widget().filter(|v| v.scope == scope) else {
             return false;
         };

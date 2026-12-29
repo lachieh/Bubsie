@@ -319,7 +319,7 @@ impl State {
             changed |= self.poll_device();
         }
         #[cfg(target_os = "android")]
-        if self.page != Page::Loading
+        if !self.widget_loading()
             && (changed || self.now.timestamp() != previous.timestamp() || self.saving)
         {
             let snapshot = serde_json::to_string(&self.widget()).unwrap_or_default();

@@ -1,6 +1,6 @@
 <resources>
     <string name="widget_private">Unlock and open Bubsie to see activity</string>
-    <string name="widget_sleep">Sleep today · %1$s</string>
+    <string name="widget_sleep">Sleep · %1$s as of %2$s</string>
     <string name="widget_feed">Feed · %1$s</string>
     <string name="widget_diaper">Diaper · %1$s</string>
     <string name="widget_start">Feed</string>

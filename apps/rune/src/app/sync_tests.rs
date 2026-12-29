@@ -662,3 +662,19 @@ fn widget_controls_only_the_displayed_sleep() {
             .any(|e| e.kind() == Kind::Feed && e.running())
     );
 }
+
+#[test]
+fn widget_waits_for_recent_and_dates_cached_totals() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    let before = serde_json::to_value(s.widget().unwrap()).unwrap();
+    s.begin_recent(baby);
+    assert!(s.widget_loading());
+    s.finish_recent(baby);
+    assert!(!s.widget_loading());
+    s.now += TimeDelta::days(1);
+    let after = serde_json::to_value(s.widget().unwrap()).unwrap();
+    assert_ne!(before["observed"], after["observed"]);
+    assert_eq!(before["feed"], after["feed"]);
+    assert_eq!(before["diaper"], after["diaper"]);
+}

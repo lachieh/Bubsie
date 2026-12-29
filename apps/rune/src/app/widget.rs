@@ -85,7 +85,9 @@ impl State {
         let controls = self.controls();
         let start = |key: &str| {
             let timer = &controls[key];
-            timer["create"].as_str().or_else(|| timer["toggle"].as_str())
+            timer["create"]
+                .as_str()
+                .or_else(|| timer["toggle"].as_str())
         };
         let command = match action {
             "diaper" => controls["diaper"]["create"].as_str(),

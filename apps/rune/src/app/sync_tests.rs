@@ -1286,3 +1286,233 @@ fn archived_writes_sleep_until_their_child_returns() {
     assert!(s.replay_pending());
     assert_eq!(s.journal.ready(s.now).unwrap().id, pending.id);
 }
+
+mod ios_bridge {
+    use super::*;
+    use crate::app::shortcuts::bridge::{poll, reply, submit, test_bridge};
+
+    fn start(s: &mut State, id: u64, action: &str, value: &str) {
+        submit(id, action, value);
+        assert!(!poll(s, false));
+        assert!(s.requests.iter().any(|r| matches!(r, Request::Profile)));
+        assert!(s.requests.iter().any(|r| matches!(r, Request::Recent(_))));
+    }
+
+    fn finish(s: &mut State, profile_error: Error, recent_error: Error) {
+        while let Some(request) = s.requests.pop_front() {
+            match request {
+                Request::Profile => s.failed(request, profile_error.clone()),
+                Request::Recent(_) => s.failed(request, recent_error.clone()),
+                _ => panic!("unexpected request"),
+            }
+        }
+        assert!(poll(s, false));
+    }
+
+    fn offline(s: &mut State) {
+        finish(s, Error::Unavailable, Error::Unavailable);
+    }
+
+    #[test]
+    fn scoped_offline_commands_preserve_pending_timers_and_replay() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let baby = s.journal.selected.unwrap();
+        let scope = s.control_scope(baby).unwrap();
+        s.shortcut("sleep", "");
+        s.shortcut("breast", "left");
+        let events = s.events();
+        let command = |kind| {
+            format!(
+                "{scope}/{}",
+                events
+                    .iter()
+                    .find(|e| e.running() && e.kind() == kind)
+                    .unwrap()
+                    .id
+            )
+        };
+        let diaper = s.controls()["diaper"]["create"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        start(&mut s, 1, &format!("{scope}/diaper"), "wet");
+        offline(&mut s);
+        assert_eq!(s.journal.outbox.len(), 3, "{:?}", reply(1));
+        assert!(reply(1).unwrap().contains("logged"));
+        start(&mut s, 2, "liveStop", &command(Kind::Sleep));
+        offline(&mut s);
+        assert!(reply(2).unwrap().contains("finished"));
+        start(&mut s, 3, "liveSwitch", &command(Kind::Feed));
+        offline(&mut s);
+        assert!(reply(3).unwrap().contains("Switched"));
+        assert_eq!(s.events().iter().filter(|e| e.running()).count(), 1);
+        let pending = s.journal.outbox.len();
+        start(&mut s, 4, "widget", &diaper);
+        offline(&mut s);
+        assert_eq!(s.journal.outbox.len(), pending);
+        let diaper = s.controls()["diaper"]["create"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        start(&mut s, 5, "widget", &diaper);
+        offline(&mut s);
+        assert_eq!(s.journal.outbox.len(), pending + 1);
+        submit(0, "replay", "");
+        assert!(poll(&mut s, false));
+        assert!(s.replay_pending());
+        for (id, action) in [(6, "sleep"), (7, "pump"), (8, "breast"), (9, "elapsed")] {
+            start(
+                &mut s,
+                id,
+                &format!("{scope}/{action}"),
+                if action == "elapsed" {
+                    "America/New_York"
+                } else {
+                    "left"
+                },
+            );
+            offline(&mut s);
+            assert!(reply(id).unwrap().contains("Reconnect"), "{id}");
+        }
+        assert!(reply(9).unwrap().contains("feed timer"));
+        assert_eq!(s.journal.outbox.len(), pending + 1);
+    }
+
+    #[test]
+    fn offline_fallback_requires_the_original_membership_and_transient_failure() {
+        let _guard = test_bridge();
+        for case in 1..=18 {
+            let mut s = signed_in();
+            let baby = s.journal.selected.unwrap();
+            let scope = s.control_scope(baby).unwrap();
+            let action = match case {
+                1 => "diaper".into(),
+                2 => "stale/diaper".into(),
+                _ => format!("{scope}/diaper"),
+            };
+            start(&mut s, case, &action, "wet");
+            let mut profile = Error::Unavailable;
+            let mut recent = Error::Unavailable;
+            match case {
+                3 => s.journal.profile = None,
+                4 => s.journal.profile.as_mut().unwrap().my_babies.clear(),
+                5 => s.journal.prefs.station = true,
+                6 => s.owner.as_mut().unwrap().user = Id::new_v4(),
+                7 => s.owner.as_mut().unwrap().server.api = s.web.join("/other").unwrap(),
+                8 => s.journal.selected = Some(Id::new_v4()),
+                9 => profile = Error::Unauthorized,
+                10 => profile = Error::Invalid("bad profile"),
+                11 => recent = Error::Unauthorized,
+                12 => s.journal.profile.as_mut().unwrap().me.id = Id::new_v4(),
+                13 => s.web = "https://elsewhere.test".parse().unwrap(),
+                14 => recent = Error::Invalid("bad recent"),
+                15 => s.journal.profile.as_mut().unwrap().my_household = None,
+                16 => s
+                    .journal
+                    .profile
+                    .as_mut()
+                    .unwrap()
+                    .household_members
+                    .clear(),
+                17 => {
+                    s.journal
+                        .profile
+                        .as_mut()
+                        .unwrap()
+                        .my_household
+                        .as_mut()
+                        .unwrap()
+                        .id = Id::new_v4()
+                }
+                18 => s.page = Page::Station,
+                _ => {}
+            }
+            finish(&mut s, profile, recent);
+            assert!(s.journal.outbox.is_empty(), "case {case}");
+            assert!(!reply(case).unwrap().contains("logged"));
+        }
+    }
+
+    #[test]
+    fn offline_success_waits_for_the_local_write() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let scope = s.control_scope(s.journal.selected.unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (wake, notice) = std::sync::mpsc::channel();
+        s.engine = Some(Engine::new(
+            Vault::isolated(dir.path().to_owned()),
+            std::sync::Arc::new(move || {
+                let _ = wake.send(());
+            }),
+        ));
+        for (id, action) in [(1, "bottle"), (2, "milk")] {
+            start(&mut s, id, &format!("{scope}/{action}"), "80");
+            offline(&mut s);
+            assert!(s.saving && reply(id).is_none());
+            notice.recv_timeout(Duration::from_secs(5)).unwrap();
+            let Some(Notice::Stored(revision, success)) = s.engine.as_ref().unwrap().take() else {
+                panic!("missing save")
+            };
+            assert!(success);
+            s.saved(revision, success);
+            poll(&mut s, false);
+            assert!(reply(id).unwrap().contains("logged"));
+        }
+        assert!(s.replay_pending());
+    }
+
+    #[test]
+    fn only_fresh_reads_can_confirm_absence_or_control_server_timers() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let baby = s.journal.selected.unwrap();
+        let scope = s.control_scope(baby).unwrap();
+        let elapsed = format!("{scope}/elapsed");
+        start(&mut s, 1, &elapsed, "UTC");
+        offline(&mut s);
+        assert_eq!(
+            reply(1).unwrap(),
+            "Reconnect to Bubsie to check for timers."
+        );
+        let sleep = s.controls()["sleep"]["create"].as_str().unwrap().to_owned();
+        start(&mut s, 4, "widget", &sleep);
+        offline(&mut s);
+        assert!(reply(4).unwrap().contains("Reconnect"));
+        assert!(s.journal.outbox.is_empty());
+        start(&mut s, 2, &elapsed, "UTC");
+        let profile = s.journal.profile.clone().unwrap();
+        while let Some(request) = s.requests.pop_front() {
+            let response = match request {
+                Request::Profile => Reply::Profile(profile.clone()),
+                Request::Recent(_) => Reply::Events(vec![]),
+                _ => unreachable!(),
+            };
+            s.respond(request, response, &mut Tx::default());
+        }
+        assert!(poll(&mut s, false));
+        assert_eq!(reply(2).unwrap(), "No timers running.");
+        s.shortcut("sleep", "");
+        let timer = s.events().into_iter().find(|e| e.running()).unwrap();
+        s.journal.outbox.clear();
+        let value = format!("{scope}/{}", timer.id);
+        start(&mut s, 3, "liveStop", &value);
+        while let Some(request) = s.requests.pop_front() {
+            match request {
+                Request::Profile => s.failed(request, Error::Unavailable),
+                Request::Recent(_) => {
+                    s.respond(
+                        request,
+                        Reply::Events(vec![timer.clone()]),
+                        &mut Tx::default(),
+                    );
+                }
+                _ => unreachable!(),
+            }
+        }
+        assert!(poll(&mut s, false));
+        assert!(reply(3).unwrap().contains("Reconnect"));
+        assert!(s.journal.outbox.is_empty());
+    }
+}

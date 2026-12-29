@@ -112,6 +112,7 @@ pub struct Journal {
     pub skipped_amounts: Vec<Id>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn migrate(commands: &mut [Pending]) {
     use offline_sync::Mutation;
     let mut previous = HashMap::new();

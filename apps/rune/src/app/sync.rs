@@ -349,6 +349,17 @@ impl State {
         {
             changed |= super::shortcuts::bridge::poll(self, changed);
         }
+        #[cfg(target_os = "android")]
+        if !self.widget_loading()
+            && (changed || self.now.timestamp() != previous.timestamp() || self.saving)
+        {
+            let snapshot = serde_json::to_string(&self.widget()).unwrap_or_default();
+            if let Some(command) = crate::platform::exchange_widget(&snapshot)
+                && let Some((action, scope)) = command.split_once('\n')
+            {
+                changed |= self.widget_action(scope, action);
+            }
+        }
         self.dispatch();
         #[cfg(target_os = "android")]
         if self.page != Page::Loading
@@ -465,7 +476,7 @@ impl State {
         self.next_refresh = self.now;
     }
 
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
     pub fn replay_pending(&self) -> bool {
         self.owner.is_some()
             && (matches!(self.current, Some(Request::Write(_)))

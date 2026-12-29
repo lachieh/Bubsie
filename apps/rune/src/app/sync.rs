@@ -161,7 +161,7 @@ impl State {
 
     pub fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         if self.engine.is_none() {
-            #[cfg(target_os = "ios")]
+            #[cfg(all(target_os = "ios", not(test)))]
             super::shortcuts::bridge::reject_pending();
             return false;
         }
@@ -345,7 +345,7 @@ impl State {
         if self.now >= self.next_poll {
             changed |= self.poll_device();
         }
-        #[cfg(target_os = "ios")]
+        #[cfg(all(target_os = "ios", not(test)))]
         {
             changed |= super::shortcuts::bridge::poll(self, changed);
         }
@@ -543,7 +543,7 @@ impl State {
     }
 
     pub fn retry(&mut self, id: Option<Id>) {
-        #[cfg(target_os = "ios")]
+        #[cfg(all(target_os = "ios", not(test)))]
         if self.page == Page::Loading {
             super::shortcuts::bridge::reject_pending();
         }
@@ -688,7 +688,7 @@ impl State {
                     .is_some_and(|p| p.my_babies.iter().any(|b| b.id == *id)),
                 _ => true,
             });
-            #[cfg(target_os = "ios")]
+            #[cfg(all(target_os = "ios", not(test)))]
             super::shortcuts::bridge::membership_changed(self);
             #[cfg(target_os = "android")]
             {

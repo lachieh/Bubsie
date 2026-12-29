@@ -407,7 +407,7 @@ pub(super) mod bridge {
     pub fn attach(wake: rune::Waker) {
         let _ = WAKE.set(wake);
     }
-    #[cfg(target_os = "ios")]
+    #[cfg(all(target_os = "ios", not(test)))]
     pub fn membership_changed(s: &State) {
         let Some(send) = CALLBACK.get() else { return };
         let commands = std::mem::take(&mut *REQUESTS.lock().unwrap());

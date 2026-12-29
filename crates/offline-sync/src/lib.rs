@@ -113,7 +113,7 @@ mod tests {
                 let index = ((trace >> (step * 2)) & 3) as usize;
                 let id = ids[index];
                 let expected = !resolved.contains(&id)
-                    && (index % 2 == 0 || resolved.contains(&ids[index - 1]));
+                    && (index.is_multiple_of(2) || resolved.contains(&ids[index - 1]));
                 assert_eq!(Command::acknowledge(&mut queue, id).is_some(), expected);
                 if expected {
                     assert!(resolved.insert(id));

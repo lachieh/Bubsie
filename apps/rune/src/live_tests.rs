@@ -219,6 +219,8 @@ fn deletion_ends_other_sessions_and_clears_only_the_deleted_caregivers_journal()
     };
     let draft = |text: &str| {
         Change::Create(Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id: Id::new_v4(),
             started_at: Utc::now(),
@@ -405,6 +407,8 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             _ => Details::inferred(kind, &[]),
         };
         let e = Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id: baby.id,
             started_at: start,

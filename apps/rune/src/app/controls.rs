@@ -108,6 +108,21 @@ impl State {
         data
     }
 
+    /// What Android hears after every change, with an answer for each command it sent.
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn control_update(&self, receipts: &[(String, bool)]) -> Value {
+        let mut data = self.controls();
+        data["receipts"] = json!(receipts);
+        // Android drops the taps it still holds when this changes. An expired session
+        // says nothing, because the same caregiver may return to them.
+        if let Some(owner) = &self.owner {
+            data["account"] = json!(format!("{} {}", owner.user, owner.server.web));
+        } else if self.account_gone {
+            data["account"] = Value::Null;
+        }
+        data
+    }
+
     #[cfg(any(target_os = "android", test))]
     pub(crate) fn control(&mut self, command: &str) -> bool {
         // A widget asks to refresh when its saved copy is out of date.

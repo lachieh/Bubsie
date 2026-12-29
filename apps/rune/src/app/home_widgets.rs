@@ -171,8 +171,7 @@ impl State {
         }
         let details = serde_json::to_string(&details).unwrap_or_default();
         action.start = Some(format!(
-            "{prefix}/{}/log/{}",
-            newest(events, kind),
+            "{prefix}/log/{}",
             form_urlencoded::byte_serialize(details.as_bytes()).collect::<String>()
         ));
         action.undo = Some(format!("{prefix}/{{id}}/undo"));
@@ -205,8 +204,9 @@ impl State {
         };
         self.now = tap.at;
         let done = match command.split('/').collect::<Vec<_>>()[..] {
-            [scope, kind, last, "log", details] => {
-                self.log_tap(&format!("{scope}/{kind}"), last, details, &tap)
+            // Taps from build 7 name an entry before "log", which no longer matters.
+            [scope, kind, "log", details] | [scope, kind, _, "log", details] => {
+                self.log_tap(&format!("{scope}/{kind}"), details, &tap)
             }
             [scope, kind, id, "undo"] => self.undo_tap(scope, kind, id, tap.expired),
             [_, _, id, _, "finish"] => self.finish_tap(command, id, &tap),
@@ -216,7 +216,7 @@ impl State {
         done
     }
 
-    fn log_tap(&mut self, prefix: &str, last: &str, details: &str, tap: &Tap) -> bool {
+    fn log_tap(&mut self, prefix: &str, details: &str, tap: &Tap) -> bool {
         let Some(id) = tap.id else {
             return false;
         };
@@ -253,9 +253,7 @@ impl State {
                     e.kind() == kind && (e.started_at - tap.at).abs() < TimeDelta::seconds(3)
                 })
             } else {
-                last != newest(&events, kind).to_string()
-                    || self.timer(&events, kind).is_some()
-                    || self.just_ended(&events, kind)
+                self.timer(&events, kind).is_some() || self.just_ended(&events, kind)
             };
         if refused {
             return false;
@@ -329,11 +327,6 @@ impl State {
         let extra = taps.len().saturating_sub(HANDLED_TAPS);
         taps.drain(..extra);
     }
-}
-
-fn newest(events: &[Event], kind: Kind) -> Id {
-    let newest = events.iter().find(|e| e.kind() == kind);
-    newest.map(|e| e.id).unwrap_or_default()
 }
 
 impl Action {

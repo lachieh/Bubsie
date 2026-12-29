@@ -674,6 +674,79 @@ fn another_caregivers_earlier_diaper_does_not_refuse_yours() {
 }
 
 #[test]
+fn another_caregivers_finished_timer_does_not_refuse_yours() {
+    for (kind, k) in [("feed", Kind::Feed), ("sleep", Kind::Sleep)] {
+        // How long before the tap theirs ended, on a phone that had not synced it.
+        for (ago, kept) in [(600, true), (3, true), (2, false)] {
+            let mut s = signed_in();
+            let (id, tap) = (Id::new_v4(), s.now);
+            let start = tapped(&action(&view(&s), kind)["start"], tap, id);
+            let start = until(&start, tap + TimeDelta::seconds(18));
+            let end = tap - TimeDelta::seconds(ago);
+            let began = end - TimeDelta::minutes(5);
+            let theirs = entry(&s, began, Some(end), Details::inferred(k, &[]));
+            let mut events = s.events();
+            events.push(theirs);
+            insert(&mut s, events);
+            s.now += TimeDelta::seconds(9);
+            assert_eq!(s.control(&start), kept, "{kind} {ago}");
+            assert_eq!(s.event(id).is_some_and(|e| e.running()), kept);
+        }
+    }
+}
+
+#[test]
+fn a_second_sleep_started_before_the_first_answer_is_kept() {
+    for start_arrives in [true, false] {
+        let mut s = signed_in();
+        let button = action(&view(&s), "sleep").clone();
+        let (first, second) = (Id::new_v4(), Id::new_v4());
+        let tap = s.now;
+        let at = |seconds| tap + TimeDelta::seconds(seconds);
+        let start = tapped(&button["start"], tap, first);
+        let done = until(&ended(&start, at(3)), at(86_403));
+        let again = until(&tapped(&button["start"], at(7), second), at(25));
+        s.now = at(10);
+        if start_arrives {
+            assert!(s.control(&until(&start, at(18))));
+        }
+        assert!(s.control(&done));
+        assert!(s.control(&again));
+        assert_eq!(s.event(first).unwrap().ended_at, Some(at(3)));
+        let running: Vec<_> = s.events().into_iter().filter(Event::running).collect();
+        assert_eq!(running.len(), 1);
+        assert_eq!((running[0].id, running[0].started_at), (second, at(7)));
+    }
+}
+
+#[test]
+fn a_tap_waiting_through_an_update_is_still_saved() {
+    // Build 7 also put the newest entry of that kind into the command.
+    for kind in ["diaper", "sleep"] {
+        let mut s = signed_in();
+        let scope = view(&s)["scope"].as_str().unwrap().to_owned();
+        let details = Details::inferred(
+            if kind == "sleep" {
+                Kind::Sleep
+            } else {
+                Kind::Diaper
+            },
+            &[],
+        );
+        let details = serde_json::to_string(&details).unwrap();
+        let details: String = form_urlencoded::byte_serialize(details.as_bytes()).collect();
+        let (id, newest, tap) = (Id::new_v4(), Id::new_v4(), s.now);
+        let start = format!(
+            "{scope}/{kind}/{newest}/log/{details}?at={}&id={id}",
+            tap.timestamp_millis()
+        );
+        s.now += TimeDelta::seconds(9);
+        assert!(s.control(&until(&start, tap + TimeDelta::seconds(18))));
+        assert_eq!(s.event(id).unwrap().started_at, tap);
+    }
+}
+
+#[test]
 fn each_entry_keeps_its_own_undo() {
     let mut s = signed_in();
     let (diaper, undo) = log(&mut s, "diaper");

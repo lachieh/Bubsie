@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import android.os.PowerManager
 import android.util.SizeF
 import android.view.View
@@ -26,6 +27,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.TimeZone
 
 /** Taps as a launcher sends them, answers as Bubsie gives them, and what the widget then shows. */
@@ -38,8 +41,11 @@ class WidgetPathTest {
         var scope: String? = "river"
         var current = true
         val timers = mutableMapOf<String, String>()
-        val newest = mutableMapOf<String, String>()
         var startedAt = 0L
+        /** What each button would log now. */
+        val variants = mutableMapOf<String, String>()
+        val instants = mutableSetOf("diaper")
+        var canSave = true
 
         override fun tokens(): String {
             val names = listOf("feed", "sleep", "diaper").flatMap { listOf("$it-100", "$it-500") } +
@@ -56,11 +62,10 @@ class WidgetPathTest {
                 .put("since", JSONObject.NULL).put("detail", JSONObject.NULL).put("running", false).put("spoken", "$kind, 1")
             fun action(kind: String): JSONObject {
                 val timer = timers[kind].takeIf { scope != null }
-                val ready = scope != null && timer == null
-                return JSONObject().put("kind", kind).put("name", kind).put("variant", "variant").put("running", "running")
-                    .put("instant", kind == "diaper").put("last", newest[kind] ?: "older")
-                    .put("start", if (ready) "$scope/$kind/last/log/x" else JSONObject.NULL)
-                    .put("finish", if (ready) "$scope/$kind/{id}/live/finish" else JSONObject.NULL)
+                val ready = scope != null && timer == null && canSave
+                return JSONObject().put("kind", kind).put("name", kind).put("variant", variants[kind] ?: "variant").put("running", "running")
+                    .put("instant", kind in instants)
+                    .put("start", if (ready) "$scope/$kind/log/x" else JSONObject.NULL)
                     .put("undo", if (ready) "$scope/$kind/{id}/undo" else JSONObject.NULL)
                     .put("timer", timer?.let {
                         JSONObject().put("id", it).put("started", startedAt).put("elapsed_seconds", JSONObject.NULL).put("finish", "$scope/$kind/$it/live/finish")
@@ -81,6 +86,7 @@ class WidgetPathTest {
     private var published = 0
     private var crash: Throwable? = null
     private var widget = 0
+    private var account: String? = "me home"
 
     private fun place(type: Class<out HomeWidget>, layout: Int): Int {
         val id = shadowOf(manager).createWidget(type, layout)
@@ -93,6 +99,7 @@ class WidgetPathTest {
 
     @Before fun start() {
         Thread.setDefaultUncaughtExceptionHandler { _, error -> crash = error }
+        Controls.app = RuntimeEnvironment.getApplication()
         WidgetCore.core = bubsie
         HomeWidgets.clock = { now }
         widget = place(TimerStarterWidget::class.java, R.layout.timer_starter)
@@ -141,15 +148,21 @@ class WidgetPathTest {
     private fun id(command: String) = Uri.parse(command).getQueryParameter("id")!!
 
     /** Bubsie saves its snapshot first, then answers. */
-    private fun save(command: String, kind: String) {
-        bubsie.newest[kind] = id(command)
+    private fun save(command: String) {
         publish()
         answer(command, true)
     }
 
     private fun answer(command: String, done: Boolean) {
         jobs.allPendingJobs.filter { it.extras.getString("command") == command }.forEach { jobs.cancel(it.id) }
-        TimerStarterWidget.answered(context, command, done)
+        update { put("receipts", JSONArray().put(JSONArray().put(command).put(done))) }
+    }
+
+    /** What the shared Rust app sends through JNI. */
+    private fun update(change: JSONObject.() -> Unit) {
+        val data = JSONObject().put("replayPending", false).put("receipts", JSONArray()).put("account", account ?: JSONObject.NULL)
+        Controls.update(data.apply(change).toString())
+        shadowOf(Looper.getMainLooper()).idle()
         drawn()
     }
 
@@ -164,10 +177,9 @@ class WidgetPathTest {
     @Test fun anotherCaregiversDiaperDoesNotMakeYoursLookLost() {
         val command = tap("START", "diaper")!!
         assertTrue(card("diaper"), "Logged" in card("diaper"))
-        save(command, "diaper")
-        // Theirs is now the newest, inside the time for Undo.
+        save(command)
+        // Theirs arrives inside the time for Undo.
         now += 4_000
-        bubsie.newest["diaper"] = "theirs"
         publish()
         assertTrue(card("diaper"), "Logged" in card("diaper") && "Undo" in card("diaper"))
         later(5_000)
@@ -175,9 +187,8 @@ class WidgetPathTest {
     }
 
     @Test fun undoingInTheAppDoesNotLookLikeARefusal() {
-        save(tap("START", "diaper")!!, "diaper")
+        save(tap("START", "diaper")!!)
         now += 3_000
-        bubsie.newest.clear()
         publish()
         later(6_000)
         assertFalse(card("diaper"), "Not saved" in card("diaper"))
@@ -246,7 +257,7 @@ class WidgetPathTest {
         assertEquals(emptyList<String>(), commands())
         later(6_000)
         assertEquals(listOf(command), commands())
-        save(command, "diaper")
+        save(command)
         later(600_000)
         assertEquals(emptyList<String>(), commands())
     }
@@ -312,6 +323,150 @@ class WidgetPathTest {
         bubsie.timers.clear()
         publish()
         assertFalse(card("feed"), "Not saved" in card("feed"))
+    }
+
+    @Test fun undoStillWorksOnceTheButtonHasChanged() {
+        // Another caregiver's feed, or a full phone, takes the button's own commands away.
+        for (change in listOf<() -> Unit>({ bubsie.timers["feed"] = "theirs" }, { bubsie.canSave = false })) {
+            bubsie.instants += "feed"
+            val command = tap("START", "feed")!!
+            now += 2_000
+            bubsie.startedAt = now
+            change()
+            save(command)
+            assertTrue(card("feed"), "Logged" in card("feed") && "Undo" in card("feed"))
+            val undo = tap("UNDO", "feed", id(command))!!
+            assertEquals("river/feed/${id(command)}/undo", undo.substringBefore("?"))
+            assertFalse(card("feed"), "Logged" in card("feed"))
+            bubsie.timers.clear()
+            bubsie.canSave = true
+            publish()
+            answer(undo, false)
+            assertTrue(card("feed"), "Not undone" in card("feed"))
+            tap("DISMISS", "feed", id(command))
+            later(60_000)
+        }
+    }
+
+    @Test fun aLoggedCardNamesWhatWasLoggedNotWhatTheButtonOffersNow() {
+        bubsie.variants["diaper"] = "Wet"
+        publish()
+        val command = tap("START", "diaper")!!
+        assertEquals("diaper, Logged, Wet | Undo, diaper", card("diaper"))
+        bubsie.variants["diaper"] = "Wet + Soiled"
+        save(command)
+        assertEquals("diaper, Logged, Wet | Undo, diaper", card("diaper"))
+        later(9_000)
+        assertEquals("Log diaper, Wet + Soiled", card("diaper"))
+    }
+
+    @Test fun aFailureFromAnotherDayNamesTheDay() {
+        val zone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            now = LocalDateTime.of(2027, 1, 15, 21, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            publish()
+            answer(tap("START", "diaper")!!, false)
+            fun spoken() = card("diaper").replace('\u202f', ' ').substringBefore(" | ")
+            assertEquals("diaper, Not saved, 9:00 PM", spoken())
+            later(2 * 3_600_000L + 59 * 60_000)
+            assertEquals("diaper, Not saved, 9:00 PM", spoken())
+            // Midnight.
+            later(60_000)
+            assertTrue(spoken(), Regex("diaper, Not saved, Friday,?( at)? 9:00 PM").matches(spoken()))
+        } finally {
+            TimeZone.setDefault(zone)
+        }
+    }
+
+    @Test fun nothingIsKeptOnceTheAccountHasGone() {
+        fun waiting() = HomeWidgets.store(context).all.values.any { "river" in "$it" } || commands().isNotEmpty()
+        // Signed out, then someone else in, then the same caregiver on another server.
+        for (next in listOf(null, "you home", "me away")) {
+            account = "me home"
+            update {}
+            answer(tap("START", "diaper")!!, false)
+            val sleep = tap("START", "sleep")!!
+            Controls.dispatch(context, "river/feed/last/create") // A tile.
+            assertTrue(waiting())
+            // Another baby is still the same caregiver, who needs to hear about both.
+            bubsie.scope = "juniper"
+            publish()
+            update {}
+            assertTrue(card("diaper"), "Not saved" in card("diaper"))
+            assertTrue(sleep in commands())
+            // An expired session says nothing about the account.
+            bubsie.scope = null
+            publish()
+            update { remove("account") }
+            assertTrue(card("diaper"), "Not saved" in card("diaper"))
+            account = next
+            update {}
+            assertFalse(waiting())
+            assertFalse(jobs.allPendingJobs.any { "river" in it.extras.getString("command").orEmpty() })
+            assertFalse(card("diaper"), "Not saved" in card("diaper"))
+            // An answer that was already on its way changes nothing.
+            answer(sleep, false)
+            assertFalse(card("sleep"), "Not saved" in card("sleep"))
+            bubsie.scope = "river"
+            publish()
+            later(10_000)
+        }
+    }
+
+    @Test fun signingOutAlsoClearsWhatAnOlderBuildKept() {
+        keepAsBuild7("diaper", "river/diaper/last/log/x?at=${now - 5_000}&id=old&until=${now + 80_000_000}", now - 5_000)
+        account = null
+        update {}
+        assertFalse(HomeWidgets.store(context).all.values.any { "river" in "$it" })
+    }
+
+    /** The preferences exactly as build 7 wrote them. */
+    private fun keepAsBuild7(kind: String, command: String, at: Long, lasting: Boolean = true) {
+        HomeWidgets.store(context).edit().clear().putString(
+            "lasting-taps",
+            """[{"kind":"$kind","scope":"river","op":"START","at":$at,"id":"old","command":"$command","lasting":$lasting}]""",
+        ).commit()
+        publish()
+    }
+
+    @Test fun aTapFromBuild7SurvivesTheUpdate() {
+        val command = "river/diaper/last/log/x?at=$now&id=old&until=${now + 86_400_000}"
+        bubsie.variants["diaper"] = "Wet"
+        keepAsBuild7("diaper", command, now)
+        now += 2_000
+        assertEquals("diaper, Logged, Wet | Undo, diaper", card("diaper"))
+        // The update lost its job.
+        later(20_000)
+        assertEquals(listOf(command), commands())
+        // The first account Bubsie reports is the one it was tapped in.
+        update {}
+        assertEquals(listOf(command), commands())
+        answer(command, false)
+        assertTrue(card("diaper"), "Not saved" in card("diaper"))
+
+        keepAsBuild7("diaper", command, now)
+        now += 2_000
+        val undo = tap("UNDO", "diaper", "old")!!
+        assertEquals("river/diaper/old/undo", undo.substringBefore("?"))
+
+        val start = "river/sleep/last/log/x?at=$now&id=old"
+        keepAsBuild7("sleep", "$start&until=${now + 18_000}", now, lasting = false)
+        now += 5_000
+        assertTrue(tap("FINISH", "sleep", "old")!!.startsWith("$start&end=$now&until="))
+    }
+
+    @Test fun anAnswerReachesTheWidgetWithTheOthersInTheSameUpdate() {
+        val (diaper, sleep) = tap("START", "diaper")!! to tap("START", "sleep")!!
+        val answers = JSONArray().put(JSONArray().put("river/feed/last/create").put(false)).put(JSONArray().put("replay").put(true))
+            .put(JSONArray().put(diaper).put(false)).put(JSONArray().put(sleep).put(true))
+        bubsie.timers["sleep"] = id(sleep)
+        bubsie.startedAt = now
+        publish()
+        update { put("receipts", answers) }
+        assertTrue(card("diaper"), "Not saved" in card("diaper"))
+        later(30_000)
+        assertTrue(card("sleep"), "Done" in card("sleep") && "Still on" !in card("sleep"))
     }
 
     @Test fun aFailureIsHiddenWhileLockedAndBackAfterwards() {

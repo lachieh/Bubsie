@@ -94,8 +94,8 @@ class TimerTapsTest {
         val log = log()
         // Once shown as logged, it can still be saved a day late.
         assertEquals("s/feed/old/log/x?at=1000&id=new&until=86401000", log.command)
-        assertEquals(Face.Logged("new"), face(action(instant = true), log, 8999))
-        assertEquals(Face.Logged("new"), face(action(instant = true), log.copy(answer = true), 8999))
+        assertEquals(Face.Logged("new", "Bottle"), face(action(instant = true), log, 8999))
+        assertEquals(Face.Logged("new", "Bottle"), face(action(instant = true), log.copy(answer = true), 8999))
         assertEquals(Face.Ready, face(action(instant = true), log, 9000))
         // Neither half of a double tap logs twice or undoes the entry.
         assertNull(tap(action(instant = true), listOf(log), Op.START, null, 1200))
@@ -127,7 +127,7 @@ class TimerTapsTest {
         assertNull(TimerTaps.next(saved, 9000))
         // Another can be logged meanwhile, without losing the first.
         val second = tap(action(instant = true), listOf(log), Op.START, null, 60_000, "second")!!
-        assertEquals(Face.Logged("second"), TimerTaps.face(action(instant = true), listOf(log, second), "s", 61_000))
+        assertEquals(Face.Logged("second", "Bottle"), TimerTaps.face(action(instant = true), listOf(log, second), "s", 61_000))
     }
 
     @Test fun aDiaperThatCouldNotBeSavedSaysSoUntilDismissed() {

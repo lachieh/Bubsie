@@ -173,11 +173,13 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
         }
     }
 
-    /** What a running card is doing. Beside its icon, unless the card shows that separately. */
-    fun state(kind: String, text: String, plan: TimerLayout.Plan, colors: Palette): Bitmap {
+    /** What a card is doing, in the first of [texts] that fits. Beside its icon, unless the card shows that separately. */
+    fun state(kind: String, texts: List<String>, plan: TimerLayout.Plan, colors: Palette): Bitmap {
         val size = if (plan.flat) 0f else if (plan.named) 15f else 16f
         val gap = if (plan.flat || !plan.named) 0f else 4f
-        val shown = if (plan.flat || plan.named) ellipsize(text, Type.STRONG, 12f, plan.stateRoom - size - gap) else ""
+        val room = plan.stateRoom - size - gap
+        val fitting = texts.find { width(it, Type.STRONG, 12f) <= room } ?: ellipsize(texts.last(), Type.STRONG, 12f, room)
+        val shown = if (plan.flat || plan.named) fitting else ""
         return draw(size + gap + width(shown, Type.STRONG, 12f) + 1, max(15f, size)) {
             if (size > 0) icon(kind, size, 0f, 0f, colors.ink(kind))
             line(shown, Type.STRONG, 12f, max(15f, size), size + gap, 0f, colors.ink)

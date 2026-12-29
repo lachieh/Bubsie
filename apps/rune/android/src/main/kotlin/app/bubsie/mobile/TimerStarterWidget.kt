@@ -16,6 +16,8 @@ import androidx.core.content.edit
 import androidx.core.graphics.ColorUtils
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -94,17 +96,19 @@ internal class TimerStarterWidget : HomeWidget() {
         frame.tint(card, R.id.fill) { it.raised }
         frame.tint(card, R.id.edge) { it.line }
         val back = face is Face.Running && face.failed || face is Face.Paused && face.failed
-        val state = when {
+        // The fullest wording first. The card shows the first that fits.
+        val states = when {
             // The timer is back because its Done was not saved.
-            back -> context.getString(R.string.starter_still_on)
-            face is Face.Logged -> action.variant
-            face is Face.Paused -> context.getString(R.string.starter_paused)
-            face is Face.Lost -> context.time(face.at)
-            else -> action.running
+            back -> listOf(context.getString(R.string.starter_still_on))
+            face is Face.Logged -> listOf(face.variant)
+            face is Face.Paused -> listOf(context.getString(R.string.starter_paused))
+            face is Face.Lost -> context.times(face.at, now)
+            else -> listOf(action.running)
         }
+        val state = states.first()
         // A stray second tap on a new timer lands here and does nothing.
         card.setContentDescription(R.id.card, if (face is Face.Running && !back) state else "${action.name}, $state")
-        if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, state, plan, it) }
+        if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
         if (plan.wide) frame.image(card, R.id.icon) { painter.icon(action.kind, 20f, it.ink(action.kind)) }
         if (plan.tiny && Build.VERSION.SDK_INT >= 31) {
             card.setViewLayoutHeight(R.id.done, plan.tinyDone, TypedValue.COMPLEX_UNIT_DIP)
@@ -177,6 +181,7 @@ internal class TimerStarterWidget : HomeWidget() {
     companion object {
         private const val TAP = "app.bubsie.mobile.TIMER_TAP"
         private const val TAPS = "lasting-taps"
+        private const val ACCOUNT = "account"
         private const val NEW = "new"
 
         /** Shows the result straight away, then sends the command the way tiles and notifications do. */
@@ -205,6 +210,22 @@ internal class TimerStarterWidget : HomeWidget() {
             HomeWidgets.refresh(context)
         }
 
+        /**
+         * Taps go with the [account] they were made in, which is null once the caregiver has left
+         * it. Another baby is still the same account, so those taps stay.
+         */
+        fun account(context: Context, account: String?): Unit = synchronized(HomeWidgets) {
+            val store = HomeWidgets.store(context)
+            val known = store.getString(ACCOUNT, null)
+            if (known == account && account != null) return
+            // Build 7 kept no account. Its taps belong to the first one Bubsie reports.
+            if (known == null && account != null) return store.edit { putString(ACCOUNT, account) }
+            if (known == null && taps(context).isEmpty()) return
+            store.edit(commit = true) { putString(ACCOUNT, account).remove(TAPS) }
+            Controls.forget(context)
+            HomeWidgets.refresh(context)
+        }
+
         /** Lets go of taps that are over, and sends any that Android has lost the job for. */
         fun settle(context: Context) {
             val taps = taps(context)
@@ -220,7 +241,13 @@ internal class TimerStarterWidget : HomeWidget() {
 
         fun next(context: Context, now: Long): Long? = taps(context).mapNotNull { TimerTaps.next(it, now) }.minOrNull()
 
-        private fun Context.time(at: Long) = DateFormat.getTimeFormat(this).format(Date(at))
+        /** With the day unless that is today. A day alone is still true where the time does not fit. */
+        private fun Context.times(at: Long, now: Long): List<String> {
+            fun day(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
+            if (day(at) == day(now)) return listOf(DateFormat.getTimeFormat(this).format(Date(at)))
+            val (day, time, short) = Triple(DateUtils.FORMAT_SHOW_WEEKDAY, DateUtils.FORMAT_SHOW_TIME, DateUtils.FORMAT_ABBREV_WEEKDAY)
+            return listOf(day or time, day or time or short, day or short).map { DateUtils.formatDateTime(this, at, it) }
+        }
 
         private fun taps(context: Context): List<Tap> {
             val saved = JSONArray(HomeWidgets.store(context).getString(TAPS, "[]"))
@@ -229,7 +256,7 @@ internal class TimerStarterWidget : HomeWidget() {
                 Tap(
                     tap.getString("kind"), tap.getString("scope"), Op.valueOf(tap.getString("op")), tap.getLong("at"),
                     tap.getString("id"), tap.getString("command"), tap.getBoolean("lasting"),
-                    if (tap.has("answer")) tap.getBoolean("answer") else null,
+                    if (tap.has("answer")) tap.getBoolean("answer") else null, tap.string("undo"), tap.string("variant"),
                 )
             }
         }
@@ -240,6 +267,7 @@ internal class TimerStarterWidget : HomeWidget() {
             for (tap in taps) saved.put(
                 JSONObject().put("kind", tap.kind).put("scope", tap.scope).put("op", tap.op.name).put("at", tap.at)
                     .put("id", tap.id).put("command", tap.command).put("lasting", tap.lasting).put("answer", tap.answer)
+                    .put("undo", tap.undo).put("variant", tap.variant)
             )
             putString(TAPS, saved.toString())
         }

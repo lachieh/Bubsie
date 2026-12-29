@@ -190,6 +190,9 @@ pub struct State {
     revision: u64,
     #[cfg(target_os = "android")]
     control_receipts: Vec<(String, bool)>,
+    /// The caregiver signed out, deleted the account or chose another server.
+    #[cfg(any(target_os = "android", test))]
+    account_gone: bool,
     saving: bool,
     next_refresh: Instant,
     next_poll: Instant,
@@ -266,6 +269,8 @@ impl Default for State {
             revision: 0,
             #[cfg(target_os = "android")]
             control_receipts: vec![],
+            #[cfg(any(target_os = "android", test))]
+            account_gone: false,
             saving: false,
             next_refresh: now + TimeDelta::minutes(1),
             next_poll: now,

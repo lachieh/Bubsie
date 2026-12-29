@@ -184,7 +184,7 @@ internal object HomeWidgets {
 
     fun view(context: Context, hidden: Boolean): WidgetView {
         val saved = context.store()
-        val facts = JSONObject(saved.getString("snapshot", "{}")!!).optJSONObject("home")?.toString()
+        val facts = JSONObject(saved.getString("snapshot", null) ?: "{}").optJSONObject("home")?.toString()
         val now = clock()
         val observed = saved.getLong("observed", 0)
         val seen = if (WidgetPolicy.showTimer(1, observed, now)) now else min(observed, now - 1)

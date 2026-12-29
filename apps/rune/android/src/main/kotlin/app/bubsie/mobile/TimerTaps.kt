@@ -16,7 +16,7 @@ internal sealed interface Face {
      */
     data class Running(val id: String, val started: Long?, val failed: Boolean = false) : Face
     data class Paused(val id: String, val seconds: Long, val failed: Boolean = false) : Face
-    data class Logged(val id: String) : Face
+    data class Logged(val id: String, val variant: String) : Face
     /** Something the widget showed was not saved. Stays until it is tapped, or long out of date. */
     data class Lost(val id: String, val op: Op, val at: Long) : Face
 }
@@ -27,10 +27,12 @@ internal enum class Op { START, FINISH, UNDO, DISMISS }
  * A tap the widget has shown, kept until Bubsie answers it or it is too late to save.
  * A [lasting] one was shown as final: a logged diaper, an Undo, or a timer finished before
  * Bubsie answered its start. Those can arrive a day late. The others roll back in seconds.
+ * A start keeps its [undo] and the [variant] it logged, because the button can change before
+ * they are needed. Both are null in taps from build 7.
  */
 internal data class Tap(
     val kind: String, val scope: String, val op: Op, val at: Long, val id: String, val command: String,
-    val lasting: Boolean, val answer: Boolean? = null,
+    val lasting: Boolean, val answer: Boolean? = null, val undo: String? = null, val variant: String? = null,
 ) {
     /** Bubsie refuses the tap after this. It is part of the command, so there is only one limit. */
     val until get() = at + TimerTaps.limit(lasting)
@@ -65,7 +67,7 @@ internal object TimerTaps {
     fun face(action: Action, taps: List<Tap>, scope: String?, now: Long, fresh: Boolean = true): Face {
         val tap = latest(action, taps, scope, now)
         if (tap != null && tap.op == Op.START && tap.lasting && !tap.failed(now) && now - tap.at < UNDO) {
-            return Face.Logged(tap.id)
+            return Face.Logged(tap.id, tap.variant ?: action.variant)
         }
         val waiting = tap?.takeIf { it.waiting(now) }
         val timer = action.timer?.takeUnless { waiting?.op == Op.FINISH && waiting.id == it.id }
@@ -121,20 +123,22 @@ internal object TimerTaps {
                 if (last?.op == Op.FINISH && since < JUST_FINISHED || since < DOUBLE_TAP) return null
                 val new = newId()
                 tap(new, "$start?at=$now&id=$new", action.instant)
+                    .copy(undo = action.undo?.replace("{id}", new), variant = action.variant)
             }
             op == Op.FINISH && (face is Face.Running && face.id == id || face is Face.Paused && face.id == id) -> {
                 val started = (face as? Face.Running)?.started
                 if (started != null && now - started in 0 until JUST_STARTED) return null
+                if (action.timer != null) tap(action.timer.id, "${action.timer.finish}?at=$now", false)
                 // Bubsie has not answered the start yet, so this carries the whole timer.
-                if (action.timer == null) tap(id!!, "${last!!.command.substringBefore("&until=")}&end=$now", true)
-                else tap(id!!, "${action.timer.finish}?at=$now", false)
+                else last?.let { tap(it.id, "${it.command.substringBefore("&until=")}&end=$now", true) }
             }
             op == Op.UNDO && face is Face.Logged && face.id == id -> {
                 if (since < DOUBLE_TAP) return null
-                tap(id, "${action.undo!!.replace("{id}", id)}?at=$now", true)
+                val undo = last?.undo ?: action.undo?.replace("{id}", face.id) ?: return null
+                tap(face.id, "$undo?at=$now", true)
             }
             op == Op.DISMISS && face is Face.Lost && face.id == id ->
-                Tap(action.kind, scope, op, now, id, "", lasting = false, answer = true)
+                Tap(action.kind, scope, op, now, face.id, "", lasting = false, answer = true)
             else -> null
         }
     }

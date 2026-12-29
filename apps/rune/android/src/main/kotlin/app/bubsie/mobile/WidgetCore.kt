@@ -92,5 +92,5 @@ internal class WidgetView(json: JSONObject, val fresh: Boolean) {
     )
 }
 
-private fun JSONObject.string(name: String): String? = if (isNull(name)) null else getString(name)
+internal fun JSONObject.string(name: String): String? = if (isNull(name)) null else getString(name)
 private fun <T> JSONArray.map(read: JSONArray.(Int) -> T): List<T> = List(length()) { read(it) }

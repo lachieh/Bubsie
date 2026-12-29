@@ -207,6 +207,9 @@ syncs they work from the copy the app last saved.
 - A timer start or a Done rolls back after 20 seconds without an answer.
   Bubsie refuses it from 18 seconds, a limit the tap itself carries, so
   "Not saved" stays true.
+- Taps belong to the account they were made in. Signing out, deleting the
+  account or choosing another server clears them, along with commands Android
+  has not delivered yet. Another baby or an expired session keeps them.
 - An alarm that never wakes the phone redraws Day stats about every five
   minutes. It also catches midnight and the evening theme change. A copy
   that is 25 minutes old, from yesterday or from another time zone starts

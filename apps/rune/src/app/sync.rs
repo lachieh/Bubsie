@@ -352,12 +352,8 @@ impl State {
             && !self.saving
             && !self.unsaved
         {
-            let mut snapshot = self.controls();
-            if snapshot.is_null() {
-                snapshot = serde_json::json!({});
-            }
-            snapshot["receipts"] = serde_json::json!(std::mem::take(&mut self.control_receipts));
-            crate::platform::publish_controls(&snapshot.to_string());
+            let receipts = std::mem::take(&mut self.control_receipts);
+            crate::platform::publish_controls(&self.control_update(&receipts).to_string());
         }
         let clock = self.visible_clock(previous);
         let live = clock == Some(1)
@@ -608,6 +604,10 @@ impl State {
             .filter(|_| (self.saving || self.unsaved) && !self.journal.outbox.is_empty());
         let pending = std::mem::take(&mut self.journal.outbox);
         self.signed_out();
+        #[cfg(any(target_os = "android", test))]
+        {
+            self.account_gone = false;
+        }
         if let Some(owner) = recovery {
             self.page = Page::Loading;
             self.recovery_owner = Some(owner);
@@ -636,6 +636,8 @@ impl State {
             suspended: std::mem::take(&mut self.suspended),
             hold_screen: self.hold_screen,
             page: Page::Login,
+            #[cfg(any(target_os = "android", test))]
+            account_gone: true,
             ..Self::default()
         };
     }
@@ -704,9 +706,7 @@ impl State {
                 {
                     crate::platform::clear_widget(&engine.inbox);
                 }
-                let mut controls = self.controls();
-                controls["receipts"] = serde_json::json!([]);
-                crate::platform::publish_controls(&controls.to_string());
+                crate::platform::publish_controls(&self.control_update(&[]).to_string());
             }
         }
         if loading || old != self.journal.selected {
@@ -842,6 +842,10 @@ impl State {
                     self.fields.set("link", "");
                     self.fields.set("code", "");
                     self.fields.set("join", "");
+                    #[cfg(any(target_os = "android", test))]
+                    {
+                        self.account_gone = true;
+                    }
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {

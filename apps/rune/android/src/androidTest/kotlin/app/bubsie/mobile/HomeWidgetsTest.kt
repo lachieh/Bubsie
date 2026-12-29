@@ -360,7 +360,7 @@ class HomeWidgetsTest {
         }
     }
 
-    /** Not an assertion. Saves a diaper and a timer that were not saved, at 4 by 1 and the narrowest sizes. */
+    /** Not an assertion. A feed from today, a Done and a diaper from another day that were not saved, from 4 by 1 to the narrowest sizes. */
     @Test fun failureSheet() = onMain {
         val sizes = listOf(349 to 102, 203 to 102, 130 to 102, 130 to 64, 203 to 220)
         val sheet = createBitmap((1060 * density).toInt(), (480 * density).toInt())
@@ -372,8 +372,9 @@ class HomeWidgetsTest {
             canvas.drawColor(if (dark) Color.rgb(28, 32, 30) else Color.rgb(163, 171, 155))
             var x = 10 * density
             val timer = Tap("sleep", "secret-scope", Op.FINISH, now - 60_000, ID, "x", lasting = false, answer = false)
+            val taps = listOf(timer, logged(false).copy(kind = "feed"), logged(false).copy(at = now - 30 * 3_600_000L))
             for (size in sizes) {
-                val panel = lay(build(starter, facts(asleep = true, dark = dark), size, taps = listOf(logged(false), timer)), size, themed(dark))
+                val panel = lay(build(starter, facts(asleep = true, dark = dark), size, taps = taps), size, themed(dark))
                 canvas.drawBitmap(draw(panel), x, 10 * density, null)
                 x += panel.width + 10 * density
             }

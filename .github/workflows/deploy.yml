@@ -1,0 +1,52 @@
+name: Deploy
+
+# Rolls a hosted environment to the images CD last pushed for it: `nightly` for
+# staging, `latest` for production. Run it by hand after CD finishes. Addresses
+# and application IDs live in the GitHub environments. Self-hosted servers
+# don't use this workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options:
+          - staging
+          - production
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    env:
+      API_ORIGIN: ${{ vars.API_ORIGIN }}
+      COOLIFY_API_BASE_URL: ${{ vars.COOLIFY_API_BASE_URL }}
+      COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+      COOLIFY_UUID_API: ${{ vars.COOLIFY_UUID_API }}
+      COOLIFY_UUID_WEB: ${{ vars.COOLIFY_UUID_WEB }}
+      WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v6
+      # The API migrates the database, and the web app needs the new schema.
+      - name: Deploy the API
+        run: .github/scripts/deploy.sh "$COOLIFY_UUID_API" "$API_ORIGIN"
+      - name: Deploy the web app
+        run: .github/scripts/deploy.sh "$COOLIFY_UUID_WEB" "$WEB_ORIGIN"
+      - name: Check the public pages
+        run: |
+          for page in / /auth/login /dashboard /privacy /account/delete /rune /.well-known/config; do
+            curl --silent --show-error --fail --max-time 20 --output /dev/null \
+              --write-out "%{http_code} $page\n" "$WEB_ORIGIN$page"
+          done

@@ -11,9 +11,8 @@ use crate::{
 };
 
 static SHAPES: LazyLock<Vec<String>> = LazyLock::new(|| {
-    let shapes: Vec<&str> =
-        serde_json::from_str(include_str!("../../../web/src/components/blob-shapes.json"))
-            .expect("Bubsie summary shapes");
+    let shapes: Vec<&str> = serde_json::from_str(include_str!("../../assets/blob-shapes.json"))
+        .expect("Bubsie summary shapes");
     shapes.into_iter().map(blob_path).collect()
 });
 

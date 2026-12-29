@@ -1,5 +1,4 @@
-const SEND_LINK: &str = "mutation($email:String!) {requestMagicLink(email:$email,rune:true)}";
-const LEGACY_SEND_LINK: &str = "mutation($email:String!) {requestMagicLink(email:$email)}";
+const SEND_LINK: &str = "mutation($email:String!) {requestMagicLink(email:$email)}";
 const SEND_DELETION_CODE: &str = "mutation($email:String!){requestAccountDeletion(email:$email)}";
 const DELETE_ACCOUNT: &str = "mutation($email:String!,$code:String!){deleteAccount(email:$email,code:$code,confirmed:true)}";
 const VERIFY: &str = "mutation($token:String!) {verifyMagicLink(token:$token){token refreshToken user{id name email}}}";
@@ -27,8 +26,7 @@ const PROFILE: &str = "query {
     householdMembers {id name email}
 }";
 const JOIN: &str = "mutation($code:String!){joinHousehold(inviteCode:$code){id}}";
-const INVITE: &str = "mutation($email:String!){invitePartner(email:$email,rune:true)}";
-const LEGACY_INVITE: &str = "mutation($email:String!){invitePartner(email:$email)}";
+const INVITE: &str = "mutation($email:String!){invitePartner(email:$email)}";
 const ADD_BABY: &str = "mutation($name:String!,$birthDate:String!,$birthWeightG:Int,$gender:Gender){
     addBaby(name:$name,birthDate:$birthDate,birthWeightG:$birthWeightG,gender:$gender){id name birthDate birthWeightG gender}
 }";

@@ -1,14 +1,19 @@
 "use client";
 
+import { fetchPublicConfig } from "@bubsie/standard-config/client";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Icon } from "@/components/icons";
-import { loadRuntimeConfig } from "@/lib/runtime-config";
-import { useRedirectIfLoggedIn } from "@/lib/use-redirect-if-logged-in";
+import type { PublicConfig } from "@/config.gen";
 import type { VolumeUnit } from "@/lib/use-volume-unit";
 import { useVolumeUnit } from "@/lib/use-volume-unit";
+
+import { isSignedIn } from "../../public/rune/account-storage.js";
+
+// The app is a separate document that next/link cannot open.
+const SIGN_IN = "/auth/login";
 
 const HOW_IT_WORKS = [
   {
@@ -62,14 +67,17 @@ const SummaryIcon = ({ type }: { type: "feed" | "sleep" | "diaper" }) => (
 );
 
 export default function Home() {
-  useRedirectIfLoggedIn();
-  const { unit } = useVolumeUnit();
+  const unit = useVolumeUnit();
   const [sourceUrl, setSourceUrl] = useState<string | undefined>();
 
   useEffect(() => {
+    if (isSignedIn()) {
+      window.location.replace("/dashboard");
+      return;
+    }
     const load = async () => {
       try {
-        const config = await loadRuntimeConfig();
+        const config = await fetchPublicConfig<PublicConfig>();
         setSourceUrl(config.sourceUrl);
       } catch {
         // The homepage works without the source link.
@@ -124,12 +132,12 @@ export default function Home() {
             </a>
           </nav>
 
-          <Link
+          <a
             className="inline-flex min-h-11 items-center justify-center rounded-full border border-neutral-300 px-5 text-sm font-semibold text-neutral-700 transition-[background-color,border-color,transform] duration-[var(--duration-normal)] hover:border-neutral-400 hover:bg-surface-raised active:scale-[0.98]"
-            href="/auth/login"
+            href={SIGN_IN}
           >
             Sign in
-          </Link>
+          </a>
         </div>
       </header>
 
@@ -147,12 +155,12 @@ export default function Home() {
             pumping. So no one has to remember what happened at 3am.
           </p>
           <div className="mt-10 flex flex-col items-start gap-5 sm:flex-row sm:items-center">
-            <Link
+            <a
               className="inline-flex min-h-14 items-center justify-center rounded-full bg-primary-600 px-8 text-base font-semibold text-white shadow-[0_12px_30px_oklch(48%_0.06_100/0.2)] transition-[background-color,box-shadow,transform] duration-[var(--duration-normal)] ease-[var(--ease-out)] hover:bg-primary-700 hover:shadow-[0_16px_36px_oklch(48%_0.06_100/0.28)] active:scale-[0.98]"
-              href="/auth/login"
+              href={SIGN_IN}
             >
               Start tracking
-            </Link>
+            </a>
             <a
               className="group inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-neutral-700"
               href="#how-it-works"
@@ -455,12 +463,12 @@ export default function Home() {
           <p className="mx-auto mt-7 max-w-xl text-pretty text-base leading-7 text-neutral-500">
             Start a shared baby log you can update with one thumb, even at 3am.
           </p>
-          <Link
+          <a
             className="mt-9 inline-flex min-h-14 items-center justify-center rounded-full bg-primary-600 px-8 text-base font-semibold text-white shadow-[0_12px_30px_oklch(48%_0.06_100/0.2)] transition-[background-color,box-shadow,transform] duration-[var(--duration-normal)] ease-[var(--ease-out)] hover:bg-primary-700 hover:shadow-[0_16px_36px_oklch(48%_0.06_100/0.28)] active:scale-[0.98]"
-            href="/auth/login"
+            href={SIGN_IN}
           >
             Start tracking
-          </Link>
+          </a>
         </div>
       </section>
 
@@ -506,19 +514,12 @@ export default function Home() {
           >
             Delete account
           </Link>
-          {/* oxlint-disable-next-line nextjs/no-html-link-for-pages -- Rune loads a standalone HTML document. */}
           <a
             className="flex min-h-11 items-center font-semibold text-neutral-500 transition-colors hover:text-neutral-800"
-            href="/rune"
-          >
-            Open Bubsie with Rune
-          </a>
-          <Link
-            className="flex min-h-11 items-center font-semibold text-neutral-500 transition-colors hover:text-neutral-800"
-            href="/auth/login"
+            href={SIGN_IN}
           >
             Sign in to Bubsie
-          </Link>
+          </a>
         </div>
       </footer>
     </main>

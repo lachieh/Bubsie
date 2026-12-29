@@ -66,7 +66,7 @@ export async function getMessageById(
  */
 export async function extractMagicLinkToken(
   email: string
-): Promise<{ token: string; url: string }> {
+): Promise<{ token: string }> {
   const messages = await getMessagesForEmail(email);
   const detail = await getMessageById(messages[0].ID);
 
@@ -79,11 +79,7 @@ export async function extractMagicLinkToken(
     );
   }
 
-  const token = match[1];
-  const urlMatch = body.match(/href="([^"]*\/auth\/verify\?token=[^"]*)"/);
-  const url = urlMatch ? urlMatch[1] : `/auth/verify?token=${token}`;
-
-  return { token, url };
+  return { token: match[1] };
 }
 
 const DELETION_CODE = /\b\d{8}\b/u;

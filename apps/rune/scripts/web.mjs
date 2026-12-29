@@ -49,20 +49,21 @@ const files = readdirSync(stage, { recursive: true, withFileTypes: true })
   )
   .toSorted();
 const manifest = JSON.parse(
-  readFileSync(join(app, "manifest.webmanifest"), "utf8")
+  readFileSync(join(app, "../manifest.json"), "utf8")
 );
+const routes = readFileSync(join(app, "../../src/lib/app-routes.json"), "utf8");
 const assets = [
   "/rune/index.html",
   "/rune/start.js",
   "/rune/account-storage.js",
-  "/rune/manifest.webmanifest",
+  "/manifest.json",
   "/icons/icon.svg",
   "/icons/apple-touch-icon.png",
   ...manifest.icons.map((icon) => icon.src),
   ...files.map((file) => `/rune/pkg/${file}`),
 ];
 const template = readFileSync(join(root, "web/worker.js"), "utf8");
-const hash = createHash("sha256").update(template);
+const hash = createHash("sha256").update(template).update(routes);
 for (const path of assets) {
   const prefix = "/rune/pkg/";
   const file = path.startsWith(prefix)
@@ -73,7 +74,8 @@ for (const path of assets) {
 const version = hash.digest("hex").slice(0, 16);
 const worker = template
   .replace('"BUILD_ID"', JSON.stringify(version))
-  .replace('["ASSET_PATHS"]', JSON.stringify(assets));
+  .replace('["ASSET_PATHS"]', JSON.stringify(assets))
+  .replace('["APP_ROUTES"]', routes.trim());
 rmSync(join(app, "pkg"), { force: true, recursive: true });
 cpSync(stage, join(app, "pkg"), { recursive: true });
-writeFileSync(join(app, "../rune-sw.js"), worker);
+writeFileSync(join(app, "../sw.js"), worker);

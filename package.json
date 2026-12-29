@@ -2,7 +2,7 @@
   "name": "bubsie",
   "private": true,
   "scripts": {
-    "dev": "turbo dev",
+    "dev": "pnpm rune:web && turbo dev",
     "build": "pnpm rune:web && turbo build",
     "check": "ultracite check",
     "fix": "ultracite fix",
@@ -20,7 +20,6 @@
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
     "rune:web": "node apps/rune/scripts/web.mjs",
-    "rune:dev": "pnpm rune:web && pnpm dev",
     "rune:ios": "python3 apps/rune/scripts/ios.py",
     "rune:testflight-link": "node apps/rune/scripts/testflight.mjs",
     "rune:android": "cd apps/rune/android && ./gradlew assembleDebug",

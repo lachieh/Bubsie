@@ -7,6 +7,7 @@ import {
   clearDeletedAccount,
   saveLoginServer,
   savedLoginServer,
+  tokenPayload,
   // oxlint-disable-next-line import/no-absolute-path -- wasm-bindgen moves this module to a versioned directory.
 } from "/rune/account-storage.js";
 export { saveLoginServer, savedLoginServer };
@@ -86,11 +87,8 @@ export function incoming() {
   const { href } = location;
   // Do not keep single-use tokens or invitation codes in browser history.
   const { searchParams, hash } = new URL(href);
-  if (
-    hash.startsWith("#station=") ||
-    ["token", "join", "code", "approve"].some((key) => searchParams.has(key))
-  )
-    history.replaceState(null, "", "/rune");
+  if (hash || ["token", "code"].some((key) => searchParams.has(key)))
+    history.replaceState(null, "", "/dashboard");
   return href;
 }
 
@@ -214,7 +212,7 @@ export function navigate(path, depth) {
     return;
   }
   if (!samePath) {
-    const week = "/rune?view=week";
+    const week = "/history/week";
     if (
       !previous ||
       (path.startsWith(week) && previous.path.startsWith(week))
@@ -351,6 +349,66 @@ export async function lockSession() {
   }
 }
 
+// Rune replaced a web app that kept its sign-in, settings and unsent entries
+// here too. See src/previous_web.rs for how they continue.
+const PREVIOUS = "bubsie_";
+const PREVIOUS_QUEUE = "bubsie_outbox:";
+
+export function lockPreviousWeb() {
+  if (!locks) return () => null;
+  const signal = AbortSignal.timeout(15_000);
+  return claim("bubsie-session-refresh", { signal });
+}
+
+function previousBaby(user) {
+  try {
+    return JSON.parse(localStorage.getItem(`bubsie_cache:${user}:baby`))?.id;
+  } catch {
+    return null;
+  }
+}
+
+export function readPreviousWeb() {
+  const read = (name) => localStorage.getItem(PREVIOUS + name) ?? undefined;
+  const refreshToken = read("refresh_token");
+  if (!refreshToken) return null;
+  return JSON.stringify({
+    baby: previousBaby(tokenPayload(read("token"))?.sub),
+    measurementUnit: read("measurement_unit"),
+    refreshToken,
+    sound: read("sound"),
+    station: read("device_mode"),
+    stationActions: read("station_actions"),
+    volumeUnit: read("volume_unit"),
+  });
+}
+
+// Its open tabs reload into Rune when their session marker goes.
+export function retirePreviousWeb() {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(PREVIOUS) && !key.startsWith(PREVIOUS_QUEUE))
+      localStorage.removeItem(key);
+  }
+}
+
+// One tab's unsent changes. Closing the page ended a discard's undo period,
+// and a request still in flight then confirmed nothing.
+function previousEntries(raw) {
+  try {
+    const { outbox, hidden } = JSON.parse(raw);
+    const discarded = hidden.map((id) => ({ ...outbox[id], id, op: "delete" }));
+    return [
+      ...Object.values(outbox).filter(({ id }) => !hidden.includes(id)),
+      ...discarded,
+    ].map((entry) => ({
+      ...entry,
+      patch: { ...entry.sentPatch, ...entry.patch },
+    }));
+  } catch {
+    return null;
+  }
+}
+
 function sameOwner(left, right) {
   return (
     left?.user === right?.user &&
@@ -426,13 +484,33 @@ export async function selectQueue(raw) {
 // Hold each abandoned queue until the controller has durably saved every
 // entry under its own lock. Closing a tab mid-transfer leaves a recoverable copy.
 export function recover() {
-  if (!locks || !held || document.hidden) return;
+  if (document.hidden) return;
   clearTimeout(retryRecovery);
   if (scanning) {
     retryRecovery = setTimeout(recover, 1000);
     return;
   }
   scanQueues(true);
+}
+
+const isPrevious = (key, owner) =>
+  key.startsWith(`${PREVIOUS_QUEUE}${owner.user}:`);
+
+function claimAbandoned(key, owner) {
+  // Without locks, a closed tab cannot be told from an open one. The previous
+  // app's changes can still be taken, because sending them twice is harmless.
+  if (isPrevious(key, owner))
+    return locks ? claim(key.replace("_", "-")) : () => null;
+  return claim(key);
+}
+
+function abandonedEntries(key, owner) {
+  const raw = localStorage.getItem(key);
+  if (isPrevious(key, owner)) return previousEntries(raw);
+  const queue = JSON.parse(raw);
+  return sameOwner(owner, queue?.owner) && Array.isArray(queue.entries)
+    ? queue.entries
+    : null;
 }
 
 async function scanQueues(retry) {
@@ -442,24 +520,28 @@ async function scanQueues(retry) {
   try {
     const owner = sessionOwner();
     if (!owner) return;
-    for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(PREFIX) || key === queueKey || recovered.has(key))
-        continue;
-      const release = await claim(key);
+    const keys = Object.keys(localStorage).filter(
+      (key) =>
+        isPrevious(key, owner) ||
+        (locks && held && key.startsWith(PREFIX) && key !== queueKey)
+    );
+    for (const key of keys) {
+      if (recovered.has(key)) continue;
+      const release = await claimAbandoned(key, owner);
       if (!release) {
         occupied = true;
         continue;
       }
       try {
         assertSession();
-        const other = JSON.parse(localStorage.getItem(key));
-        if (
-          !sameOwner(owner, sessionOwner()) ||
-          !sameOwner(owner, other?.owner)
-        )
-          continue;
-        if (!Array.isArray(other.entries)) continue;
-        recovered.set(key, { release, entries: other.entries });
+        const entries =
+          sameOwner(owner, sessionOwner()) && abandonedEntries(key, owner);
+        if (!entries) continue;
+        recovered.set(key, {
+          entries,
+          previous: isPrevious(key, owner),
+          release,
+        });
         notifyBrowser("recover");
       } finally {
         if (!recovered.has(key)) release();
@@ -480,9 +562,14 @@ async function scanQueues(retry) {
 
 export function recoverable() {
   assertSession();
-  return JSON.stringify(
-    [...recovered.values()].flatMap((item) => item.entries)
-  );
+  const entries = (previous) =>
+    [...recovered.values()]
+      .filter((item) => item.previous === previous)
+      .flatMap((item) => item.entries);
+  return JSON.stringify({
+    pending: entries(false),
+    previousWeb: entries(true),
+  });
 }
 
 export function readLocal() {
@@ -547,10 +634,18 @@ export function writeLocal(raw) {
   if (recovered.size) {
     const ids = new Set(entries.map((entry) => entry.id));
     for (const [key, item] of recovered) {
-      if (item.entries.every((entry) => ids.has(entry.id))) {
+      const left = item.entries.filter((entry) => !ids.has(entry.id));
+      if (left.length === 0) {
         localStorage.removeItem(key);
         recovered.delete(key);
         item.release();
+      } else if (item.previous && left.length < item.entries.length) {
+        // Never import the rest twice because one entry could not be read.
+        item.entries = left;
+        const outbox = Object.fromEntries(
+          left.map((entry) => [entry.id, entry])
+        );
+        localStorage.setItem(key, JSON.stringify({ hidden: [], outbox }));
       }
     }
   }

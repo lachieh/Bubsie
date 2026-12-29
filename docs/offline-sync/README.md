@@ -39,6 +39,12 @@ or use the current selection to redirect it.
 5. Legacy journal entries keep their original IDs. An edit with no trustworthy
    revision requires reconciliation before sending. Never guess the current
    revision for a stale write.
+6. Changes imported from the web app before Rune are marked unversioned. That
+   app recorded no revisions and expected the server to match by event ID, so
+   they are sent without an operation ID or expected revision. A repeated
+   create returns the existing row, a repeated delete succeeds, and an edit
+   overwrites the fields it names. Commands queued behind one start a new chain
+   at the revision the server returns. New changes are never unversioned.
 
 ## Timer transitions in Rune
 

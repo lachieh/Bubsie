@@ -1,5 +1,4 @@
-// The Next.js and canvas clients can be signed in as different caregivers
-// in the same browser. Only erase the account the server just deleted.
+// Browser records shared by the app and the public account pages.
 export const ACCOUNT_DELETED = "bubsie:account-deleted";
 export const RUNE_SESSION = "bubsie:rune:session";
 export const RUNE_CACHE = "bubsie:rune:cache";
@@ -66,16 +65,45 @@ function read(key) {
   }
 }
 
-/** @param {string} user Deleted account ID from the API */
+// The web app that Rune replaced stored its sign-in under other names. They
+// remain until the app is next opened.
+const PREVIOUS_TOKEN = "bubsie_token";
+const PREVIOUS_REFRESH = "bubsie_refresh_token";
+
+export function isSignedIn() {
+  try {
+    return [RUNE_SESSION, PREVIOUS_REFRESH].some((key) =>
+      localStorage.getItem(key)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function signedInEmail() {
+  try {
+    return (
+      read(RUNE_SESSION)?.tokens?.user?.email ??
+      tokenPayload(localStorage.getItem(PREVIOUS_TOKEN))?.email
+    );
+  } catch {
+    // Account deletion works without site storage.
+    return null;
+  }
+}
+
+/**
+ * Different caregivers can have records in one browser. Only erase the
+ * account the server just deleted.
+ * @param {string} user Deleted account ID from the API
+ */
 export function clearDeletedAccount(user) {
-  const token = tokenPayload(localStorage.getItem("bubsie_token"));
+  const token = tokenPayload(localStorage.getItem(PREVIOUS_TOKEN));
   if (token?.sub === user) {
-    localStorage.removeItem("bubsie_token");
-    localStorage.removeItem("bubsie_refresh_token");
-    localStorage.removeItem("bubsie_auth_redirect");
+    localStorage.removeItem(PREVIOUS_TOKEN);
+    localStorage.removeItem(PREVIOUS_REFRESH);
     localStorage.removeItem("bubsie_device_mode");
-    localStorage.setItem("bubsie_session", "deleted");
-    sessionStorage.removeItem("bubsie_amount_prompts_skipped");
+    localStorage.removeItem("bubsie_session");
   }
   const rune = read(RUNE_SESSION)?.tokens?.user;
   if (rune?.id === user) {

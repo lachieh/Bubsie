@@ -40,7 +40,6 @@ describe("native app associations", () => {
               "/history/days",
               "/history/week",
               "/history/averages",
-              "/rune",
             ].map((path) => ({ "/": path })),
           },
         ],

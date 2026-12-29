@@ -4,16 +4,12 @@ import Link from "next/link";
 import type { ChangeEvent, FormEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { clearMemory } from "@/lib/app-cache";
-import {
-  currentUserEmail,
-  currentUserId,
-  gqlRequest,
-  RequestRefusedError,
-} from "@/lib/gql-request";
-import { forgetOutbox } from "@/lib/outbox-store";
+import { graphql, RequestRefusedError } from "@/lib/graphql";
 
-import { clearDeletedAccount } from "../../../../public/rune/account-storage.js";
+import {
+  clearDeletedAccount,
+  signedInEmail,
+} from "../../../../public/rune/account-storage.js";
 
 const REQUEST = `mutation RequestAccountDeletion($email: String!) {
   requestAccountDeletion(email: $email)
@@ -30,10 +26,6 @@ const resendDelay = 60;
 
 const finishDeletion = (id: string) => {
   try {
-    if (currentUserId() === id) {
-      forgetOutbox();
-      clearMemory();
-    }
     clearDeletedAccount(id);
     return true;
   } catch {
@@ -82,7 +74,7 @@ export function DeleteAccountForm() {
   const result = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    const address = currentUserEmail();
+    const address = signedInEmail();
     if (address) {
       setEmail(address);
       setSignedIn(true);
@@ -125,10 +117,9 @@ export function DeleteAccountForm() {
     setBusy(true);
     setError("");
     try {
-      const data = await gqlRequest<{ requestAccountDeletion: boolean }>(
-        REQUEST,
-        { email: email.trim() }
-      );
+      const data = await graphql<{ requestAccountDeletion: boolean }>(REQUEST, {
+        email: email.trim(),
+      });
       if (!data?.requestAccountDeletion) throw new Error("Code request failed");
       setCode("");
       setConfirmed(false);
@@ -157,7 +148,7 @@ export function DeleteAccountForm() {
       setError("");
       setBusy(true);
       try {
-        const data = await gqlRequest<{ deleteAccount: string }>(DELETE, {
+        const data = await graphql<{ deleteAccount: string }>(DELETE, {
           email: email.trim(),
           code,
           confirmed,

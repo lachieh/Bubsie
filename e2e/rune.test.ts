@@ -5,7 +5,6 @@ import type { Locator, Page } from "@playwright/test";
 
 import {
   deletionCode,
-  extractMagicLinkToken,
   getMessageById,
   getMessagesForEmail,
 } from "./fixtures/mailpit";
@@ -26,7 +25,7 @@ async function waitForRune(page: Page) {
   });
 }
 
-async function openRune(page: Page, path = "/rune") {
+async function openRune(page: Page, path = "/dashboard") {
   await page.goto(path);
   await waitForRune(page);
 }
@@ -61,7 +60,9 @@ async function pressCanvas(page: Page, target: Locator, touch: boolean) {
 async function emailLink(email: string, origin: string) {
   const [message] = await getMessagesForEmail(email);
   const { Text } = await getMessageById(message.ID);
-  const link = Text.split(/\s+/u).find((part) => part.includes("/rune?token="));
+  const link = Text.split(/\s+/u).find((part) =>
+    part.includes("/auth/verify?token=")
+  );
   if (!link) throw new Error("Expected an email link back to Rune");
   const url = new URL(link);
   expect(url.origin).toBe(new URL(origin).origin);
@@ -81,16 +82,16 @@ async function requestEmail(page: Page, email: string, origin = page.url()) {
   return emailLink(email, origin);
 }
 
-async function signIn(page: Page, email: string, path = "/rune") {
+async function signIn(page: Page, email: string, path = "/dashboard") {
   await openRune(page, path);
   await openRune(page, await requestEmail(page, email));
 }
 
-async function openLog(page: Page, path = "/rune") {
+async function openLog(page: Page, path = "/dashboard") {
   const email = `rune-${randomUUID()}@example.test`;
   await signIn(page, email, path);
   await createFamily(page);
-  if (path === "/rune") await expect(button(page, "Diaper")).toBeEnabled();
+  if (path === "/dashboard") await expect(button(page, "Diaper")).toBeEnabled();
   return email;
 }
 
@@ -98,7 +99,7 @@ async function createFamily(page: Page) {
   await expect(heading(page, "We've got this.")).toBeVisible({
     timeout: 15000,
   });
-  await expect(page).toHaveURL(/\/rune$/u);
+  await expect(page).toHaveURL(/\/dashboard$/u);
   await button(page, "Let’s get started").click();
   await field(page, "Name").click();
   await page.keyboard.type("River");
@@ -448,7 +449,7 @@ test("a cancelled station ignores a late approval", async ({
     await button(station, "Back").click();
     await expect(heading(station, "Sign in or get started")).toBeVisible();
     await page.bringToFront();
-    await openRune(page, `/rune?approve=${code}`);
+    await openRune(page, `/auth/approve?code=${code}`);
     await button(page, "Approve device").click();
     await expect(heading(page, "Log Activity")).toBeVisible();
     await station.bringToFront();
@@ -491,9 +492,9 @@ test("a station can be paired from another browser and exit to the shared log", 
       station.getByRole("img", { name: "Station pairing QR code" })
     ).toBeVisible();
     const code = await station.getByText(/^[A-Z2-9]{8}$/u).innerText();
-    await openRune(page, `/rune?approve=${code}`);
+    await openRune(page, `/auth/approve?code=${code}`);
     await expect(heading(page, "Pair a device")).toBeVisible();
-    await expect(page).toHaveURL(/\/rune$/u);
+    await expect(page).toHaveURL(/\/dashboard$/u);
     await button(page, "Approve device").click();
     await expect(
       station.getByRole("heading", { name: /^Station$/iu })
@@ -544,41 +545,38 @@ test(
   }
 );
 
-for (const path of ["/auth/login", "/rune"]) {
-  test(`${path} keeps the saved server if a replacement is invalid or cannot be stored`, async ({
-    page,
-  }) => {
-    if (path === "/rune") await openRune(page);
-    else await page.goto(path);
-    const advanced = button(page, "Advanced");
-    const address = field(page, "Server URL");
-    const save = button(page, "Save server");
-    await expect(advanced).toHaveAttribute("aria-expanded", "false");
-    await advanced.click();
-    await address.click();
-    await address.fill("https://family.example.test/");
-    await (await scrollToButton(page, "Save server")).click();
-    await expect(advanced).toHaveAttribute("aria-expanded", "false");
-    await advanced.click();
-    await address.click();
-    await address.fill("https://other.example.test/?token=private");
-    await save.click();
-    await expect(page.getByText(/Enter a server URL like/u)).toBeVisible();
-    await address.click();
-    await address.fill("https://other.example.test");
-    await blockStorageWrites(page, "bubsie:login-server");
-    await save.click();
-    await expect(page.getByText(/storage/i)).toBeVisible();
-    await expect(address).toHaveValue("https://other.example.test");
-    await page.reload();
-    await advanced.click();
-    await expect(address).toHaveValue("https://family.example.test");
-    await (await scrollToButton(page, "Use default")).click();
-    await expect(field(page, "Email address")).toBeVisible();
-    await page.reload();
-    await expect(field(page, "Email address")).toBeVisible();
-  });
-}
+test("the sign-in screen keeps the saved server if a replacement is invalid or cannot be stored", async ({
+  page,
+}) => {
+  await openRune(page, "/auth/login");
+  const advanced = button(page, "Advanced");
+  const address = field(page, "Server URL");
+  const save = button(page, "Save server");
+  await expect(advanced).toHaveAttribute("aria-expanded", "false");
+  await advanced.click();
+  await address.click();
+  await address.fill("https://family.example.test/");
+  await (await scrollToButton(page, "Save server")).click();
+  await expect(advanced).toHaveAttribute("aria-expanded", "false");
+  await advanced.click();
+  await address.click();
+  await address.fill("https://other.example.test/?token=private");
+  await save.click();
+  await expect(page.getByText(/Enter a server URL like/u)).toBeVisible();
+  await address.click();
+  await address.fill("https://other.example.test");
+  await blockStorageWrites(page, "bubsie:login-server");
+  await save.click();
+  await expect(page.getByText(/storage/i)).toBeVisible();
+  await expect(address).toHaveValue("https://other.example.test");
+  await page.reload();
+  await advanced.click();
+  await expect(address).toHaveValue("https://family.example.test");
+  await (await scrollToButton(page, "Use default")).click();
+  await expect(field(page, "Email address")).toBeVisible();
+  await page.reload();
+  await expect(field(page, "Email address")).toBeVisible();
+});
 
 test("Advanced saves a server offline before sign-in and can restore the default", async ({
   page,
@@ -586,7 +584,7 @@ test("Advanced saves a server offline before sign-in and can restore the default
 }) => {
   if (!baseURL) throw new Error("Missing test URL");
   await using site = await runeServer(baseURL);
-  await openRune(page, `${site.origin}/rune`);
+  await openRune(page, `${site.origin}/dashboard`);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   const advanced = button(page, "Advanced");
   const address = field(page, "Server URL");
@@ -629,64 +627,43 @@ test("Advanced saves a server offline before sign-in and can restore the default
 });
 
 if (secondWeb) {
-  test("both sign-ins remember the chosen server and keep authentication on that origin", async ({
+  test("the chosen server is remembered and keeps authentication on its origin", async ({
     page,
     baseURL,
   }) => {
     const email = `server-${randomUUID()}@example.test`;
-    await page.goto("/auth/login");
+    await openRune(page, "/auth/login");
     const advanced = button(page, "Advanced");
     const address = field(page, "Server URL");
     await expect(address).toHaveCount(0);
     await advanced.click();
-    await expect(advanced).toHaveAttribute("aria-expanded", "true");
     await address.fill(`${secondWeb}/`);
-    await button(page, "Save server").click();
-    await page.getByRole("link", { name: "Open server" }).click();
-    await expect(page).toHaveURL(`${secondWeb}/auth/login`);
-    const webEmail = `web-server-${randomUUID()}@example.test`;
-    await field(page, "Email address").fill(webEmail);
-    await button(page, "Send magic link").click();
-    await expect(heading(page, "Check your email")).toBeVisible();
-    const webLink = await extractMagicLinkToken(webEmail);
-    expect(new URL(webLink.url).origin).toBe(secondWeb);
-    await openRune(page);
-    await expect(button(page, "Open server")).toBeVisible();
-    await advanced.click();
-    await expect(address).toHaveValue(secondWeb);
-    await advanced.click();
-    await expect(address).toHaveCount(0);
+    await (await scrollToButton(page, "Save server")).click();
     await button(page, "Open server").click();
-    await expect(page).toHaveURL(`${secondWeb}/rune`);
+    await expect(page).toHaveURL(`${secondWeb}/dashboard`);
     await waitForRune(page);
     const url = await requestEmail(page, email, secondWeb);
     await openRune(page, url);
     await expect(heading(page, "We've got this.")).toBeVisible();
-    await openRune(page, `${baseURL}/rune`);
+    await openRune(page, `${baseURL}/dashboard`);
     await expect(button(page, "Open server")).toBeVisible();
     await advanced.click();
     await (await scrollToButton(page, "Use default")).click();
-    await expect(field(page, "Email address")).toBeVisible();
-    await page.goto("/auth/login");
     await expect(field(page, "Email address")).toBeVisible();
   });
 
   test("a saved server leaves invitations and station approvals on the issuing site", async ({
     page,
   }) => {
-    await page.goto("/auth/login");
+    await openRune(page);
     await button(page, "Advanced").click();
     await field(page, "Server URL").fill(secondWeb);
-    await button(page, "Save server").click();
-    const open = page.getByRole("link", { name: "Open server" });
-    await expect(open).toBeVisible();
-    await page.goto("/auth/login?redirect=%2Fauth%2Fapprove%3Fcode%3DABCD2345");
-    await expect(field(page, "Email address")).toBeVisible();
-    await expect(open).toHaveCount(0);
-    await openRune(page, "/rune?join=abcd1234");
+    await (await scrollToButton(page, "Save server")).click();
+    await expect(button(page, "Open server")).toBeVisible();
+    await openRune(page, "/dashboard/join?code=abcd1234");
     await expect(field(page, "Email address")).toBeVisible();
     await expect(button(page, "Open server")).toHaveCount(0);
-    await openRune(page, "/rune?approve=ABCD2345");
+    await openRune(page, "/auth/approve?code=ABCD2345");
     await button(page, "Sign in to approve").click();
     await expect(field(page, "Email address")).toBeVisible();
     await openRune(page);
@@ -696,7 +673,7 @@ if (secondWeb) {
         page.evaluate(async () => {
           const worker = navigator.serviceWorker.controller;
           return (
-            worker?.scriptURL === `${location.origin}/rune-sw.js` &&
+            worker?.scriptURL === `${location.origin}/sw.js` &&
             (await caches.match("/rune/pkg/bubsie_bg.wasm"))?.ok
           );
         })
@@ -716,12 +693,12 @@ if (secondWeb) {
       await station.addInitScript(() => {
         Object.defineProperty(globalThis, "RUNE_AUTOMATION", { value: true });
       });
-      await openRune(station, `${secondWeb}/rune`);
+      await openRune(station, `${secondWeb}/dashboard`);
       await button(station, "Set up a station").click();
       const code = await station.getByText(/^[A-Z2-9]{8}$/u).innerText();
 
       await page.bringToFront();
-      await openRune(page, `${secondWeb}/rune?approve=${code}`);
+      await openRune(page, `${secondWeb}/auth/approve?code=${code}`);
       await button(page, "Use my own server").click();
       const address = field(page, "Server address");
       await expect(async () => {
@@ -743,32 +720,32 @@ if (secondWeb) {
       expect(rejected.status()).toBe(403);
       await button(station, "Open server").click();
       await expect(heading(station, "Pair this station?")).toBeVisible();
-      await expect(station).toHaveURL(`${family}/rune`);
-      await expect(page).toHaveURL(`${secondWeb}/rune`);
+      await expect(station).toHaveURL(`${family}/dashboard`);
+      await expect(page).toHaveURL(`${secondWeb}/dashboard`);
       await button(station, "Continue pairing").click();
       await expect(station.getByText(code, { exact: true })).toBeVisible();
       await page.bringToFront();
       await expect(button(page, "Approve device")).toBeVisible({
         timeout: 15000,
       });
-      await expect(page).toHaveURL(`${family}/rune`);
+      await expect(page).toHaveURL(`${family}/dashboard`);
       await button(page, "Approve device").click();
       await station.bringToFront();
       await expect(
         station.getByRole("heading", { name: /^Station$/iu })
       ).toBeVisible({ timeout: 15000 });
       await expect(heading(station, "River")).toBeVisible();
-      await openRune(station, `${secondWeb}/rune`);
+      await openRune(station, `${secondWeb}/dashboard`);
       await expect(heading(station, "Sign in or get started")).toBeVisible();
 
       await page.bringToFront();
       await page.goto("about:blank");
       const fragment = new URLSearchParams({ station: code, from: secondWeb });
-      await openRune(page, `${family}/rune#${fragment}`);
+      await openRune(page, `${family}/auth/device#${fragment}`);
       await expect(
         page.getByText("Sign out before pairing this station.")
       ).toBeVisible();
-      await expect(page).toHaveURL(`${family}/rune`);
+      await expect(page).toHaveURL(`${family}/dashboard`);
       await expect(heading(page, "River")).toBeVisible();
       await expect(button(page, "Continue pairing")).toHaveCount(0);
     } finally {
@@ -951,7 +928,7 @@ test("a family can log, share a week and return to it through browser history", 
   await expect(button(page, /^Edit Diaper at /u)).toHaveCount(1);
   await button(page, "History").click();
   await button(page, "Week").click();
-  await expect(page).toHaveURL(/view=week&week=\d{4}-\d{2}-\d{2}$/u);
+  await expect(page).toHaveURL(/\/history\/week\?week=\d{4}-\d{2}-\d{2}$/u);
   await expect(button(page, "Week")).toHaveAttribute("aria-pressed", "true");
   await expect(button(page, "Previous event")).toBeDisabled();
   await expect(button(page, "Next event")).toBeEnabled();
@@ -984,85 +961,9 @@ test("a family can log, share a week and return to it through browser history", 
   await expect(button(page, /^Edit Diaper at /u)).toHaveCount(1);
 });
 
-test("web sign-in can open a Rune invitation without caching route prefetches", async ({
-  page,
-}) => {
-  const preloaded: string[] = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (url.searchParams.has("_rsc")) preloaded.push(url.pathname);
-  });
-  await page.goto("/auth/login");
-  await expect(field(page, "Email address")).toBeVisible();
-  await expect
-    .poll(
-      () => page.evaluate(() => navigator.serviceWorker.controller?.state),
-      {
-        timeout: 15000,
-      }
-    )
-    .toBe("activated");
-  expect(preloaded).toEqual([]);
-
-  const route = "/privacy?_rsc=signin";
-  const prefetch = page.waitForResponse(
-    (response) => response.url() === new URL(route, page.url()).href
-  );
-  await page.evaluate(async (path) => {
-    const response = await fetch(path, { headers: { RSC: "1" } });
-    await response.text();
-  }, route);
-  const response = await prefetch;
-  expect(response.ok()).toBe(true);
-  expect(response.fromServiceWorker()).toBe(false);
-  const offline = await page.evaluate(async () => ({
-    font: Boolean(await caches.match("/fonts/InstrumentSerif-Regular.ttf")),
-    icon: Boolean(await caches.match("/icons/icon.svg")),
-  }));
-  expect(offline).toEqual({ font: true, icon: true });
-
-  await openRune(page, "/rune?join=abcd1234");
-  await expect(field(page, "Email address")).toBeVisible();
-});
-
-test("the web and Rune service workers keep their own scopes and caches", async ({
-  page,
-}) => {
-  await openRune(page);
-  await expect(heading(page, "Sign in or get started")).toBeVisible();
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    await navigator.serviceWorker.register("/sw.js");
-  });
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        const root = await navigator.serviceWorker.getRegistration("/");
-        return root?.active?.state;
-      })
-    )
-    .toBe("activated");
-  await reloadRune(page);
-  await expect(heading(page, "Sign in or get started")).toBeVisible();
-  const result = await page.evaluate(async () => {
-    const root = await navigator.serviceWorker.getRegistration("/");
-    return {
-      app: navigator.serviceWorker.controller?.scriptURL,
-      cached: Boolean(await caches.match("/rune/index.html")),
-      root: root?.active?.scriptURL,
-    };
-  });
-  const { origin } = new URL(page.url());
-  expect(result).toEqual({
-    app: `${origin}/rune-sw.js`,
-    cached: true,
-    root: `${origin}/sw.js`,
-  });
-});
-
 async function openOfflineLog(page: Page, origin: string, baseURL: string) {
   const email = `offline-${randomUUID()}@example.test`;
-  await openRune(page, `${origin}/rune`);
+  await openRune(page, `${origin}/dashboard`);
   // The email navigation creates a fresh client. Finish installing its
   // worker before leaving the first page, including on slow WebKit starts.
   await expect
@@ -1108,7 +1009,7 @@ test("a tab can restore its own offline log when Web Locks are denied", async ({
   await reloadRune(page);
   await expect(button(page, edit)).toHaveCount(1);
   const other = await context.newPage();
-  await openRune(other, `${site.origin}/rune`);
+  await openRune(other, `${site.origin}/dashboard`);
   await expect(button(other, "Diaper")).toBeEnabled();
   await expect(button(other, edit)).toHaveCount(0);
   await page.bringToFront();
@@ -1134,7 +1035,7 @@ test("offline changes survive reload and transfer only after the writing tab clo
 }) => {
   if (!baseURL) throw new Error("Set the Bubsie web origin");
   await using site = await runeServer(baseURL);
-  const home = `${site.origin}/rune`;
+  const home = `${site.origin}/dashboard`;
   await openOfflineLog(page, site.origin, baseURL);
   const other = await context.newPage();
   await openRune(other, home);
@@ -1295,7 +1196,7 @@ test("signing out removes the household from the accessible tree in every tab", 
 }) => {
   await openLog(page);
   const other = await context.newPage();
-  await openRune(other, "/rune?view=growth");
+  await openRune(other, "/dashboard/growth");
   await expect(heading(other, "River")).toBeVisible();
   await expect(button(other, "Growth")).toHaveAttribute("aria-pressed", "true");
   await expect(button(other, "Weight")).toBeVisible();
@@ -1433,11 +1334,11 @@ test.describe("Session renewal", () => {
 test("a shared week survives email sign-in and a new family's setup", async ({
   page,
 }) => {
-  await openLog(page, "/rune?view=week&week=2026-03-10");
+  await openLog(page, "/history/week?week=2026-03-10");
   await expect(
     page.getByRole("navigation", { name: "History views" })
   ).toBeVisible();
-  await expect(page).toHaveURL(/\/rune\?view=week&week=2026-03-08$/u);
+  await expect(page).toHaveURL(/\/history\/week\?week=2026-03-08$/u);
   await expect(button(page, /^Choose week, Mar 8/u)).toBeVisible();
 });
 
@@ -1445,9 +1346,9 @@ test("a pairing request follows the email into a new tab without retaining its t
   page,
   context,
 }) => {
-  await openRune(page, "/rune?%61pprove=ABCD-EFGH");
+  await openRune(page, "/auth/approve?%63ode=ABCD-EFGH");
   await expect(heading(page, "Pair a device")).toBeVisible();
-  await expect(page).toHaveURL(/\/rune$/u);
+  await expect(page).toHaveURL(/\/dashboard$/u);
   await button(page, "Sign in to approve").click();
   const link = await requestEmail(page, `pair-${randomUUID()}@example.test`);
   const other = await context.newPage();
@@ -1455,7 +1356,7 @@ test("a pairing request follows the email into a new tab without retaining its t
   await openRune(other, link);
   await expect(heading(other, "Pair a device")).toBeVisible();
   await expect(button(other, "Approve device")).toBeEnabled();
-  await expect(other).toHaveURL(/\/rune$/u);
+  await expect(other).toHaveURL(/\/dashboard$/u);
   const storage = await other.evaluate(() =>
     JSON.stringify([localStorage, sessionStorage])
   );
@@ -1481,7 +1382,7 @@ test("an invited caregiver joins the same log and can undo a quick entry", async
     });
     await openRune(partner, await emailLink(email, page.url()));
     await expect(heading(partner, "Join your partner")).toBeVisible();
-    await expect(partner).toHaveURL(/\/rune$/u);
+    await expect(partner).toHaveURL(/\/dashboard$/u);
     await button(partner, "Join family").click();
     const diaper = button(partner, /^Edit Diaper at /u);
     await expect(diaper).toHaveCount(1);
@@ -1497,94 +1398,9 @@ test("an invited caregiver joins the same log and can undo a quick entry", async
   }
 });
 
-async function startSleepOnDashboard(page: Page) {
-  const email = await openLog(page);
-  await page.goto("/auth/login");
-  await field(page, "Email address").fill(email);
-  await button(page, "Send magic link").click();
-  await expect(heading(page, "Check your email")).toBeVisible();
-  const { url } = await extractMagicLinkToken(email);
-  expect(new URL(url, page.url()).origin).toBe(new URL(page.url()).origin);
-  await page.goto(url);
+test("a running nap can be finished and edited", async ({ page }) => {
+  await openLog(page);
   await button(page, "Sleep").click();
-  const row = button(page, /^Sleep, Crib\. started .*in progress\.$/u);
-  await expect(row).toBeVisible();
-  return row;
-}
-
-async function editorLayout(
-  page: Page,
-  size: { width: number; height: number }
-) {
-  await page.setViewportSize(size);
-  const sheet = page.getByRole("dialog", { name: "Edit entry" });
-  await expect
-    .poll(async () => (await sheet.boundingBox())?.width)
-    .toBeCloseTo(size.width, 0);
-  // On mobile Chrome the width can update a frame before 100dvh catches up.
-  // A clipped sheet would hide the title and shift every control we compare.
-  await expect(sheet).toBeInViewport({ ratio: 0.999 });
-  const controls = [
-    sheet,
-    button(page, "Close"),
-    sheet.getByRole("textbox", { name: /^Notes/u }),
-    button(page, "Delete"),
-    button(page, "Save"),
-  ];
-  return Promise.all(
-    controls.map(async (control) => {
-      const rect = await control.boundingBox();
-      if (!rect) throw new Error(`Missing editor control ${control}`);
-      return { control: control.toString(), rect };
-    })
-  );
-}
-
-test("Rune matches the web sleep editor on tall and short phones", async ({
-  page,
-}) => {
-  test.setTimeout(90_000);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const tall = { width: 449, height: 910 };
-  const sizes = [
-    tall,
-    { width: 390, height: 844 },
-    { width: 320, height: 568 },
-  ];
-  await page.setViewportSize(tall);
-  const sleep = await startSleepOnDashboard(page);
-  await sleep.click();
-  const reference = [];
-  for (const size of sizes) {
-    reference.push({ size, controls: await editorLayout(page, size) });
-  }
-
-  await page.setViewportSize(tall);
-  await openRune(page);
-  await (
-    await scrollToButton(page, /^Edit Sleep at .*in progress, Crib/u)
-  ).click();
-  for (const { size, controls } of reference) {
-    const actual = await editorLayout(page, size);
-    for (const [i, { control, rect }] of actual.entries()) {
-      const expected = controls[i].rect;
-      // WebKit and the canvas can round a control's bounds a CSS pixel apart.
-      for (const key of ["x", "y", "width", "height"] as const) {
-        expect(
-          Math.abs(rect[key] - expected[key]),
-          `${control} ${key} at ${size.width}×${size.height}`
-        ).toBeLessThanOrEqual(1);
-      }
-    }
-  }
-});
-
-test("a timer started on the Next.js dashboard can be finished and edited in Rune", async ({
-  page,
-}) => {
-  await startSleepOnDashboard(page);
-
-  await openRune(page);
   await expect(button(page, /^Edit Sleep at .*in progress, Crib/u)).toHaveCount(
     1
   );
@@ -1594,13 +1410,33 @@ test("a timer started on the Next.js dashboard can be finished and edited in Run
   await field(page, "Notes (optional)").fill("Morning nap");
   await button(page, "Save").click();
   await expect(button(page, /^Edit Sleep at .*Morning nap$/u)).toHaveCount(1);
+});
 
-  await page.goto("/dashboard");
+test("a used sign-in link explains itself and leaves the sign-in screen ready", async ({
+  page,
+}) => {
+  await openRune(page, `/auth/verify?token=${randomUUID()}`);
   await expect(
-    button(page, /^Sleep, Crib.*Note: Morning nap\.$/u)
+    page.getByText(/link has expired or was already used/u)
   ).toBeVisible();
-  await expect(button(page, /^Sleep, Crib/u)).toHaveCount(1);
-  await expect(button(page, /^Done, Sleep/u)).toHaveCount(0);
+  await expect(field(page, "Email address")).toBeVisible();
+});
+
+test("every address opens its page", async ({ page }) => {
+  await openLog(page);
+  for (const [address, url, name] of [
+    ["/dashboard/pump", "/dashboard/pump", "Pump"],
+    ["/dashboard/growth", "/dashboard/growth", "Growth"],
+    ["/history/averages", "/history/averages", "Averages"],
+    ["/history", "/history/list", "List"],
+    ["/history/week?week=2026-11-04", "/history/week?week=2026-11-01", "Week"],
+    ["/history/days", "/history/days", "Days"],
+    ["/dashboard", "/dashboard", "Home"],
+  ]) {
+    await openRune(page, address);
+    await expect(button(page, name)).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(url);
+  }
 });
 
 test("two babies keep separate entries through editing, undo and reload", async ({
@@ -1906,8 +1742,7 @@ test("the public deletion page works after uninstall and clears only that accoun
   const web = await context.newPage();
   await web.goto("/account/delete");
   const account = web.getByRole("textbox", { name: "Account email" });
-  await expect(account).toHaveValue("");
-  await account.fill(email);
+  await expect(account).toHaveValue(email);
   await web.getByRole("button", { name: "Send deletion code" }).click();
   const input = web.getByRole("textbox", { name: "Deletion code" });
   await expect(input).toBeVisible();

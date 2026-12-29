@@ -322,8 +322,7 @@ pub struct Reference {
 
 type Tables = HashMap<String, HashMap<String, Vec<Reference>>>;
 static TABLES: LazyLock<Tables> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../web/src/lib/growth-tables.json"))
-        .expect("WHO reference data")
+    serde_json::from_str(include_str!("../assets/growth-tables.json")).expect("WHO reference data")
 });
 
 pub fn band(table: &[Reference], age: i64) -> Option<[f64; 5]> {

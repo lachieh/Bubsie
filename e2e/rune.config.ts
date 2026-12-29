@@ -20,5 +20,5 @@ export default defineConfig({
     })),
   ],
   testDir: ".",
-  testMatch: ["account.test.ts", "rune.test.ts"],
+  testMatch: ["account.test.ts", "rune.test.ts", "upgrade.test.ts"],
 });

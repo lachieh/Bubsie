@@ -705,7 +705,7 @@ impl State {
         let Some(code) = self.code() else { return };
         if self.owner.is_none() {
             #[cfg(target_arch = "wasm32")]
-            let _ = crate::browser::remember_destination(&format!("/rune?approve={code}"));
+            let _ = crate::browser::remember_destination(&format!("/auth/approve?code={code}"));
             self.approve = Some(code);
             self.root(Page::Login);
         } else {

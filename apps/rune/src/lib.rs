@@ -10,6 +10,8 @@ mod forms;
 mod journal;
 mod model;
 mod platform;
+#[cfg(any(target_arch = "wasm32", test))]
+mod previous_web;
 mod reports;
 mod storage;
 mod ui;

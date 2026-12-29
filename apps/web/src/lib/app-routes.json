@@ -1,0 +1,17 @@
+[
+  "/auth/approve",
+  "/auth/device",
+  "/auth/login",
+  "/auth/verify",
+  "/dashboard",
+  "/dashboard/growth",
+  "/dashboard/join",
+  "/dashboard/pump",
+  "/dashboard/setup",
+  "/history",
+  "/history/averages",
+  "/history/days",
+  "/history/list",
+  "/history/week",
+  "/station"
+]

@@ -2,7 +2,7 @@
 
 Bubsie's station mode on a 1.75" round AMOLED: the Waveshare ESP32-S3-Touch-AMOLED-1.75C
 (466×466 CO5300 panel, CST9217 touch, QMI8658 IMU, BOOT and PWR buttons, 8 MB PSRAM, 32 MB flash).
-It does what the web app's station page does (`apps/web/src/app/station`): one-tap logging with the
+It does what the app's station mode does (`apps/rune/src/ui/activity.rs`): one-tap logging with the
 inferred default, a picker for the variant and "minutes ago", timers with Done and Discard, the amount
 after a bottle, formula or pump, undo, notes, several babies, and a periodic reload that picks up
 other devices' logs. Logging is optimistic and survives restarts and outages.

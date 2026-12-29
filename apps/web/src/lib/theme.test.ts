@@ -12,11 +12,9 @@ interface Page {
 const loadPage = ({
   hour,
   phoneDark = false,
-  storage = {},
 }: {
   hour: number;
   phoneDark?: boolean;
-  storage?: Record<string, string>;
 }): Page => {
   const classes = new Set<string>();
   const metas: { content: string; name: string }[] = [];
@@ -38,7 +36,6 @@ const loadPage = ({
       querySelector: () =>
         metas.find((meta) => meta.name === "theme-color") ?? null,
     },
-    localStorage: { getItem: (key: string) => storage[key] ?? null },
     matchMedia: (query: string) => ({
       matches: query === "(prefers-color-scheme: dark)" && phoneDark,
     }),
@@ -75,20 +72,5 @@ describe("system bar colour before first paint", () => {
       dark: false,
       themeColors: [NIGHT],
     });
-  });
-
-  it("follows the dark mode override", () => {
-    expect(
-      loadPage({ hour: 14, storage: { bubsie_dark_mode: "on" } })
-    ).toStrictEqual({ dark: true, themeColors: [NIGHT] });
-    expect(
-      loadPage({ hour: 22, storage: { bubsie_dark_mode: "off" } })
-    ).toStrictEqual({ dark: false, themeColors: [CREAM] });
-  });
-
-  it("follows a custom schedule", () => {
-    const storage = { bubsie_dark_end: "9", bubsie_dark_start: "18" };
-    expect(loadPage({ hour: 8, storage }).dark).toBeTruthy();
-    expect(loadPage({ hour: 12, storage }).dark).toBeFalsy();
   });
 });

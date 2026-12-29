@@ -698,6 +698,25 @@ impl State {
         }
     }
 
+    fn newest_snapshot(&self, receipt: &crate::model::Event) -> crate::model::Event {
+        let history = self
+            .range
+            .iter()
+            .chain(&self.cached_ranges)
+            .filter(|period| period.baby == receipt.baby_id)
+            .flat_map(|period| &period.events);
+        self.journal
+            .recent
+            .get(&receipt.baby_id)
+            .into_iter()
+            .flatten()
+            .chain(history)
+            .filter(|event| event.id == receipt.id && event.version > receipt.version)
+            .max_by_key(|event| event.version)
+            .unwrap_or(receipt)
+            .clone()
+    }
+
     // Return whether this reply changes the UI. Most periodic reads are unchanged.
     fn respond(&mut self, request: Request, reply: Reply, tx: &mut Tx) -> bool {
         use Request as R;
@@ -893,14 +912,17 @@ impl State {
                 }
                 _ => {}
             },
-            Reply::Written(saved) => {
+            Reply::Written(receipt) => {
+                // Resolve once before projecting into separate periods. A moved
+                // event may only have its newer revision in a different range.
+                let saved = receipt.as_ref().map(|row| self.newest_snapshot(row));
                 if let R::Write(pending, _) = request
                     && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
                 {
                     // Only advance a draft when its exact optimistic contents
                     // were confirmed. A refresh from a different writer cannot
                     // change the revision the caregiver reviewed.
-                    if let (Some(original), Some(receipt)) = (&mut self.entry.original, &saved)
+                    if let (Some(original), Some(receipt)) = (&mut self.entry.original, &receipt)
                         && original == pending.change.event()
                     {
                         original.version = receipt.version;
@@ -911,16 +933,6 @@ impl State {
                         .chain(&mut self.cached_ranges)
                         .filter(|p| p.baby == baby)
                     {
-                        // Compare before filtering. An older receipt outside the
-                        // range must not evict a newer event inside it.
-                        if saved.as_ref().is_some_and(|receipt| {
-                            period
-                                .events
-                                .iter()
-                                .any(|e| e.id == id && e.version > receipt.version)
-                        }) {
-                            continue;
-                        }
                         let item = saved
                             .as_ref()
                             .filter(|e| e.overlaps(period.from, period.to, self.now))

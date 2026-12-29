@@ -997,3 +997,34 @@ fn delayed_receipt_outside_history_does_not_remove_a_newer_row() {
     reply(&mut s, request, Reply::Written(Some(saved)));
     assert_eq!(s.range.unwrap().events, vec![newer]);
 }
+
+#[test]
+fn delayed_receipt_cannot_restore_a_moved_event_to_an_empty_period() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let op = s.journal.outbox[0].clone();
+    let mut saved = op.change.event().clone();
+    saved.version = Some(1);
+    let mut newer = saved.clone();
+    newer.version = Some(2);
+    newer.started_at += TimeDelta::days(1);
+    newer.ended_at = Some(newer.started_at);
+    s.range = Some(Period {
+        baby: saved.baby_id,
+        from: saved.started_at - TimeDelta::hours(1),
+        to: saved.started_at + TimeDelta::hours(1),
+        events: vec![],
+    });
+    s.cached_ranges.push_front(Period {
+        baby: newer.baby_id,
+        from: newer.started_at - TimeDelta::hours(1),
+        to: newer.started_at + TimeDelta::hours(1),
+        events: vec![newer.clone()],
+    });
+    let request = Request::Write(Box::new(op), s.now);
+    reply(&mut s, request, Reply::Written(Some(saved)));
+    assert!(s.range.unwrap().events.is_empty());
+    assert_eq!(s.cached_ranges[0].events, vec![newer.clone()]);
+    assert!(s.journal.recent[&newer.baby_id].contains(&newer));
+    assert!(s.journal.outbox.is_empty());
+}

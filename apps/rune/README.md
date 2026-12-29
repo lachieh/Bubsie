@@ -16,6 +16,26 @@ the keyboard. Use [src/platform](src/platform) and the native hosts for
 OS integrations. Send their actions through [src/app](src/app) so they
 follow the same validation, offline saving and sync rules as the screens.
 
+### Settings
+
+The gear opens a short hub. Each row shows the current value and opens a
+page in the same sheet. Back goes up one page and Close leaves Settings.
+Pages live in [src/ui/settings](src/ui/settings), one file each, and are
+listed in the `Setting` enum.
+
+[settings/os](src/ui/settings/os) holds what only one OS has. Each OS has
+its own file, which can add three things:
+
+- `rows` in the hub, under **This device**
+- `sections` at the end of any shared page
+- pages of its own, each a `Setting` variant opened from a row
+
+These files check `State::os` when they run, so every build compiles them and
+the tests cover each OS on one machine. Reach native features through
+[src/platform.rs](src/platform.rs). Preview another OS with the
+`settings-android`, `settings-ios`, `timer-notifications` and
+`live-activities` [scenes](#checking-the-entry-editor).
+
 See [Caregiver queries](ASSISTANT.md) for spoken answers, handovers and undo.
 
 Run the commands below from the repository root. Use a current stable Rust
@@ -147,7 +167,11 @@ the active tiles. Check the selected baby's name before tapping. Sleep
 toggles a timer, Start feed begins breastfeeding and Wet diaper logs one
 wet diaper. Unlock before using tiles. When several babies or timers could
 make a redacted notification ambiguous, unlock to choose the right one.
-Android's notification and lock screen settings control visibility.
+
+**Settings → Timer notifications** chooses which timers appear and whether
+the lock screen shows the baby's name, side and elapsed time. Details are
+hidden when locked unless you turn them on. Hiding a timer leaves it running.
+If Android is blocking notifications, the page says so and links to the fix.
 
 Add Bubsie from the Android widget picker after signing in. The home widget
 follows the selected baby and server. Tap Diaper, Feed, Sleep or Wake to open
@@ -241,6 +265,8 @@ Actions open Bubsie and require authentication. Amounts are in milliliters.
 
 On iOS 17 or later, allow Live Activities to see running timers on the Lock
 Screen or hold the Dynamic Island to stop a timer or switch nursing sides.
+**Settings → Live Activities** chooses which timers appear there. It is
+hidden on iOS 16.
 On iOS 18 or later, open Control Center → Add a Control → Bubsie for Start
 sleep and Log wet diaper.
 

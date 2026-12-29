@@ -1,10 +1,12 @@
 package app.bubsie.mobile
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.core.content.edit
 import androidx.credentials.CreateCredentialResponse
 import androidx.credentials.CreatePublicKeyCredentialRequest
@@ -49,6 +51,7 @@ class BubsieActivity : RuneActivity() {
     override fun onResume() {
         Controls.setResumed(this, true)
         super.onResume()
+        Controls.reportPermission()
         Controls.render()
         CareWidget.refresh(this)
     }
@@ -90,6 +93,22 @@ class BubsieActivity : RuneActivity() {
         } catch (_: RuntimeException) {
             clearSuggestion(id)
             finishPasskey(id, null)
+        }
+    }
+
+    // Called by the Rune app. Android only shows its own prompt again after one
+    // refusal, so everyone else goes to the settings screen.
+    @Suppress("unused")
+    fun openNotificationSettings() = runOnUiThread {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
+        } else {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            )
         }
     }
 

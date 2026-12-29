@@ -47,6 +47,33 @@ pub enum Confirm {
     SignOut,
 }
 
+/// A page below Settings. `ui::settings` draws the shared ones. The rest belong
+/// to one OS and are drawn by its file in `ui::settings::os`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    Account,
+    Family,
+    Preferences,
+    Stations,
+    About,
+    TimerNotifications,
+    LiveActivities,
+}
+
+impl Setting {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Account => "Account",
+            Self::Family => "Family",
+            Self::Preferences => "Preferences",
+            Self::Stations => "Stations",
+            Self::About => "About Bubsie",
+            Self::TimerNotifications => "Timer notifications",
+            Self::LiveActivities => "Live Activities",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Loading,
@@ -66,6 +93,7 @@ pub enum Page {
     PickDate,
     Growth,
     Settings,
+    Setting(Setting),
     Licenses,
     Privacy,
     DeleteAccount,
@@ -82,6 +110,18 @@ pub enum Page {
 impl Page {
     pub fn tab(self) -> bool {
         matches!(self, Self::Home | Self::History | Self::Growth | Self::Pump)
+    }
+
+    /// These pages share one sheet, so opening one replaces the last.
+    pub fn in_settings(self) -> bool {
+        matches!(
+            self,
+            Self::Settings
+                | Self::Setting(_)
+                | Self::StationSettings
+                | Self::Passkeys
+                | Self::Licenses
+        )
     }
 }
 
@@ -166,6 +206,10 @@ pub struct State {
     pub offline: bool,
     pub server_outdated: bool,
     pub credential: Option<bool>,
+    pub os: crate::platform::Os,
+    /// Whether the OS lets Bubsie show timers. `None` until it says, and always
+    /// where it has nowhere to show them.
+    pub timers_allowed: Option<bool>,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     autofill: Option<crate::platform::Autofill>,
     last_link: Option<(String, Instant)>,
@@ -245,6 +289,8 @@ impl Default for State {
             offline: false,
             server_outdated: false,
             credential: None,
+            os: crate::platform::Os::CURRENT,
+            timers_allowed: None,
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
             autofill: None,
             last_link: None,
@@ -450,6 +496,25 @@ impl State {
         self.page = previous;
         self.error = None;
         true
+    }
+
+    /// Leaves Settings from any depth. `back` goes up one page.
+    pub fn close_settings(&mut self) {
+        if self.busy() {
+            return;
+        }
+        while self.trail.last().is_some_and(|page| page.in_settings()) {
+            self.trail.pop();
+        }
+        self.back();
+    }
+
+    pub fn open_os_settings(&mut self) {
+        if crate::platform::open_settings().is_none() {
+            self.warn(
+                "Couldn’t open your device’s settings. Open them yourself and choose Bubsie.",
+            );
+        }
     }
 
     pub fn root(&mut self, page: Page) {

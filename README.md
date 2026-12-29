@@ -122,8 +122,8 @@ Sign in again on a device that hasn't been used for 30 days.
 ## Privacy and account deletion
 
 Read the policy at `/privacy` on your Bubsie server, or open **Privacy
-policy** in the app. To delete your account, choose **Delete account** in
-your profile or settings. You can also visit `/account/delete` after
+policy** in the app. To delete your account, open **Settings → Account** and
+choose **Delete account**. You can also visit `/account/delete` after
 uninstalling the app. Enter the eight-digit code sent to your account
 email and confirm. The code expires after 15 minutes.
 
@@ -227,11 +227,11 @@ run it for you.
 
 ### Removing and restoring a child
 
-In Settings, choose **Remove** beside the child's name. Read the warning,
-choose **Continue** and enter the name exactly, including capitalization.
-Outer whitespace is ignored. Cancel to clear the entry. Choose **Remove** to
+Open **Settings → Family** and choose **Remove** with the child's name. Read
+the warning, choose **Continue** and enter the name exactly, including
+capitalization. Outer whitespace is ignored. Cancel to clear the entry. Choose **Remove** to
 stop running timers and hide the child for both caregivers. Restore from
-**Removed children** in Settings or from setup after removing the last child.
+**Removed children** in the same place, or from setup after removing the last child.
 Restoration keeps the original ID, logs and measurements. Stopped timers stay
 stopped. Account deletion still follows its separate retention rules.
 

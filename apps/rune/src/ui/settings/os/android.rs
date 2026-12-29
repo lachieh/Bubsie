@@ -1,0 +1,59 @@
+use rune::El;
+
+use super::{super::parts::*, timers};
+use crate::{State, app::Setting, ui::kit::*};
+
+pub(super) fn rows(s: &State, p: Paint) -> Vec<El> {
+    let value = if timers::blocked(s) {
+        "Blocked in Android settings".into()
+    } else {
+        timers::summary(s)
+    };
+    vec![setting_row(p, "bell", Setting::TimerNotifications, &value)]
+}
+
+pub(in crate::ui::settings) fn timer_notifications(s: &State, p: Paint) -> El {
+    let details = s.journal.prefs.lock_screen_details;
+    let blocked = timers::blocked(s);
+    let mut page = stack().gap(20.).child(p.help(
+        "Pause, finish or switch sides from a running timer’s notification, without opening Bubsie.",
+    ));
+    if blocked {
+        page = page.child(timers::blocked_card(
+            p,
+            "Android is blocking these notifications",
+            "Allow notifications for Bubsie, including Care timers, to use them.",
+            "Turn on notifications",
+        ));
+    }
+    page = page
+        .child(section(p, "Show running timers", timers::switches(s, p)))
+        .child(section(
+            p,
+            "Lock screen",
+            switch(
+                p,
+                "lock-screen-details",
+                "Show details when locked",
+                Some("Baby’s name, side and elapsed time. When off, it only says a timer is running."),
+                details,
+            )
+            .disable_if(blocked)
+            .on_press(move |s: &mut State| s.preferences(|p| p.lock_screen_details = !details)),
+        ));
+    if blocked {
+        return page;
+    }
+    page.child(group(
+        p,
+        vec![
+            item(
+                p,
+                "device",
+                "Android notification settings",
+                "Sound, vibration and priority",
+            )
+            .on_press(State::open_os_settings),
+        ],
+    ))
+}

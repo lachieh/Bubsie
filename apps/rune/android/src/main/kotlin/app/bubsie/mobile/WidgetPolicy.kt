@@ -10,6 +10,14 @@ internal object WidgetPolicy {
     // The provider is periodically redrawn even when the Rune host is suspended.
     fun showTimer(started: Long, observed: Long, now: Long): Boolean =
         started in 1..now && observed in (now - TimeUnit.MINUTES.toMillis(30) + 1)..now
+
+    /**
+     * When to set an alarm that has to reach [time] promptly. Android may deliver one late by
+     * three quarters of its delay, but not at all late within ten seconds. So stop short, and
+     * set the next one from there. Midnight must not leave yesterday's totals on screen.
+     */
+    fun approach(time: Long, now: Long): Long =
+        if (time - now <= 10_000) time else now + (time - now) * 55 / 100
 }
 
 internal class WidgetCommands {

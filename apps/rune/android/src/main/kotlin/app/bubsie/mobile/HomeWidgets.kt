@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
@@ -137,7 +138,6 @@ internal abstract class HomeWidget : AppWidgetProvider() {
 internal object HomeWidgets {
     const val REFRESH = "app.bubsie.mobile.REFRESH_HOME_WIDGETS"
     private const val TICK = 5 * 60_000L
-    private const val WINDOW = 10 * 60_000L
     /** Ask the app for a new copy just before WidgetPolicy stops trusting this one. */
     private const val STALE = 25 * 60_000L
     private const val ASK_AGAIN = 60_000L
@@ -288,13 +288,14 @@ internal object HomeWidgets {
             expire = Runnable { refresh(context) }.also { main.postDelayed(it, (tap - now).coerceAtLeast(0) + 50) }
         }
         val next = listOfNotNull(
-            view.next, tap,
+            WidgetPolicy.approach(view.next, now), tap,
             (now + TICK).takeIf { placed.any { it is DayStatsWidget } },
+            // Ask again soon if yesterday's copy is all there is.
+            (now + ASK_AGAIN).takeIf { !view.current },
             // Alarms that do not wake the device are delivered as it wakes, just before an unlock.
             (now + UNLOCK).takeIf { locked },
         ).min()
-        if (next - now <= TICK) alarms.set(AlarmManager.RTC, next, alarm)
-        else alarms.setWindow(AlarmManager.RTC, next, WINDOW, alarm)
+        alarms.set(AlarmManager.RTC, next, alarm)
     }
 }
 
@@ -302,8 +303,26 @@ class WidgetClock : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         HomeWidgets.refresh(context)
         if (!context.locked() || !context.getSystemService(PowerManager::class.java).isInteractive) return
-        // Android holds back the unlock broadcast from a process that is not running.
+        // Android holds back the unlock broadcast from a process it has frozen, and from
+        // this one until this receiver finishes. So stay a moment and watch for the unlock.
         val waiting = goAsync()
-        Handler(Looper.getMainLooper()).postDelayed(waiting::finish, 8_000)
+        val main = Handler(Looper.getMainLooper())
+        val until = SystemClock.elapsedRealtime() + WATCH
+        main.post(object : Runnable {
+            override fun run() {
+                val locked = context.locked()
+                if (locked && SystemClock.elapsedRealtime() < until) {
+                    main.postDelayed(this, 250)
+                    return
+                }
+                if (!locked) HomeWidgets.refresh(context)
+                waiting.finish()
+            }
+        })
+    }
+
+    private companion object {
+        /** Less than the ten seconds Android allows a receiver. */
+        const val WATCH = 8_000L
     }
 }

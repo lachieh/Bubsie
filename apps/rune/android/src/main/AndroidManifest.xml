@@ -93,7 +93,6 @@
                 <data android:path="/history/days" />
                 <data android:path="/history/week" />
                 <data android:path="/history/averages" />
-                <data android:path="/rune" />
             </intent-filter>
         </activity>
         <provider

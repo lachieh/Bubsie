@@ -109,6 +109,7 @@ fn write(api: &mut Api, change: Change) -> Option<Event> {
             change,
             due: Utc::now(),
             error: None,
+            unversioned: false,
         }),
         Utc::now(),
     );

@@ -18,6 +18,10 @@ pub struct Command<T, Time> {
     pub predecessor: Option<Uuid>,
     #[serde(default)]
     pub base: Option<u32>,
+    /// Recorded by a client without revisions or receipts. The server matches
+    /// it by key alone, as that client expected.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unversioned: bool,
 }
 
 pub trait Mutation {
@@ -42,6 +46,7 @@ impl<T: Mutation, Time> Command<T, Time> {
             due,
             error: None,
             attempts: 0,
+            unversioned: false,
         });
         id
     }

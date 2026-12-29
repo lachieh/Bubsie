@@ -7,10 +7,7 @@ import { sendMagicLinkEmail, sendPartnerInviteEmail } from "../email/send";
 import type { AuthTokens } from "./session";
 import { issueAuthTokens } from "./session";
 
-export const requestMagicLink = async (
-  email: string,
-  rune = false
-): Promise<boolean> => {
+export const requestMagicLink = async (email: string): Promise<boolean> => {
   const token = randomUUID();
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
@@ -20,14 +17,13 @@ export const requestMagicLink = async (
     token,
   });
 
-  await sendMagicLinkEmail(email.toLowerCase(), token, rune);
+  await sendMagicLinkEmail(email.toLowerCase(), token);
   return true;
 };
 
 export const invitePartner = async (
   email: string,
-  inviteCode: string,
-  rune = false
+  inviteCode: string
 ): Promise<boolean> => {
   const token = randomUUID();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -38,7 +34,7 @@ export const invitePartner = async (
     token,
   });
 
-  await sendPartnerInviteEmail(email.toLowerCase(), token, inviteCode, rune);
+  await sendPartnerInviteEmail(email.toLowerCase(), token, inviteCode);
   return true;
 };
 

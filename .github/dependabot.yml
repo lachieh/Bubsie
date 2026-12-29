@@ -43,8 +43,6 @@ updates:
         patterns:
           - "graphql"
           - "graphql-yoga"
-          - "@urql/*"
-          - "urql"
       pothos:
         patterns:
           - "@pothos/*"

@@ -4,10 +4,9 @@ The iOS, Android and WebAssembly builds use one Rust app. The UI, input
 handlers, accessibility labels and navigation live in `src/ui` and `src/app`.
 Rune paints the browser canvas and publishes a corresponding DOM tree.
 `web/platform.js` supplies browser services including Fetch, storage, history
-and WebAuthn. The original Next.js app still renders its own React screens.
-Both clients read the same theme colors, summary shapes, icon paths, fonts,
-WHO growth tables and [privacy policy](../web/src/lib/privacy.json). Build
-from the full checkout so Cargo can include those files.
+and WebAuthn. The app shares its theme colors, icon paths, fonts and
+[privacy policy](../web/src/lib/privacy.json) with the public pages in
+`apps/web`. Build from the full checkout so Cargo can include those files.
 
 Change a screen once in [src/ui](src/ui). For instance, the
 [entry editor](src/ui/entry.rs) uses the [shared sheet](src/ui/sheet.rs)
@@ -35,16 +34,20 @@ sh apps/rune/scripts/install-wasm-bindgen.sh
 pnpm rune:web
 ```
 
-Open [localhost:3000/rune](http://localhost:3000/rune). If the servers are
-stopped, `pnpm rune:dev` builds Rune and starts the workspace dev servers.
-Rebuild with `pnpm rune:web` after Rust, browser bridge or embedded asset
-changes. Reload once the browser has activated the updated worker.
+Open [localhost:3000/dashboard](http://localhost:3000/dashboard). If the
+servers are stopped, `pnpm dev` builds the app and starts them. Rebuild with
+`pnpm rune:web` after Rust, browser bridge or embedded asset changes. Reload
+once the browser has activated the updated worker.
 
-The production `pnpm build` and web Docker image include Rune. The Docker
-build installs its own toolchain. Serve `/rune`, `/rune/*`, `/rune-sw.js`,
-`/icons/*` and `/.well-known/*` from the web service. Serve Wasm as
-`application/wasm` and enable compression at the proxy. HTTPS or localhost
-is needed for service workers, passkeys and cross-tab Web Locks.
+The production `pnpm build` and web Docker image include the app. The Docker
+build installs its own toolchain. Serve every path from the web service,
+Wasm as `application/wasm`, and enable compression at the proxy. HTTPS or
+localhost is needed for service workers, passkeys and cross-tab Web Locks.
+
+The addresses in [app-routes.json](../web/src/lib/app-routes.json) all return
+the same page. The app reads its own address, and the worker at `/sw.js`
+answers them offline. Add a new address there and in
+[links.rs](src/app/links.rs).
 
 When a station switches to another Bubsie installation, the browser opens
 that installation and asks to continue pairing. Allow anonymous `POST`
@@ -53,11 +56,18 @@ the browser's `Origin` header. The web service confirms the pending code
 only for the server chosen by the caregiver. Both installations need Rune
 for this browser handoff.
 
-Use `/rune?view=week&week=2026-03-08` to open a week, or
-`/rune?view=list&date=2026-03-10` to open a day. Other views include
-`today`, `pump`, `growth`, `days` and `averages`. The browser keeps one
-history entry per open sheet. Sign-in and invitation parameters are removed
-from the address bar on receipt.
+Use `/history/week?week=2026-03-08` to open a week, or
+`/history/list?date=2026-03-10` to open a day. The browser keeps one history
+entry per open sheet. Sign-in and invitation parameters are removed from the
+address bar on receipt.
+
+### Updating from the earlier web app
+
+Rune replaced a React app at the same addresses after version 0.6.0. On its
+first open, [previous_web.rs](src/previous_web.rs) exchanges that app's refresh
+token for a new session, copies its settings and queues its unsent entries.
+The old records are removed once the new ones are saved. Refresh tokens last
+30 days, so this code can go once installations have been updated for longer.
 
 ## Selecting a self-hosted server
 
@@ -74,9 +84,9 @@ discovers the GraphQL URL from `/.well-known/config` when it connects.
 Both services must be reachable from the device. Use HTTPS for real family
 data.
 
-In a browser, select **Open server** to sign in on the chosen site. Both
-browser sign-ins remember this choice on the original site. Returning to
-that site lets you open the saved address or change it if it is unavailable.
+In a browser, select **Open server** to sign in on the chosen site. The
+original site remembers this choice. Returning to it lets you open the saved
+address or change it if it is unavailable.
 Accounts, passkeys and offline data stay with their own site.
 
 For an Android emulator and a local stack using the documented default
@@ -92,10 +102,8 @@ link and paste it into **Use a link** in the app. Use the same web origin as
 the link, including the port. If the link opens in a browser, copying it
 before opening it avoids consuming the single-use token there.
 
-Phones share invitations, station QR codes and history weeks using
-`/dashboard/join`, `/auth/approve` and `/history/week`. These pages also work
-on installations that predate the Rune browser build. The canvas app keeps
-its shared links under `/rune`.
+Invitations, station QR codes and shared weeks use `/dashboard/join`,
+`/auth/approve` and `/history/week` on every platform.
 
 ## Privacy and deletion
 
@@ -366,18 +374,16 @@ technology should also be checked on provisioned devices before distribution.
 
 ### Checking the entry editor
 
-The [browser tests](../../e2e/rune.test.ts) open the same sleep entry in
-the original dashboard and in Rune. At 320, 390 and 449 CSS pixels wide,
-the sheet and its Close, Notes, Delete and Save controls must match within
-one CSS pixel. The [Rune tests](src/runtime_tests.rs) also check the
-slide-up motion, reduced motion, keyboard clearance and scroll position
-after dismissal. To run just the browser editor checks on the isolated
-stack above, use
+The [browser tests](../../e2e/rune.test.ts) check that the sheet covers the
+log and keeps its actions visible. The [Rune tests](src/runtime_tests.rs)
+also check the slide-up motion, reduced motion, keyboard clearance and scroll
+position after dismissal. To run just the browser editor check on the
+isolated stack above, use
 
 ```sh
 BASE_URL="$BUBSIE_TEST_WEB" MAILPIT_URL="$BUBSIE_TEST_MAIL" \
   pnpm exec playwright test -c e2e/rune.config.ts --workers=2 \
-  -g 'matches the web sleep editor|editing on Home slides'
+  -g 'editing on Home slides'
 ```
 
 For a local screenshot with sample data, run the optional Rune scene

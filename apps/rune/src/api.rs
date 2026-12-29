@@ -27,7 +27,6 @@ pub enum Error {
     Unauthorized,
     Expired,
     Refused(String),
-    LegacyMail,
     ServerOutdated,
     Validation(String),
     Invalid(&'static str),
@@ -43,7 +42,6 @@ impl Error {
             Self::Unavailable => "Couldn’t reach Bubsie. Check your connection and try again.",
             Self::Unauthorized => "Couldn’t verify your session. Please try again.",
             Self::Expired => "Your session has ended. Sign in again to continue.",
-            Self::LegacyMail => "This server doesn't support Rune sign-in links yet.",
             Self::ServerOutdated => {
                 "This server needs an update to work with this version of Bubsie."
             }
@@ -235,11 +233,6 @@ pub(crate) fn decode(status: u16, mut envelope: Value) -> Result<Value> {
     }
     match code {
         Some("REFUSED") => return Err(Error::Refused(message())),
-        Some("GRAPHQL_VALIDATION_FAILED")
-            if message().starts_with("Unknown argument \"rune\" on field ") =>
-        {
-            return Err(Error::LegacyMail);
-        }
         // GraphQL servers use this code for operations missing from their
         // schema, never for rejected variable values.
         Some("GRAPHQL_VALIDATION_FAILED") => return Err(Error::ServerOutdated),
@@ -542,6 +535,40 @@ impl Api {
         }
     }
 
+    /// Take over the sign-in and settings of the web app that Rune replaced.
+    /// They stay in place until the new session is saved.
+    #[cfg(target_arch = "wasm32")]
+    async fn continue_previous_web(&mut self) -> Result<Option<Reply>> {
+        use crate::browser::{SessionLock, previous_web, retire_previous_web};
+        if previous_web()?.is_none() {
+            return Ok(None);
+        }
+        // An open tab of the old app rotates the same refresh token.
+        let _lock = SessionLock::previous_web().await?;
+        let Some(previous) = previous_web()? else {
+            return Ok(None);
+        };
+        if self.vault.read_session().map_err(Error::Invalid)?.is_some() {
+            retire_previous_web();
+            return Ok(None);
+        }
+        let vars = json!({"refresh": previous.refresh_token});
+        let tokens = match self.public(REFRESH, vars).await {
+            Ok(mut data) => parse(data["refreshToken"].take())?,
+            Err(Error::Refused(_)) => {
+                retire_previous_web();
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let mut reply = self.sign_in(tokens).await?;
+        if let Reply::SignedIn(_, local) = &mut reply {
+            previous.apply(&mut local.journal);
+        }
+        retire_previous_web();
+        Ok(Some(reply))
+    }
+
     async fn device_poll(&mut self, code: &str) -> Result<Reply> {
         let vars = json!({"code":code});
         let mut data = self.public(POLL, vars).await?;
@@ -620,7 +647,12 @@ impl Api {
         match request {
             Restore => {
                 #[cfg(target_arch = "wasm32")]
-                self.vault.prepare().await?;
+                {
+                    self.vault.prepare().await?;
+                    if let Some(reply) = self.continue_previous_web().await? {
+                        return Ok(reply);
+                    }
+                }
                 self.restore()
             }
             SaveServer(web) => {
@@ -646,14 +678,8 @@ impl Api {
                 Ok(Reply::ServerSaved(web.clone()))
             }
             SendLink(email) => {
-                let vars = json!({"email":email});
-                let mut result = self.public(SEND_LINK, vars.clone()).await;
-                // A pre-Rune schema rejects the optional argument before
-                // execution. Never resend mail after a network failure.
-                if result == Err(Error::LegacyMail) {
-                    result = self.public(LEGACY_SEND_LINK, vars).await;
-                }
-                if result?["requestMagicLink"] != true {
+                let result = self.public(SEND_LINK, json!({"email":email})).await?;
+                if result["requestMagicLink"] != true {
                     return Err(BAD_REPLY);
                 }
                 Ok(Reply::Ok)
@@ -791,12 +817,8 @@ impl Api {
                 Ok(Reply::Ok)
             }
             Invite(email) => {
-                let vars = json!({"email":email});
-                let mut result = self.authorized(INVITE, vars.clone()).await;
-                if result == Err(Error::LegacyMail) {
-                    result = self.authorized(LEGACY_INVITE, vars).await;
-                }
-                if result?["invitePartner"] != true {
+                let result = self.authorized(INVITE, json!({"email":email})).await?;
+                if result["invitePartner"] != true {
                     return Err(BAD_REPLY);
                 }
                 Ok(Reply::Ok)
@@ -838,8 +860,10 @@ impl Api {
                     Change::Delete(_) => (DELETE, "deleteEvent"),
                 };
                 let mut variables = pending.change.sync_variables(*sent_at);
-                variables["operationId"] = json!(pending.id);
-                if !matches!(pending.change, Change::Create(_)) {
+                if !pending.unversioned {
+                    variables["operationId"] = json!(pending.id);
+                }
+                if !pending.unversioned && !matches!(pending.change, Change::Create(_)) {
                     let version = pending.base.ok_or_else(|| {
                         Error::Refused(
                             "SYNC_CONFLICT This older entry has no saved version.".into(),
@@ -857,9 +881,8 @@ impl Api {
                     return Ok(Reply::Written(None));
                 }
                 let saved = event(value)?;
-                if saved.id != pending.change.event().id
-                    || saved.baby_id != pending.change.event().baby_id
-                {
+                let sent = pending.change.event();
+                if saved.id != sent.id || (saved.baby_id != sent.baby_id && !pending.unversioned) {
                     return Err(BAD_REPLY);
                 }
                 Ok(Reply::Written(Some(saved)))
@@ -920,23 +943,6 @@ mod tests {
         let reopened = Api::new(Vault::isolated(temp.path().to_owned())).restore();
         assert!(matches!(reopened, Ok(Reply::SignedOut(saved)) if saved == web));
         assert!(vault.read_session().unwrap().is_none());
-    }
-
-    #[test]
-    fn older_servers_only_retry_an_unexecuted_email_operation() {
-        let message = "Unknown argument \"rune\" on field \"Mutation.requestMagicLink\".";
-        let reply = |code: &str| json!({"errors":[{"message":message,"extensions":{"code":code}}]});
-        assert_eq!(
-            decode(400, reply("GRAPHQL_VALIDATION_FAILED")),
-            Err(Error::LegacyMail)
-        );
-        for code in ["REFUSED", "BAD_USER_INPUT"] {
-            assert_ne!(decode(200, reply(code)), Err(Error::LegacyMail));
-        }
-        assert_ne!(
-            decode(503, reply("GRAPHQL_VALIDATION_FAILED")),
-            Err(Error::LegacyMail)
-        );
     }
 
     #[test]

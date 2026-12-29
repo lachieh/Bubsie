@@ -58,7 +58,7 @@ jobs:
         run: .github/scripts/deploy.sh "$COOLIFY_UUID_WEB" "$WEB_ORIGIN"
       - name: Check the public pages
         run: |
-          for page in / /auth/login /dashboard /privacy /account/delete /rune /.well-known/config; do
+          for page in / /auth/login /dashboard /privacy /account/delete /sw.js /.well-known/config; do
             curl --silent --show-error --fail --max-time 20 --output /dev/null \
               --write-out "%{http_code} $page\n" "$WEB_ORIGIN$page"
           done

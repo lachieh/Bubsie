@@ -8,31 +8,36 @@ import { extractMagicLinkToken } from "./mailpit";
  * sent by the API and extract verification tokens.
  */
 export const test = base.extend<{
-  /** Sign in via magic link flow — requests link, intercepts email, verifies token */
+  /** Sign in via magic link: request it, read the email, open the link */
   signInWithMagicLink: (email: string) => Promise<void>;
   /** Generate a unique test email for isolation between test runs */
   testEmail: string;
 }>({
+  context: async ({ context }, use) => {
+    // Rune's accessible controls take clicks from scripts only when asked to.
+    await context.addInitScript(() => {
+      Object.defineProperty(globalThis, "RUNE_AUTOMATION", { value: true });
+    });
+    await use(context);
+  },
+
   signInWithMagicLink: async ({ page }, use) => {
     const signIn = async (email: string) => {
-      // Navigate to login
       await page.goto("/auth/login");
-      await page.getByPlaceholder("you@example.com").fill(email);
-      await page.getByRole("button", { name: "Send magic link" }).click();
+      // The app starts after its Wasm module has compiled.
+      const address = page.getByRole("textbox", { name: "Email address" });
+      await address.click({ timeout: 15_000 });
+      await page.keyboard.type(email);
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("heading", { name: "Check your email" })
+      ).toBeVisible();
 
-      // Wait for "Check your email" confirmation
-      await expect(page.getByText("Check your email")).toBeVisible({
-        timeout: 10_000,
-      });
-
-      // Intercept the email and extract the magic link token
       const { token } = await extractMagicLinkToken(email);
-
-      // Navigate directly to the verification URL
       await page.goto(`/auth/verify?token=${token}`);
-
-      // Wait for redirect to dashboard
-      await expect(page).toHaveURL(/\/dashboard/, { timeout: 10_000 });
+      await expect(
+        page.getByRole("heading", { name: "We've got this." })
+      ).toBeVisible({ timeout: 15_000 });
     };
 
     await use(signIn);

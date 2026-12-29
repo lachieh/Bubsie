@@ -178,7 +178,7 @@ fn sign_in(s: &State, p: Paint) -> El {
     #[cfg(target_arch = "wasm32")]
     if s.login_server() != &s.web {
         let server = s.login_server();
-        let url = server.join("/rune").expect("Bubsie origin");
+        let url = server.join("/auth/login").expect("Bubsie origin");
         return stack()
             .child(p.centered_title("Sign in on your server", 24.))
             .child(

@@ -343,67 +343,6 @@ body {
   }
 }
 
-.slider {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 44px;
-  background: transparent;
-  cursor: pointer;
-  touch-action: pan-y;
-  --track: linear-gradient(
-    to right,
-    var(--color-neutral-200) var(--fill-from),
-    var(--color-primary-300) var(--fill-from) var(--fill-to),
-    var(--color-neutral-200) var(--fill-to)
-  );
-}
-
-.slider:focus-visible {
-  outline: none;
-}
-
-.slider::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 9999px;
-  background: var(--track);
-}
-
-.slider::-moz-range-track {
-  height: 6px;
-  border-radius: 9999px;
-  background: var(--track);
-}
-
-.slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 28px;
-  height: 28px;
-  margin-top: -11px;
-  border: 3px solid var(--color-surface-raised);
-  border-radius: 9999px;
-  background: var(--color-primary-500);
-  box-shadow: 0 1px 3px oklch(0% 0 0 / 0.25);
-}
-
-.slider::-moz-range-thumb {
-  width: 22px;
-  height: 22px;
-  border: 3px solid var(--color-surface-raised);
-  border-radius: 9999px;
-  background: var(--color-primary-500);
-  box-shadow: 0 1px 3px oklch(0% 0 0 / 0.25);
-}
-
-.slider:focus-visible::-webkit-slider-thumb {
-  outline: 2px solid var(--color-primary-ink);
-  outline-offset: 2px;
-}
-
-.slider:focus-visible::-moz-range-thumb {
-  outline: 2px solid var(--color-primary-ink);
-  outline-offset: 2px;
-}
-
 /* --- Reduced motion --- */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -414,21 +353,6 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* --- Breathing animation for loading states --- */
-@keyframes breathe {
-  0%,
-  100% {
-    opacity: 0.4;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.animate-breathe {
-  animation: breathe 2s var(--ease-in-out) infinite;
 }
 
 /* --- Staggered entrance animation --- */
@@ -445,91 +369,4 @@ body {
 
 .animate-fade-up {
   animation: fade-up var(--duration-slow) var(--ease-out) both;
-}
-
-/* --- Bottom sheet slide-up --- */
-@keyframes slide-up {
-  from {
-    opacity: 0;
-    transform: translateY(100%);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-slide-up {
-  animation: slide-up var(--duration-normal) var(--ease-out) both;
-}
-
-@keyframes page-out {
-  to {
-    opacity: 0;
-    transform: translateX(var(--page-shift, 0));
-  }
-}
-
-@keyframes page-in {
-  from {
-    opacity: 0;
-    transform: translateX(var(--page-shift, 0));
-  }
-}
-
-::view-transition-old(.page-out-to-start),
-::view-transition-old(.page-out-to-end),
-::view-transition-old(.page-fade-out) {
-  animation: page-out var(--duration-fast) var(--ease-in-out) both;
-}
-
-::view-transition-new(.page-in-from-start),
-::view-transition-new(.page-in-from-end),
-::view-transition-new(.page-fade-in) {
-  animation: page-in var(--duration-normal) var(--ease-out) 60ms both;
-}
-
-::view-transition-old(.page-out-to-start) {
-  --page-shift: -1.5rem;
-}
-::view-transition-old(.page-out-to-end) {
-  --page-shift: 1.5rem;
-}
-::view-transition-new(.page-in-from-end) {
-  --page-shift: 1.5rem;
-}
-::view-transition-new(.page-in-from-start) {
-  --page-shift: -1.5rem;
-}
-
-::view-transition-group(.indicator) {
-  animation-duration: var(--duration-normal);
-  animation-timing-function: var(--ease-out);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-}
-
-/* --- Safe area utilities for notched devices ---
-   Chrome on Android can draw an installed app under the navigation bar yet
-   report safe-area-inset-bottom as 0 until the first scroll; the static max
-   inset reserves the space from first paint. */
-:root {
-  --safe-bottom: env(
-    safe-area-max-inset-bottom,
-    env(safe-area-inset-bottom, 0px)
-  );
-}
-.safe-top {
-  padding-top: max(calc(var(--spacing) * 10), env(safe-area-inset-top));
-}
-.safe-bottom {
-  padding-bottom: calc(
-    max(calc(var(--spacing) * 6), var(--safe-bottom)) + calc(var(--spacing) * 4)
-  );
 }

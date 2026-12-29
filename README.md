@@ -98,13 +98,11 @@ happened and what may be coming next.
 
 No password required. Sign in by email magic link or passkey.
 
-## Bubsie with Rune
+## In the browser, on iOS and on Android
 
-Open `/rune` on your Bubsie server to use the same app as iOS and Android.
-Rune draws the browser view on a canvas and exposes the app’s headings,
-forms, controls and live updates to assistive technology. The original
-Next.js app remains available at `/auth/login`. Both use the same family
-records and have separate sign-ins on each device.
+One app runs in all three places. In a browser it draws on a canvas with Rune
+and exposes its headings, forms, controls and live updates to assistive
+technology. Each device has its own sign-in and shares the family's records.
 
 To use your own installation, open **Advanced** on the sign-in screen,
 enter its web address in **Server URL** and select **Save server**. The
@@ -113,6 +111,13 @@ to continue on the selected site.
 
 See the [Rune build guide](apps/rune/README.md) for local development,
 Android APKs, Xcode archives, TestFlight, passkeys and verified links.
+
+### Updating from 0.6.0 or earlier
+
+Update the API and web images together. The app replaces the earlier web app
+the next time someone opens it, at the same address and from the same home
+screen icon. It keeps their sign-in, units, station mode and unsent entries.
+Sign in again on a device that hasn't been used for 30 days.
 
 ## Privacy and account deletion
 
@@ -187,12 +192,17 @@ Images are published to GHCR: `latest` follows releases and `nightly` follows
 
 ## Development
 
-Bubsie is a pnpm monorepo: a GraphQL API (`apps/api`), a Next.js web app
-(`apps/web`), and a Drizzle/PostgreSQL schema (`packages/db`). See
-[AGENTS.md](AGENTS.md) for architecture and conventions.
+Bubsie is a pnpm monorepo: a GraphQL API (`apps/api`), the app for browsers and
+phones (`apps/rune`), a Next.js site that serves it (`apps/web`), and a
+Drizzle/PostgreSQL schema (`packages/db`). See [AGENTS.md](AGENTS.md) for
+architecture and conventions.
+
+Install the [Rust and WebAssembly prerequisites](apps/rune/README.md#browser)
+first.
 
 ```sh
 pnpm install
+pnpm rune:web
 docker compose up -d postgres mailpit
 cp .config/bubsie_api.example.yaml .config/bubsie_api.local.yaml
 cp .config/bubsie_web.example.yaml .config/bubsie_web.local.yaml
@@ -208,10 +218,8 @@ pnpm turbo build --filter=@bubsie/api^... --filter=@bubsie/web^...
 - GraphQL API: http://localhost:4000/graphql
 - Mailpit (magic-link emails): http://localhost:8025
 
-`pnpm build` also compiles the browser version of Rune. Install the
-[Rust and WebAssembly prerequisites](apps/rune/README.md#browser) first.
-For local development, run `pnpm rune:web` once before visiting `/rune` and
-again after changing the shared app.
+Run `pnpm rune:web` again after changing the app. `pnpm dev` and `pnpm build`
+run it for you.
 
 ## License
 
@@ -237,7 +245,7 @@ does not change their credential. Pair shared devices with a device code.
 Clients refresh household membership on foreground and periodic refresh.
 Offline devices may show stale data until reconnecting. Child-bound queued
 writes stay on the device while a child is absent. Review failed entries after
-restoring. Sync before signing out or clearing app data. Older web entries without a child ID stay on the device until you assign them to a child.
+restoring. Sync before signing out or clearing app data. An entry logged offline before version 0.6.0 may not say which child it was for. With more than one child, it shows as Not saved until you check it and tap Retry.
 
 MCP summaries and assistant tools use the active child list and the same
 server-side access checks. Widgets, notifications, Live Activities and voice

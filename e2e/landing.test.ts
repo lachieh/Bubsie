@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "./fixtures/auth";
 
 test.describe("Landing page", () => {
   test("renders hero content and CTA", async ({ page }) => {
@@ -13,22 +13,23 @@ test.describe("Landing page", () => {
     ).toBeVisible();
   });
 
-  test("CTA links to login page", async ({ page }) => {
+  test("CTA opens the app's sign-in screen", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("link", { name: "Start tracking" }).first().click();
-    await expect(page).toHaveURL(/\/auth\/login/);
-  });
-
-  test("the Rune link opens a canvas with accessible sign-in controls", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    await page.getByRole("link", { name: "Open Bubsie with Rune" }).click();
-    await expect(page).toHaveURL(/\/rune$/u);
     await expect(page.locator("canvas[data-rune-canvas]")).toBeVisible();
     await expect(
       page.getByRole("textbox", { name: "Email address" })
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("a signed-in caregiver goes straight to the app", async ({
+    page,
+    signInWithMagicLink,
+    testEmail,
+  }) => {
+    await signInWithMagicLink(testEmail);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/dashboard$/u);
   });
 
   test("mobile viewport renders without horizontal overflow", async ({

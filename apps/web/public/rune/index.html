@@ -17,10 +17,16 @@
       media="(prefers-color-scheme: dark)"
     />
     <meta name="referrer" content="no-referrer" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Bubsie" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
     <link rel="modulepreload" href="/rune/pkg/bubsie.js" />
     <link rel="icon" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <link rel="manifest" href="/rune/manifest.webmanifest" />
+    <link rel="manifest" href="/manifest.json" />
     <title>Bubsie</title>
     <style>
       html {
@@ -52,7 +58,7 @@
     <div id="boot" role="status">
       <img src="/icons/icon.svg" width="52" height="52" alt="Bubsie" />
       <span id="message">Opening your log…</span>
-      <a hidden href="/auth/login">Use the web app</a>
+      <a hidden href="/dashboard">Try again</a>
       <noscript>Enable JavaScript to use Bubsie.</noscript>
     </div>
     <script type="module" src="/rune/start.js"></script>

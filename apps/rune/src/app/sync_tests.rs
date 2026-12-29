@@ -326,9 +326,9 @@ fn links_and_manual_entry_accept_formatted_codes_and_reject_incomplete_ones() {
         ..State::default()
     };
     for path in [
-        "/rune?join=",
+        "/dashboard/join?code=",
         "/dashboard/join?code=zzzzzzzz",
-        "/rune?approve=01234567",
+        "/auth/approve?code=01234567",
         "/auth/approve",
     ] {
         s.error = None;
@@ -337,7 +337,12 @@ fn links_and_manual_entry_accept_formatted_codes_and_reject_incomplete_ones() {
         assert!(s.error.is_some(), "{path}");
         assert!(s.approve.is_none() && s.join.is_none() && s.requests.is_empty());
     }
-    s.open_link(s.web.join("/rune/?join=AB12-34cd").unwrap().as_str());
+    s.open_link(
+        s.web
+            .join("/dashboard/join/?code=AB12-34cd")
+            .unwrap()
+            .as_str(),
+    );
     assert_eq!(s.join.as_deref(), Some("ab1234cd"));
     s.open_link(
         s.web
@@ -359,12 +364,14 @@ fn cross_server_links_cannot_select_a_destination_or_submit_credentials() {
         ..State::default()
     };
     let token = Id::new_v4();
-    s.open_link(&format!("https://elsewhere.example/rune?token={token}"));
+    s.open_link(&format!(
+        "https://elsewhere.example/auth/verify?token={token}"
+    ));
     assert!(s.error.is_some());
     assert!(s.requests.is_empty());
     s.open_link(
         s.web
-            .join(&format!("/rune?token={token}&join=abc12345"))
+            .join(&format!("/auth/verify?token={token}&join=abc12345"))
             .unwrap()
             .as_str(),
     );
@@ -375,9 +382,8 @@ fn cross_server_links_cannot_select_a_destination_or_submit_credentials() {
 #[test]
 fn signed_out_invitation_and_approval_survive_verification() {
     for (path, target, key) in [
-        ("/rune?join=abc12345", Page::Join, "join"),
+        ("/dashboard/join?code=abc12345", Page::Join, "join"),
         ("/auth/approve?code=ABCDEFGH", Page::Approve, "code"),
-        ("/rune?approve=ABCDEFGH", Page::Approve, "code"),
     ] {
         let mut signed = signed_in();
         let mut profile = signed.journal.profile.take().unwrap();
@@ -466,7 +472,7 @@ fn deep_link_before_launch_waits_for_profile_and_round_trips_the_selected_week()
         now: signed.now,
         ..State::default()
     };
-    let week = s.web.join("/rune?view=week&week=2026-09-08").unwrap();
+    let week = s.web.join("/history/week?week=2026-09-08").unwrap();
     s.open_link(week.as_str());
     reply(
         &mut s,
@@ -554,7 +560,7 @@ fn a_late_save_after_expiry_keeps_work_private_until_the_newest_revision_is_safe
     assert!(s.unsaved && s.can_retry_startup());
     assert!(s.recovering());
     assert_eq!(s.journal.outbox[0].id, pending);
-    s.open_link(s.web.join("/rune?view=growth").unwrap().as_str());
+    s.open_link(s.web.join("/dashboard/growth").unwrap().as_str());
     assert_eq!(s.page, Page::Loading);
     assert!(s.saved(2, true));
     assert_eq!(s.page, Page::Login);
@@ -644,7 +650,7 @@ fn newly_added_baby_receives_pending_history_link_after_onboarding() {
         now: signed.now,
         ..State::default()
     };
-    let link = s.web.join("/rune?view=list&date=2026-10-01").unwrap();
+    let link = s.web.join("/history/list?date=2026-10-01").unwrap();
     s.open_link(link.as_str());
     reply(
         &mut s,

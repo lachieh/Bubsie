@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@bubsie/standard-config": "workspace:*",
-    "vite": "^8.0.10"
+    "vite": "^8.4.6"
   },
   "devDependencies": {
     "@bubsie/tsconfig": "workspace:*"

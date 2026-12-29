@@ -4,8 +4,6 @@ import { ThemeSync } from "@/components/theme-sync";
 import { applyThemeScript } from "@/lib/theme";
 
 import "./globals.css";
-import { LegacyStorageMigration } from "./legacy-storage";
-import { ServiceWorkerRegistrar } from "./sw-registrar";
 
 export const metadata: Metadata = {
   appleWebApp: {
@@ -49,10 +47,8 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: applyThemeScript }} />
       </head>
       <body className="overflow-hidden overscroll-none">
-        <LegacyStorageMigration />
         <ThemeSync />
         {children}
-        <ServiceWorkerRegistrar />
       </body>
     </html>
   );

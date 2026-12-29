@@ -166,4 +166,4 @@ INFRA.md
 
 # Rune WebAssembly bundle and matching offline worker
 /apps/web/public/rune/pkg/
-/apps/web/public/rune-sw.js
+/apps/web/public/sw.js

@@ -64,7 +64,7 @@ impl State {
         #[cfg(target_arch = "wasm32")]
         {
             let incoming = crate::browser::incoming();
-            if incoming.contains('?') || incoming.contains("#station=") {
+            if super::links::has_destination(&incoming) {
                 self.pending_link = Some(incoming);
             }
         }
@@ -193,27 +193,7 @@ impl State {
                         "storage-error" => {
                             self.warn("Couldn’t read another tab’s unsaved entries. Try reloading.")
                         }
-                        "recover" => {
-                            if self.owner.is_some() {
-                                match crate::browser::recover_pending() {
-                                    Ok(pending) => {
-                                        let mut ids: std::collections::HashSet<_> = self
-                                            .journal
-                                            .outbox
-                                            .iter()
-                                            .map(|entry| entry.id)
-                                            .collect();
-                                        self.journal.outbox.extend(
-                                            pending
-                                                .into_iter()
-                                                .filter(|entry| ids.insert(entry.id)),
-                                        );
-                                        self.persist();
-                                    }
-                                    Err(message) => self.warn(message),
-                                }
-                            }
-                        }
+                        "recover" => self.recover_entries(),
                         "offline" => self.offline = true,
                         "back" => {
                             self.back();
@@ -398,6 +378,32 @@ impl State {
             })
             || (self.now.timestamp().div_euclid(60) != previous.timestamp().div_euclid(60)
                 && self.today() != local_day(previous))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn recover_entries(&mut self) {
+        if self.owner.is_none() {
+            return;
+        }
+        let recovered = match crate::browser::Recovered::read() {
+            Ok(recovered) => recovered,
+            Err(message) => return self.warn(message),
+        };
+        let unsent = recovered.unsent();
+        let mut ids: std::collections::HashSet<_> =
+            self.journal.outbox.iter().map(|entry| entry.id).collect();
+        self.journal.outbox.extend(
+            recovered
+                .pending
+                .into_iter()
+                .filter(|entry| ids.insert(entry.id)),
+        );
+        if self.journal.import(&unsent, self.now) {
+            self.warn(
+                "Some entries don’t say which child they’re for. Check the ones marked Not saved, then tap Retry.",
+            );
+        }
+        self.persist();
     }
 
     fn visible_clock(&self, previous: Instant) -> Option<i64> {
@@ -747,6 +753,9 @@ impl State {
         }
         if loading {
             self.resume_destination();
+            // Importing from the previous web app needs the list of children.
+            #[cfg(target_arch = "wasm32")]
+            self.recover_entries();
         }
         if changed || loading {
             self.persist();

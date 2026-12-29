@@ -2,8 +2,9 @@
 
 ## Overview
 
-Bubsie is a full-stack TypeScript application built as a pnpm monorepo. It
-consists of a GraphQL API backend and a Next.js frontend, backed by PostgreSQL.
+Bubsie is a pnpm monorepo with a TypeScript GraphQL API backed by PostgreSQL and
+one Rust app for browsers, iOS and Android, built with Rune. A small Next.js
+site serves the browser build and the public pages.
 The project is in early stage — auth (magic links), user management, and basic
 infrastructure are in place, with the product domain still being built out.
 
@@ -20,12 +21,16 @@ bubsie/
 │   │   │   ├── context.ts
 │   │   │   └── index.ts  # HTTP server entry point
 │   │   └── Dockerfile
-│   └── web/              # Next.js 15 frontend (port 3000)
-│       ├── src/
-│       │   ├── app/      # App Router pages
-│       │   │   ├── auth/ # Login + verify pages
-│       │   │   └── page.tsx
-│       │   └── lib/      # urql GraphQL client setup
+│   ├── rune/             # The app: browser (Wasm), iOS and Android
+│   │   ├── src/
+│   │   │   ├── ui/       # Screens
+│   │   │   └── app/      # State, links, sync
+│   │   ├── web/          # Browser bridge and service worker
+│   │   ├── ios/          # Xcode project
+│   │   └── android/      # Gradle project
+│   └── web/              # Next.js site that serves the app (port 3000)
+│       ├── public/rune/  # The app's page and compiled output
+│       ├── src/app/      # Home, privacy, account deletion, health checks
 │       └── Dockerfile
 ├── packages/
 │   ├── db/               # Drizzle ORM schema, client, migrations
@@ -57,27 +62,27 @@ Node.js 24, TypeScript 5.
 
 ## Tech Stack
 
-| Layer          | Technology                                        |
-| -------------- | ------------------------------------------------- |
-| Runtime        | Node.js 24                                        |
-| Language       | TypeScript 5 (strict mode)                        |
-| Package Mgr    | pnpm 10.29.3 with workspaces                      |
-| Monorepo       | Turborepo                                         |
-| API Server     | GraphQL Yoga 5 (standalone HTTP)                  |
-| Schema         | Pothos type-safe schema builder                   |
-| Frontend       | Next.js 15 (App Router, React 19)                 |
-| Styling        | Tailwind CSS 4 (via PostCSS)                      |
-| GraphQL Client | urql 4 + @urql/next                               |
-| ORM            | Drizzle ORM (beta channel: 1.0.0-beta.17)         |
-| Database       | PostgreSQL 17                                     |
-| Auth           | JWT (jose, HS256) + magic links                   |
-| Email          | Nodemailer (Mailpit in dev)                       |
-| Linting        | Ultracite 7.3.1 (oxlint + oxfmt)                  |
-| CI             | GitHub Actions                                    |
-| Releases       | @changesets/cli                                   |
-| Docker         | Multi-stage builds, GHCR registry                 |
-| Testing        | Playwright 1.56.1 (installed, not yet configured) |
-| Hosting        | Self-hosted Docker images (GHCR)                  |
+| Layer        | Technology                                        |
+| ------------ | ------------------------------------------------- |
+| Runtime      | Node.js 24                                        |
+| Language     | TypeScript 5 (strict mode)                        |
+| Package Mgr  | pnpm 10.29.3 with workspaces                      |
+| Monorepo     | Turborepo                                         |
+| API Server   | GraphQL Yoga 5 (standalone HTTP)                  |
+| Schema       | Pothos type-safe schema builder                   |
+| App          | Rust with Rune (Wasm, iOS, Android)               |
+| Public pages | Next.js 16 (App Router, React 19)                 |
+| Styling      | Tailwind CSS 4 (public pages only)                |
+| ORM          | Drizzle ORM (beta channel: 1.0.0-beta.17)         |
+| Database     | PostgreSQL 17                                     |
+| Auth         | JWT (jose, HS256) + magic links                   |
+| Email        | Nodemailer (Mailpit in dev)                       |
+| Linting      | Ultracite 7.3.1 (oxlint + oxfmt)                  |
+| CI           | GitHub Actions                                    |
+| Releases     | @changesets/cli                                   |
+| Docker       | Multi-stage builds, GHCR registry                 |
+| Testing      | Playwright 1.56.1 (installed, not yet configured) |
+| Hosting      | Self-hosted Docker images (GHCR)                  |
 
 ## Essential Commands
 
@@ -85,7 +90,8 @@ Node.js 24, TypeScript 5.
 # Development
 pnpm install              # install all dependencies
 docker compose up -d      # start Postgres + Mailpit
-pnpm dev                  # start API (4000) + web (3000) via Turborepo
+pnpm dev                  # build the app, then start API (4000) + web (3000)
+pnpm rune:web             # rebuild the app after changing apps/rune
 
 # Code quality
 pnpm check                # lint with ultracite (oxlint)
@@ -235,49 +241,46 @@ Secret from `JWT_SECRET` env var.
 Nodemailer transport configured via `SMTP_HOST`/`SMTP_PORT` env vars. In dev,
 points to Mailpit (localhost:1025). Sends HTML + plaintext magic link emails.
 
-## Frontend (`apps/web`)
+## App (`apps/rune`)
 
-### Framework
+Every screen lives here, for browsers and phones alike. Read
+[its README](apps/rune/README.md) before changing it. State and sync rules are
+in `src/app`, screens in `src/ui`, and unsent changes in `src/journal.rs`.
+`web/platform.js` supplies browser services such as storage and passkeys.
 
-Next.js 15 with App Router, React 19, Tailwind CSS 4 (PostCSS plugin).
+The browser build is one static page, `apps/web/public/rune/index.html`.
+`next.config.ts` returns it for every address in
+`apps/web/src/lib/app-routes.json`, and the worker at `/sw.js` answers the same
+addresses offline. `src/app/links.rs` decides which screen an address opens.
+`pnpm rune:web` generates `public/rune/pkg` and `public/sw.js`. Neither is
+committed.
 
-### Key Files
+## Public Site (`apps/web`)
 
-| File                           | Purpose                                     |
-| ------------------------------ | ------------------------------------------- |
-| `src/app/layout.tsx`           | Root layout (metadata, global CSS)          |
-| `src/app/page.tsx`             | Landing page with sign-in link              |
-| `src/app/auth/login/page.tsx`  | Magic link request form                     |
-| `src/app/auth/verify/page.tsx` | Token verification + redirect               |
-| `src/lib/gql-request.ts`       | fetch GraphQL helper + session refresh      |
-| `src/lib/graphql-client.ts`    | urql client factory                         |
-| `src/lib/urql-provider.tsx`    | Client-side urql provider with SSR exchange |
-| `next.config.ts`               | `output: "standalone"`, `transpilePackages` |
+Next.js App Router with Tailwind CSS 4 (PostCSS plugin). It has no app screens.
 
-### GraphQL Client
-
-Uses urql with `@urql/next` for SSR support. The client reads
-`NEXT_PUBLIC_API_URL` and attaches JWT from `localStorage` key
-`bubsie_token` as Bearer auth header.
-
-Note: The login and verify pages use raw `fetch()` for GraphQL mutations rather
-than the urql client (they are simple one-off operations).
-
-### Styling
-
-Tailwind CSS 4 via `@tailwindcss/postcss`. Utility classes used directly in JSX.
-No component library or CSS-in-JS.
+| File                              | Purpose                                    |
+| --------------------------------- | ------------------------------------------ |
+| `src/app/page.tsx`                | Home page. Opens the app if signed in      |
+| `src/app/privacy/page.tsx`        | Privacy policy                             |
+| `src/app/account/delete/page.tsx` | Account deletion without the app           |
+| `src/app/.well-known/`            | Runtime config and native app associations |
+| `src/app/rune/confirm-device/`    | Lets a station move to another server      |
+| `src/app/globals.css`             | Theme colors, also read by the app         |
+| `public/rune/account-storage.js`  | Browser records shared with the app        |
 
 ## Auth Flow (End-to-End)
 
 1. User visits `/auth/login`, enters email
-2. Frontend POSTs `requestMagicLink(email)` mutation via fetch
+2. The app sends the `requestMagicLink(email)` mutation
 3. API inserts token into `magic_links` table, sends email via SMTP
 4. User clicks link in email → `/auth/verify?token=<uuid>`
-5. Frontend calls `verifyMagicLink(token)` mutation
+5. The app reads the token from its address, removes it from the address bar and
+   calls `verifyMagicLink(token)`
 6. API validates token (not expired, not used), marks as used, upserts user
-7. API signs JWT with user ID + email, returns it
-8. Frontend stores JWT in `localStorage` as `bubsie_token`
+7. API returns a 15-minute JWT and a 30-day refresh token
+8. The app stores both: `localStorage` in a browser, the system credential store
+   on phones
 9. Subsequent requests include `Authorization: Bearer <token>` header
 
 ## TypeScript Configuration
@@ -357,7 +360,7 @@ packages), base branch `main`, internal dependency updates use `patch`.
 
 ### Web Dockerfile (`apps/web/Dockerfile`)
 
-4-stage build: base → deps → build → runner.
+Builds the app to WebAssembly in a Rust stage, and the Next.js site in others.
 
 - Uses Next.js `output: "standalone"` for minimal image
 - Copies standalone server + static assets
@@ -467,10 +470,9 @@ values.
 
 ### Frontend Patterns
 
-- Next.js App Router with `"use client"` directive where needed
-- `Suspense` boundaries for client components that use search params
-- Tailwind utility classes directly in JSX
-- `localStorage` for auth token storage (key: `bubsie_token`)
+- App screens and behavior go in `apps/rune`, never in `apps/web`
+- Public pages use `"use client"` only where needed and Tailwind classes in JSX
+- Link to the app with `<a>`, not `next/link`. It is a separate document
 - Path alias: `@/*` maps to `./src/*` in `apps/web/tsconfig.json`
 
 ### Import Style

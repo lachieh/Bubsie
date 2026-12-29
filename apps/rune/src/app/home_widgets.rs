@@ -8,8 +8,8 @@ use url::form_urlencoded;
 use super::State;
 use crate::{
     model::{
-        DAYTIME, Day, Details, Event, Id, Instant, Kind, Theme, dark_mode, local_day,
-        midnight, recency,
+        DAYTIME, Day, Details, Event, Id, Instant, Kind, Theme, dark_mode, local_day, midnight,
+        recency,
     },
     reports::{NONE, Summary, slept, spoken},
     ui::{concise, detail, running_name, shape_count},
@@ -146,7 +146,9 @@ impl State {
             return action;
         };
         if let Some(event) = self.timer(events, kind) {
-            let paused = event.ended_at.map(|end| (end - event.started_at).num_seconds());
+            let paused = event
+                .ended_at
+                .map(|end| (end - event.started_at).num_seconds());
             let state = if paused.is_some() { "paused" } else { "live" };
             action.timer = Some(Timer {
                 id: event.id,

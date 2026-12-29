@@ -2,6 +2,7 @@
 //! accessibility nodes, navigation and sync decisions stay in the Rune app.
 use std::io;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
 use wasm_bindgen::prelude::*;
@@ -9,6 +10,8 @@ use wasm_bindgen::prelude::*;
 use crate::{
     api::{self, Error},
     app::Transfer,
+    journal::Pending,
+    previous_web::{Saved, Unsent},
     storage::{Local, Owner, Session},
 };
 
@@ -50,6 +53,12 @@ extern "C" {
     fn recoverable() -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = lockSession)]
     async fn lock_session() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch, js_name = lockPreviousWeb)]
+    async fn lock_previous_web() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch, js_name = readPreviousWeb)]
+    fn read_previous_web() -> Result<Option<String>, JsValue>;
+    #[wasm_bindgen(js_name = retirePreviousWeb)]
+    pub fn retire_previous_web();
     #[wasm_bindgen(catch, js_name = readSession)]
     fn read_session() -> Result<Option<String>, JsValue>;
     #[wasm_bindgen(catch, js_name = writeSession)]
@@ -123,7 +132,7 @@ impl Transfer {
     pub fn accept(self, s: &mut crate::State, tx: &mut rune::Tx) {
         match self {
             Self::Leave { to, code } => {
-                let mut url = to.join("/rune").expect("Bubsie origin");
+                let mut url = to.join("/auth/device").expect("Bubsie origin");
                 let source = s.web.origin().ascii_serialization();
                 let fragment = url::form_urlencoded::Serializer::new(String::new())
                     .append_pair("station", &code)
@@ -182,8 +191,15 @@ pub struct SessionLock(js_sys::Function);
 
 impl SessionLock {
     pub async fn acquire() -> Result<Self, Error> {
-        lock_session()
-            .await
+        Self::held(lock_session().await)
+    }
+
+    pub async fn previous_web() -> Result<Self, Error> {
+        Self::held(lock_previous_web().await)
+    }
+
+    fn held(release: Result<JsValue, JsValue>) -> Result<Self, Error> {
+        release
             .ok()
             .and_then(|release| release.dyn_into().ok())
             .map(Self)
@@ -244,7 +260,28 @@ impl Vault {
     }
 }
 
-pub fn recover_pending() -> Result<Vec<crate::journal::Pending>, &'static str> {
-    let raw = recoverable().map_err(|_| UNAVAILABLE)?;
-    serde_json::from_str(&raw).map_err(|_| "Couldn’t read some unsaved entries in another tab.")
+pub fn previous_web() -> Result<Option<Saved>, Error> {
+    let raw = read_previous_web().map_err(|_| Error::Invalid(UNAVAILABLE))?;
+    Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recovered {
+    pub pending: Vec<Pending>,
+    previous_web: Vec<Value>,
+}
+
+impl Recovered {
+    pub fn read() -> Result<Self, &'static str> {
+        let raw = recoverable().map_err(|_| UNAVAILABLE)?;
+        serde_json::from_str(&raw).map_err(|_| "Couldn’t read some unsaved entries in another tab.")
+    }
+
+    pub fn unsent(&self) -> Vec<Unsent> {
+        self.previous_web
+            .iter()
+            .filter_map(|entry| Unsent::deserialize(entry).ok())
+            .collect()
+    }
 }

@@ -57,12 +57,7 @@ test("a signed-in account needs a fresh code and explicit confirmation, then cle
   testEmail,
 }) => {
   await signInWithMagicLink(testEmail);
-  await expect(page).toHaveURL(/\/dashboard\/setup$/u);
-  const menu = page.getByRole("navigation", { name: "Account and privacy" });
-  await expect(
-    menu.getByRole("link", { name: "Privacy policy" })
-  ).toHaveAttribute("href", "/privacy");
-  await menu.getByRole("link", { name: "Delete account" }).click();
+  await page.goto("/account/delete");
   const email = page.getByRole("textbox", { name: "Account email" });
   await expect(email).toHaveValue(testEmail);
   await expect(email).not.toBeEditable();
@@ -91,14 +86,12 @@ test("a signed-in account needs a fresh code and explicit confirmation, then cle
   await expect(
     page.getByRole("heading", { name: "Account deleted" })
   ).toBeFocused();
-  const empty = await page.evaluate(
-    () =>
-      !localStorage.getItem("bubsie_token") &&
-      !localStorage.getItem("bubsie_refresh_token")
-  );
-  expect(empty).toBeTruthy();
+  const records = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(records).not.toContain(testEmail);
   await page.goto("/dashboard");
-  await expect(page).toHaveURL(/\/auth\/login/u);
+  await expect(
+    page.getByRole("heading", { name: "Sign in or get started" })
+  ).toBeVisible({ timeout: 15_000 });
 });
 
 test("a caregiver can finish deletion even when the browser blocks site storage", async ({

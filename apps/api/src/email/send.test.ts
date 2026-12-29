@@ -23,13 +23,9 @@ const email = "family@example.test";
 const token = "7900d72a-6e5a-44bc-9d74-db5ef0c1bdc2";
 
 describe("email destinations", () => {
-  it.each([
-    { rune: undefined, path: "/auth/verify" },
-    { rune: false, path: "/auth/verify" },
-    { rune: true, path: "/rune" },
-  ])("returns to $path when rune=$rune", async ({ rune, path }) => {
-    const link = `https://family.example${path}?token=${token}`;
-    await sendMagicLinkEmail(email, token, rune);
+  it("opens sign-in links and invitations on the family's server", async () => {
+    const link = `https://family.example/auth/verify?token=${token}`;
+    await sendMagicLinkEmail(email, token);
     expect(sendMail).toHaveBeenLastCalledWith(
       expect.objectContaining({
         html: expect.stringContaining(`href="${link}"`),
@@ -37,7 +33,7 @@ describe("email destinations", () => {
         to: email,
       })
     );
-    await sendPartnerInviteEmail(email, token, "rainfall", rune);
+    await sendPartnerInviteEmail(email, token, "rainfall");
     expect(sendMail).toHaveBeenLastCalledWith(
       expect.objectContaining({
         html: expect.stringContaining(`href="${link}&join=rainfall"`),

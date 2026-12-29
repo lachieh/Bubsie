@@ -2,7 +2,7 @@ const boot = document.querySelector("#boot");
 
 function failed() {
   document.querySelector("#message").textContent =
-    "Bubsie couldn’t start. Check your connection and reload.";
+    "Bubsie couldn’t start. Check your connection and try again.";
   boot.querySelector("a").hidden = false;
 }
 
@@ -17,8 +17,7 @@ try {
   boot.remove();
   if ("serviceWorker" in navigator) {
     try {
-      await navigator.serviceWorker.register("/rune-sw.js", {
-        scope: "/rune",
+      await navigator.serviceWorker.register("/sw.js", {
         updateViaCache: "none",
       });
     } catch {

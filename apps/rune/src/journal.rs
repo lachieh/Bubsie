@@ -269,6 +269,7 @@ impl Journal {
             delete.change = Change::Delete(original);
             delete.base = self.outbox[index].base;
             delete.predecessor = self.outbox[index].predecessor;
+            delete.unversioned = self.outbox[index].unversioned;
             self.outbox.insert(index, delete);
         }
         self.merge_correction(event);
@@ -315,6 +316,7 @@ impl Journal {
         let mut corrected = last.clone();
         corrected.base = failed.base;
         corrected.predecessor = failed.predecessor;
+        corrected.unversioned = failed.unversioned;
         corrected.change = match &failed.change {
             Change::Create(_) => Change::Create(after),
             Change::Edit { before, .. } | Change::Delete(before) => Change::Edit {
@@ -490,10 +492,27 @@ impl Journal {
         }
     }
 
+    // The server keeps no receipt for an unversioned change. Edits queued
+    // behind it start a new chain at the revision it returned.
+    fn continue_from(&mut self, event: Id, version: Option<u32>) {
+        let mut previous = (None, version);
+        for p in &mut self.outbox {
+            if p.change.event().id == event && !p.unversioned {
+                (p.predecessor, p.base) = previous;
+                previous = (Some(p.id), p.base.and_then(|n| n.checked_add(1)));
+            }
+        }
+    }
+
     pub fn acknowledge(&mut self, pending_id: Id, saved: Option<Event>) -> Option<(Id, Id)> {
         let op = Pending::replayable(&self.outbox).find(|p| p.id == pending_id)?;
         let e = op.change.event();
-        let (id, baby) = (e.id, e.baby_id);
+        let id = e.id;
+        // An unversioned edit may not have known which child the entry is for.
+        let baby = match &saved {
+            Some(row) if op.unversioned => row.baby_id,
+            _ => e.baby_id,
+        };
         if self.timer_transitions().waiting.contains(&id)
             || saved.is_none() != matches!(op.change, Change::Delete(_))
             || saved
@@ -510,6 +529,8 @@ impl Journal {
             let pending = Pending::acknowledge(&mut self.outbox, pending_id)?;
             if matches!(pending.change, Change::Delete(_)) {
                 self.outbox.retain(|p| p.change.event().id != id);
+            } else if pending.unversioned {
+                self.continue_from(id, saved.as_ref().and_then(|row| row.version));
             }
         }
         if let Some(recent) = self.recent.get_mut(&baby) {

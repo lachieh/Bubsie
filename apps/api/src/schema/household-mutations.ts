@@ -92,7 +92,6 @@ builder.mutationField("invitePartner", (t) =>
   t.field({
     args: {
       email: t.arg.string({ required: true }),
-      rune: t.arg.boolean({ required: false }),
     },
     resolve: async (_root, args, ctx) => {
       const { householdId } = await requireHousehold(ctx);
@@ -104,7 +103,7 @@ builder.mutationField("invitePartner", (t) =>
         .limit(1);
       if (!household) throw refuse("Household not found");
 
-      await invitePartner(args.email, household.inviteCode, args.rune ?? false);
+      await invitePartner(args.email, household.inviteCode);
       return true;
     },
     type: "Boolean",

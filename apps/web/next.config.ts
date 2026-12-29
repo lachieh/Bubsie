@@ -1,16 +1,16 @@
 import type { NextConfig } from "next";
 
+import appRoutes from "./src/lib/app-routes.json" with { type: "json" };
+
 // Public config is served at runtime from /.well-known/config, so one image
 // works for any deployment. Nothing environment-specific is baked into the build.
 const nextConfig: NextConfig = {
-  experimental: {
-    viewTransition: true,
-  },
   output: "standalone",
+  // The app is one static document that reads its own address.
   rewrites() {
-    return Promise.resolve([
-      { destination: "/rune/index.html", source: "/rune" },
-    ]);
+    return Promise.resolve(
+      appRoutes.map((source) => ({ destination: "/rune/index.html", source }))
+    );
   },
   transpilePackages: [
     "@bubsie/db",

@@ -14,7 +14,6 @@ const paths = [
   "/history/days",
   "/history/week",
   "/history/averages",
-  "/rune",
 ];
 
 export const GET = async () => {

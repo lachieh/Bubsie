@@ -1,5 +1,6 @@
 const version = "BUILD_ID";
 const assets = ["ASSET_PATHS"];
+const routes = new Set(["APP_ROUTES"]);
 const prefix = "bubsie-rune-";
 const name = prefix + version;
 
@@ -27,7 +28,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       for (const key of await caches.keys()) {
-        if (key.startsWith(prefix) && key !== name) await caches.delete(key);
+        // The web app that Rune replaced used bubsie-v1 to bubsie-v3.
+        const old = key.startsWith(prefix) || key.startsWith("bubsie-v");
+        if (old && key !== name) await caches.delete(key);
       }
       await self.clients.claim();
     })()
@@ -40,7 +43,8 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
-  const path = url.pathname === "/rune" ? "/rune/index.html" : url.pathname;
+  const opening = event.request.mode === "navigate" && routes.has(url.pathname);
+  const path = opening ? "/rune/index.html" : url.pathname;
   if (!assets.includes(path)) return;
   event.respondWith(
     (async () => {

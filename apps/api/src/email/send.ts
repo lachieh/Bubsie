@@ -12,8 +12,8 @@ const transport = createTransport({
   secure: config.smtpPort === 465,
 });
 
-const verificationLink = (token: string, rune: boolean, join?: string) => {
-  const url = new URL(rune ? "/rune" : "/auth/verify", config.webUrl);
+const verificationLink = (token: string, join?: string) => {
+  const url = new URL("/auth/verify", config.webUrl);
   url.searchParams.set("token", token);
   if (join) url.searchParams.set("join", join);
   return url.href;
@@ -35,10 +35,9 @@ export const sendDeletionCode = async (email: string, code: string) => {
 
 export const sendMagicLinkEmail = async (
   email: string,
-  token: string,
-  rune = false
+  token: string
 ): Promise<void> => {
-  const link = verificationLink(token, rune);
+  const link = verificationLink(token);
 
   await transport.sendMail({
     from: config.smtpFrom,
@@ -57,10 +56,9 @@ export const sendMagicLinkEmail = async (
 export const sendPartnerInviteEmail = async (
   email: string,
   token: string,
-  inviteCode: string,
-  rune = false
+  inviteCode: string
 ): Promise<void> => {
-  const link = verificationLink(token, rune, inviteCode);
+  const link = verificationLink(token, inviteCode);
 
   await transport.sendMail({
     from: config.smtpFrom,

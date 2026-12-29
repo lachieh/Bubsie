@@ -20,8 +20,11 @@ test("the public policy and account deletion help work without sign-in", async (
     page.getByRole("heading", { name: "Who can see your log" })
   ).toBeVisible();
   await expect(
+    page.getByText(/Hellotimber, LLC operates Bubsie/u)
+  ).toBeVisible();
+  await expect(
     page.getByRole("link", { name: "Contact support" })
-  ).toHaveAttribute("href", "mailto:support@bubsie.app");
+  ).toHaveAttribute("href", "mailto:accounts@hellotimber.com");
   await page.getByRole("link", { name: "Delete account" }).click();
   await expect(page).toHaveURL(/\/account\/delete$/u);
   await expect(

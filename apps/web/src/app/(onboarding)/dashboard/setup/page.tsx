@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 
 import { ChildArchive } from "@/components/child-archive";
 import { gqlRequest } from "@/lib/gql-request";
+import policy from "@/lib/privacy.json";
 
 import { AccountLinks } from "../../account-links";
 
@@ -268,7 +269,7 @@ export default function SetupPage() {
             </Link>
             <a
               className="min-h-[44px] flex items-center justify-center text-sm font-medium text-primary-ink transition-colors hover:text-primary-ink"
-              href="mailto:support@bubsie.app"
+              href={`mailto:${policy.contact}`}
             >
               Get in touch
             </a>

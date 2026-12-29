@@ -175,6 +175,23 @@ describe("outbox store", () => {
     sent.length = 0;
   });
 
+  it("never assigns a legacy create to a replacement child", async () => {
+    sent.length = 0;
+    const local = fakeStorage();
+    local.items.set(
+      `bubsie_cache:${USER}:baby`,
+      JSON.stringify({ id: "original" })
+    );
+    local.items.set(keyFor("closed"), persisted({ old: pendingEntry("old") }));
+    const store = await loadStore({ local, locks: fakeLocks() });
+    store.setOutboxBaby("replacement");
+    await settle();
+    expect(sent).toHaveLength(0);
+    store.setOutboxBaby("replacement", ["replacement", "original"]);
+    await settle();
+    expect(sent.map((v) => v.babyId)).toStrictEqual(["original"]);
+    sent.length = 0;
+  });
   describe("adopting a closed tab's outbox", () => {
     it("keeps the closed tab's copy when this tab cannot store it", async () => {
       const local = fakeStorage((key) => !key.endsWith(":dead"));

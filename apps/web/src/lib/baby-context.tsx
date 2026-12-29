@@ -337,18 +337,20 @@ export const BabyContextProvider = ({
   useEffect(() => {
     const handleVisible = () => {
       if (document.visibilityState !== "visible") return;
+      void loadBaby();
       adoptClosedTabs();
       resumeOutbox();
     };
     document.addEventListener("visibilitychange", handleVisible);
     return () =>
       document.removeEventListener("visibilitychange", handleVisible);
-  }, []);
+  }, [loadBaby]);
 
   useEffect(() => {
     setOnline(navigator.onLine);
     const handleOnline = () => {
       setOnline(true);
+      void loadBaby();
       resumeOutbox();
       refreshEvents();
     };
@@ -359,7 +361,7 @@ export const BabyContextProvider = ({
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [refreshEvents]);
+  }, [refreshEvents, loadBaby]);
 
   const commitDiscard = useCallback(() => {
     const id = pendingDiscardRef.current;
@@ -501,8 +503,10 @@ export const BabyContextProvider = ({
     (type: string, meta: Record<string, unknown>): Promise<BabyEvent> => {
       // Extract timing overrides from meta (set by timer flows)
       const { _startedAt, _endedAt, ...cleanMeta } = meta;
+      if (!babyRef.current)
+        return Promise.reject(new NotRecordedError("no active child"));
       const event: BabyEvent = {
-        babyId: babyRef.current?.id,
+        babyId: babyRef.current.id,
         endedAt: typeof _endedAt === "string" ? _endedAt : null,
         // The event's id for good: the server stores the row under it.
         id: randomUUID(),

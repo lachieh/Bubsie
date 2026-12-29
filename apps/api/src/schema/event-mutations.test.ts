@@ -2,7 +2,14 @@
 
 import { randomUUID } from "node:crypto";
 
-import { babies, db, events, households, users } from "@bubsie/db";
+import {
+  babies,
+  db,
+  events,
+  households,
+  measurements,
+  users,
+} from "@bubsie/db";
 import { eq, inArray } from "drizzle-orm";
 
 /* Runs the real resolvers against Postgres. Needs DATABASE_URL pointing at a
@@ -118,6 +125,9 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
 
   afterAll(async () => {
     for (const family of families) {
+      await db
+        .delete(measurements)
+        .where(eq(measurements.babyId, family.babyId));
       await db.delete(events).where(eq(events.babyId, family.babyId));
       await db.delete(babies).where(eq(babies.id, family.babyId));
       await db
@@ -316,6 +326,15 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       'mutation($id:String!,$archived:Boolean!){setBabyArchived(id:$id,name:"Test",archived:$archived)}';
     const variables = { id, archived: true };
     const timer = await logFeed({ babyId: id, user: parent });
+    const [weight] = await db
+      .insert(measurements)
+      .values({
+        babyId: id,
+        loggedById: parent,
+        weightG: 3500,
+        measuredAt: new Date(),
+      })
+      .returning();
     for (const user of [null, neighbours.parent, `station-${parent}`]) {
       const denied = await errorsOf(mutation, variables, user);
       expect(denied.errors).toHaveLength(1);
@@ -329,6 +348,13 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       myBabies: [],
       archivedBabies: [{ id }],
     });
+    for (const query of [
+      "mutation($id:String!){updateMeasurement(id:$id,weightG:3800){id}}",
+      "mutation($id:String!){deleteMeasurement(id:$id)}",
+    ]) {
+      const denied = await errorsOf(query, { id: weight.id }, partner);
+      expect(denied.errors[0]?.extensions?.code).toBe("REFUSED");
+    }
     const logs = await db.select().from(events).where(eq(events.babyId, id));
     expect(logs.every((e) => e.endedAt !== null)).toBeTruthy();
     for (const query of [UPDATE_EVENT, DELETE_EVENT]) {
@@ -343,6 +369,13 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       myBabies: [{ id }],
       archivedBabies: [],
     });
+    await expect(
+      run(
+        "query($id:String!){measurements(babyId:$id){weightG}}",
+        { id },
+        partner
+      )
+    ).resolves.toStrictEqual({ measurements: [{ weightG: 3500 }] });
     const [restored] = await db
       .select()
       .from(events)

@@ -1940,3 +1940,28 @@ test("the public deletion page works after uninstall and clears only that accoun
     email
   );
 });
+
+test("Rune restores a removed child and their history", async ({
+  page,
+}, testInfo) => {
+  await openLog(page);
+  await button(page, "Diaper").click();
+  const entry = button(page, /^Edit Diaper at /u);
+  await expect(entry).toHaveCount(1);
+  await (await openSetting(page, "Remove River")).click();
+  const dialog = await waitForSheet(page, "Remove child?", "alertdialog");
+  await expect(dialog).toContainText("Remove River");
+  await page.screenshot({ path: testInfo.outputPath("rune-confirm.png") });
+  await button(page, "Cancel").click();
+  await (await scrollToButton(page, "Remove River")).click();
+  await waitForSheet(page, "Remove child?", "alertdialog");
+  await button(page, "Remove child").click();
+  await expect(button(page, "Restore River")).toBeVisible();
+  await reloadRune(page);
+  const restore = await scrollToButton(page, "Restore River");
+  await page.screenshot({ path: testInfo.outputPath("rune-removed.png") });
+  await restore.click();
+  await expect(heading(page, "River")).toBeVisible();
+  await expect(entry).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("rune-restored.png") });
+});

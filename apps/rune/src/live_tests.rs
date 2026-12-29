@@ -219,6 +219,8 @@ fn deletion_ends_other_sessions_and_clears_only_the_deleted_caregivers_journal()
     };
     let draft = |text: &str| {
         Change::Create(Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id: Id::new_v4(),
             started_at: Utc::now(),
@@ -353,16 +355,23 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             _ => Details::inferred(kind, &[]),
         };
         let e = Event {
+            logged_by_id: None,
+            created_at: None,
             id: Id::new_v4(),
             baby_id: baby.id,
             started_at: start,
             ended_at: details.instant().then_some(start),
             details,
         };
-        assert_eq!(
-            write(&mut station, Change::Create(e.clone())),
-            Some(e.clone())
-        );
+        let saved = write(&mut station, Change::Create(e.clone())).unwrap();
+        assert_eq!(saved.logged_by_id, Some(profile(&mut station).me.id));
+        assert!(saved.created_at.is_some());
+        let e = Event {
+            logged_by_id: saved.logged_by_id,
+            created_at: saved.created_at,
+            ..e
+        };
+        assert_eq!(saved, e);
         assert_eq!(
             write(&mut station, Change::Create(e.clone())),
             Some(e.clone())
@@ -455,4 +464,75 @@ fn two_caregivers_pair_a_station_log_and_sync() {
     assert_eq!(profile(&mut revived).me.email, email);
     run(&mut revived, Request::SignOut);
     assert!(vault.read_session().unwrap().is_none());
+}
+
+#[test]
+fn android_controls_sync_segments_and_tiles_to_the_selected_server() {
+    let temp = TempDir::new().unwrap();
+    let (mut api, _) = client(&temp, "controls");
+    let email = format!("{}@example.test", Id::new_v4());
+    run(&mut api, Request::SendLink(email.clone()));
+    verify(&mut api, &email);
+    run(&mut api, Request::CreateHousehold);
+    let Reply::Baby(baby) = run(
+        &mut api,
+        Request::SaveBaby {
+            id: None,
+            fields: json!({"name":"River","birthDate":"2026-01-17","gender":"female"}),
+        },
+    ) else {
+        panic!()
+    };
+    let Reply::SignedIn(owner, _) = run(&mut api, Request::Restore) else {
+        panic!()
+    };
+    let mut state = crate::app::State::default();
+    state.web = owner.server.web.clone();
+    state.owner = Some(owner);
+    state.journal.set_profile(profile(&mut api));
+    state.now = Utc::now() - TimeDelta::minutes(15);
+    let pump = write(
+        &mut api,
+        Change::Create(Event {
+            logged_by_id: None,
+            created_at: None,
+            id: Id::new_v4(),
+            baby_id: baby.id,
+            started_at: state.now - TimeDelta::minutes(1),
+            ended_at: None,
+            details: Details::inferred(Kind::Pump, &[]),
+        }),
+    )
+    .unwrap();
+    state.journal.recent.insert(baby.id, vec![pump]);
+    for (kind, action) in [
+        ("sleep", "create"),
+        ("sleep", "finish"),
+        ("feed", "create"),
+        ("feed", "switch"),
+        ("feed", "toggle"),
+        ("feed", "toggle"),
+        ("feed", "finish"),
+        ("diaper", "create"),
+        ("pump", "switch"),
+        ("pump", "toggle"),
+        ("pump", "toggle"),
+        ("pump", "finish"),
+    ] {
+        let command = state.controls()[kind][action].as_str().unwrap().to_owned();
+        assert!(state.control(&command));
+        assert!(!state.control(&command));
+        while let Some(pending) = state.journal.outbox.first().cloned() {
+            let saved = write(&mut api, pending.change);
+            state.journal.acknowledge(pending.id, saved);
+        }
+        state.now += TimeDelta::minutes(1);
+    }
+    let Reply::Events(events) = run(&mut api, Request::Recent(baby.id)) else {
+        panic!()
+    };
+    assert_eq!(events.len(), 8);
+    assert_eq!(events.iter().filter(|e| e.kind() == Kind::Pump).count(), 3);
+    assert!(events.iter().all(|e| !e.running() && e.baby_id == baby.id));
+    assert_eq!(events.iter().filter(|e| e.kind() == Kind::Feed).count(), 3);
 }

@@ -45,6 +45,19 @@ impl Change {
         vars
     }
 
+    pub fn sync_variables(&self, now: Instant) -> Value {
+        let mut vars = self.variables();
+        if let Self::Create(event) = self
+            && let Some(created) = event.created_at
+        {
+            vars["queuedMs"] = json!((now - created).num_milliseconds().max(0));
+            if event.details.instant() && event.started_at == created {
+                vars["startedAt"] = Value::Null;
+            }
+        }
+        vars
+    }
+
     fn apply(&self, events: &mut HashMap<Id, Event>) {
         match self {
             Self::Create(e) => {
@@ -86,13 +99,23 @@ pub struct Journal {
     pub growth: HashMap<Id, Vec<Measurement>>,
     pub outbox: Vec<Pending>,
     pub prefs: Preferences,
+    #[serde(skip_serializing_if = "HashSet::is_empty")]
+    pub paused: HashSet<Id>,
     pub skipped_amounts: Vec<Id>,
 }
 
 impl Journal {
-    /// A partner may have stopped a server timer while this device was
-    /// asleep. Only the outbox can restore unconfirmed local timers.
+    /// Keep acknowledged timers only on hosts with persistent timer controls.
     pub fn snapshot(&self) -> Self {
+        self.snapshot_for_controls(cfg!(target_os = "android"))
+    }
+
+    pub fn snapshot_for_controls(&self, retain_timers: bool) -> Self {
+        // Android notification actions need the last known timer even if
+        // the first refresh fails. The next successful read replaces it.
+        if retain_timers {
+            return self.clone();
+        }
         let mut cached = self.clone();
         for events in cached.recent.values_mut() {
             events.retain(|event| !event.running());

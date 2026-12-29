@@ -264,3 +264,66 @@ test("a caregiver change closes the original draft and exits setup on restoratio
     page.getByRole("heading", { name: "Log Activity" })
   ).toBeVisible();
 });
+
+test("unassigned offline timers remain hidden across reload until the caregiver assigns them", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  await provisionBaby(token);
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("heading", { name: "Log Activity" })
+  ).toBeVisible();
+  await page.evaluate(() => {
+    const cache = Object.keys(localStorage).find(
+      (key) => key.startsWith("bubsie_cache:") && key.endsWith(":baby")
+    );
+    if (!cache) throw new Error("Child cache missing");
+    const id = crypto.randomUUID();
+    const event = {
+      id,
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+      metadata: "{}",
+      type: "sleep",
+    };
+    const entry = {
+      event,
+      id,
+      detached: false,
+      op: "create",
+      status: "ready",
+      exists: "no",
+      version: 1,
+      sentVersion: 0,
+      sentPatch: {},
+      patch: {},
+      sentOp: null,
+      requestId: null,
+    };
+    localStorage.setItem(
+      `bubsie_outbox:${cache.split(":")[1]}:legacy`,
+      JSON.stringify({ v: 1, hidden: [], outbox: { [id]: entry } })
+    );
+  });
+  await page.goto("/history/list");
+  const empty = page.getByText(/Nothing logged yet/u);
+  await expect(empty).toBeVisible();
+  await page.reload();
+  await expect(empty).toBeVisible();
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Save for Test Baby" }).click();
+  await page.goto("/history/list");
+  await expect(
+    page.getByRole("button", { name: /sleep/i }).first()
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: /sleep/i }).first()
+  ).toBeVisible();
+});

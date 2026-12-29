@@ -1,5 +1,44 @@
 # @bubsie/api
 
+## 0.5.0
+
+### Minor Changes
+
+- 4350697: Add Bubsie for iOS, Android and the browser with Rune. Open `/rune` for the
+  canvas app with accessible controls, shared family logs, offline entry,
+  station pairing, history and growth charts. Servers can opt into verified
+  app links and native passkeys. Existing web sign-in links still work.
+  Choose a self-hosted server under Advanced on the sign-in screen. Bubsie
+  remembers the URL even before the first login.
+
+  Tap a log entry to edit it in a slide-up sheet. Your place in the log
+  stays put, and Save and Delete remain visible while you type.
+
+  Running timers stay visible even after 100 newer entries. Self-hosted
+  installations should update the API before the web and mobile apps so
+  the new clients can request older timers with `includeRunning`. An
+  app that reaches an older API keeps new logs on the device until the
+  server is updated.
+
+  Add a shared privacy policy and email-confirmed account deletion in the
+  apps and at `/privacy` and `/account/delete`. Deleting a caregiver removes
+  their log entries, measurements and sign-in records. Deleting the last
+  caregiver also removes the family. Apply the account deletion code
+  migration when upgrading the API.
+
+- 4350697: Expose event versions and support retryable, guarded event mutations. Preserve deletion markers so delayed creates cannot restore deleted events.
+- 4350697: Caregivers can remove and restore children in Settings. Removing a child stops active timers and keeps the family's logs and measurements. Timers synced after restoration also stop at the removal time. Apply the database migrations and sign in again to enable these controls.
+
+### Patch Changes
+
+- 4350697: Add shared Rune queries for caregiver handovers, feeds, timers and diapers.
+  Keep the caregiver and creation time on log entries so undo can select the
+  caller's latest entry for the chosen baby.
+- Updated dependencies [4350697]
+- Updated dependencies [4350697]
+- Updated dependencies [4350697]
+  - @bubsie/db@0.2.0
+
 ## 0.4.0
 
 ### Minor Changes

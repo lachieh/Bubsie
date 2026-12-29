@@ -2,18 +2,21 @@ import { createHash, randomUUID } from "node:crypto";
 
 import {
   babies,
+  babyArchivePeriods,
   eventReceipts,
   events,
   eventTombstones,
   users,
 } from "@bubsie/db";
 import type { Database } from "@bubsie/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 
 import { notAuthenticated, refuse } from "./errors";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type EventRow = typeof events.$inferSelect;
+type NewEvent = typeof events.$inferInsert &
+  Pick<EventRow, "createdAt" | "endedAt" | "startedAt">;
 type Receipt = typeof eventReceipts.$inferSelect;
 interface Command {
   id?: string | null;
@@ -24,7 +27,7 @@ interface Command {
   queuedMs?: number | null;
 }
 type Write =
-  | { kind: "create"; values: typeof events.$inferInsert }
+  | { kind: "create"; values: NewEvent }
   | { kind: "update"; patch: (existing: EventRow) => Partial<EventRow> }
   | { kind: "delete" };
 
@@ -120,6 +123,28 @@ const guard = async (
   return null;
 };
 
+// The child is locked for this write. A timer first delivered after a restore
+// must stop at the same removal as one already on the server. Older clients
+// only have startedAt, while queue age also covers clocks running ahead.
+const timerEnd = async (tx: Transaction, event: NewEvent) => {
+  if (event.endedAt) return event.endedAt;
+  const since =
+    event.startedAt < event.createdAt ? event.startedAt : event.createdAt;
+  const [period] = await tx
+    .select({ stopped: babyArchivePeriods.archivedAt })
+    .from(babyArchivePeriods)
+    .where(
+      and(
+        eq(babyArchivePeriods.babyId, event.babyId),
+        gt(babyArchivePeriods.restoredAt, since)
+      )
+    )
+    .orderBy(asc(babyArchivePeriods.restoredAt))
+    .limit(1);
+  if (!period) return null;
+  return period.stopped < event.startedAt ? event.startedAt : period.stopped;
+};
+
 const applyWrite = async (
   tx: Transaction,
   write: Write,
@@ -128,9 +153,10 @@ const applyWrite = async (
 ) => {
   if (write.kind === "create") {
     if (existing) return existing;
+    const endedAt = await timerEnd(tx, write.values);
     const [created] = await tx
       .insert(events)
-      .values({ ...write.values, id })
+      .values({ ...write.values, endedAt, id })
       .returning();
     return created;
   }

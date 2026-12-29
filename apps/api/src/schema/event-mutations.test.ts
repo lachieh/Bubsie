@@ -325,6 +325,77 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
   }`;
   const end = "2026-12-30T10:00:00.000Z";
 
+  it("ends a delayed timer at the first removal, even after two restorations", async () => {
+    const { babyId, parent, partner } = await createFamily(randomUUID());
+    const change =
+      'mutation($id:String!, $archived:Boolean!){setBabyArchived(id:$id,name:"Test",confirmedName:"Test",archived:$archived)}';
+    const toggle = (archived: boolean) =>
+      run(change, { id: babyId, archived }, partner);
+    await toggle(true);
+    const [removed] = await db
+      .select()
+      .from(babies)
+      .where(eq(babies.id, babyId));
+    const stopped = removed.archivedAt?.toISOString();
+    expect(stopped).toBeTruthy();
+    await toggle(false);
+    await toggle(true);
+    await toggle(false);
+
+    const delayed = { babyId, id: randomUUID(), operationId: randomUUID() };
+    const receipt = await run(
+      create,
+      { ...delayed, queuedMs: 86_400_000 },
+      parent
+    );
+    expect(receipt.logEvent).toMatchObject({ endedAt: stopped });
+    await expect(run(create, delayed, parent)).resolves.toStrictEqual(receipt);
+    const [stored] = await rowsWithId(delayed.id);
+    expect(stored.endedAt?.toISOString()).toBe(stopped);
+
+    // Older browsers supply a start time but no operation id or queue age.
+    const legacy = await run(
+      LOG_EVENT,
+      {
+        babyId,
+        feedMeta: { method: "breast", side: "left" },
+        startedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      },
+      parent
+    );
+    expect(legacy.logEvent).toMatchObject({ endedAt: stopped });
+    const fresh = await run(
+      create,
+      { ...delayed, id: randomUUID(), operationId: randomUUID() },
+      parent
+    );
+    expect(fresh.logEvent).toMatchObject({ endedAt: null });
+  });
+
+  it("preserves completed offline entries and never gives a delayed timer a negative duration", async () => {
+    const { babyId, parent, partner } = await createFamily(randomUUID());
+    const change =
+      'mutation($id:String!, $archived:Boolean!){setBabyArchived(id:$id,name:"Test",confirmedName:"Test",archived:$archived)}';
+    await run(change, { id: babyId, archived: true }, partner);
+    await run(change, { id: babyId, archived: false }, partner);
+    const log = `mutation($babyId:String!, $startedAt:String!, $endedAt:String){
+      logEvent(babyId:$babyId,type:sleep,startedAt:$startedAt,endedAt:$endedAt,queuedMs:3600000){startedAt endedAt}
+    }`;
+    const startedAt = new Date(Date.now() - 3_600_000).toISOString();
+    const endedAt = new Date(Date.now() - 1_800_000).toISOString();
+    await expect(
+      run(log, { babyId, startedAt, endedAt }, parent)
+    ).resolves.toStrictEqual({
+      logEvent: { startedAt, endedAt },
+    });
+    const ahead = new Date(Date.now() + 60_000).toISOString();
+    await expect(
+      run(log, { babyId, startedAt: ahead }, parent)
+    ).resolves.toStrictEqual({
+      logEvent: { startedAt: ahead, endedAt: ahead },
+    });
+  });
+
   it("serializes simultaneous duplicates and replays immutable results after deletion", async () => {
     const id = randomUUID();
     const start = { babyId: home.babyId, id, operationId: randomUUID() };

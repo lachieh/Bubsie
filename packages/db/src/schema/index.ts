@@ -1,6 +1,6 @@
 export { accountDeletionCodes } from "./account-deletion-codes.js";
 export { agentThreads } from "./agent-threads";
-export { babies } from "./babies";
+export { babies, babyArchivePeriods } from "./babies";
 export { deviceCodes } from "./device-codes";
 export { eventReceipts, events, eventTombstones } from "./events";
 export { households } from "./households";

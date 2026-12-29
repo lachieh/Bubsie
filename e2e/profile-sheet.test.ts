@@ -147,6 +147,31 @@ test.describe("Profile sheet — overflow handling", () => {
   });
 });
 
+test("Settings opened during a slow first load stays open", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  await provisionBaby(token);
+  const opened = Promise.withResolvers<void>();
+  await page.route(API_URL, async (route) => {
+    const body = route.request().postData();
+    if (body?.includes("myBabies { id name birthDate gender }"))
+      await opened.promise;
+    await route.continue();
+  });
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const sheet = page.getByRole("dialog", { name: "Profile" });
+  await expect(sheet).toBeVisible();
+  opened.resolve();
+  await expect(page.getByRole("heading", { name: "Test Baby" })).toBeAttached();
+  await expect(sheet).toBeVisible();
+});
+
 test("remove and restore the last child from Settings", async ({
   page,
   signInWithMagicLink,

@@ -190,6 +190,15 @@ export const BabyContextProvider = ({
   );
   const [cachedBaby] = useState(readCachedBaby);
   const [baby, setBaby] = useState<Baby | null>(cachedBaby);
+  const childId = baby?.id ?? null;
+  const [shown, setShown] = useState({ childId, childChanges: 0 });
+  if (shown.childId !== childId) {
+    const isFirstLoad = shown.childId === null && shown.childChanges === 0;
+    setShown({
+      childChanges: shown.childChanges + (isFirstLoad ? 0 : 1),
+      childId,
+    });
+  }
   const state = useSyncExternalStore(
     subscribeOutbox,
     getOutboxState,
@@ -635,7 +644,7 @@ export const BabyContextProvider = ({
   }
 
   return (
-    <BabyContext.Provider key={baby?.id ?? "empty"} value={value}>
+    <BabyContext.Provider key={shown.childChanges} value={value}>
       {children}
       <SyncStatus />
     </BabyContext.Provider>

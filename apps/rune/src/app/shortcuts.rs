@@ -8,6 +8,9 @@ pub(super) enum TimerGap {
     Denied,
 }
 
+const RECONNECT: &str = "Reconnect to Bubsie to check for timers.";
+const DENIED: &str = "Open Bubsie to check access to this baby.";
+
 fn breast(event: &Event) -> Option<Side> {
     match event.details {
         Details::Feed {
@@ -18,17 +21,22 @@ fn breast(event: &Event) -> Option<Side> {
     }
 }
 
-fn answer(state: &State, question: &str, zone: &str) -> String {
+fn answer(state: &State, question: &str, zone: &str, offline: bool) -> String {
     let Some(profile) = &state.journal.profile else {
         return "Open Bubsie and select a baby.".into();
     };
     let Ok(zone) = zone.parse() else {
         return "Bubsie couldn’t read your time zone.".into();
     };
+    let incomplete = question == "elapsed" && (offline || state.selected_timer_gap().is_some());
+    let mut entries = state.events();
+    if incomplete {
+        entries.retain(|event| state.local_timer(event));
+    }
     let log = Log {
         babies: &profile.my_babies,
         caller: profile.me.id,
-        entries: &state.events(),
+        entries: &entries,
         now: state.now,
         zone,
         ounces: state.journal.prefs.ounces,
@@ -50,6 +58,9 @@ fn answer(state: &State, question: &str, zone: &str) -> String {
                     active.push(answer.spoken);
                 }
             }
+            if incomplete {
+                active.push(RECONNECT.into());
+            }
             return if active.is_empty() {
                 "No timers running.".into()
             } else {
@@ -62,6 +73,28 @@ fn answer(state: &State, question: &str, zone: &str) -> String {
 }
 
 impl State {
+    fn selected_timer_gap(&self) -> Option<&TimerGap> {
+        self.timer_gaps.get(&self.journal.selected?)
+    }
+
+    fn local_timer(&self, event: &Event) -> bool {
+        !self.journal.blocked(event.id)
+            && self
+                .journal
+                .pending(event.id)
+                .is_some_and(|op| matches!(op.change, crate::journal::Change::Create(_)))
+    }
+
+    fn shortcut_controls(&self) -> serde_json::Value {
+        let mut controls = self.controls();
+        match self.selected_timer_gap() {
+            Some(TimerGap::Denied) => return serde_json::Value::Null,
+            Some(TimerGap::Unconfirmed) => controls["sleep"] = serde_json::Value::Null,
+            None => {}
+        }
+        controls
+    }
+
     fn care_timers(&self) -> Vec<(&str, Event)> {
         let mut timers = Vec::new();
         if let Some(profile) = &self.journal.profile {
@@ -87,7 +120,7 @@ impl State {
         timers
     }
 
-    fn control_timer(&mut self, action: &str, value: &str) -> String {
+    fn control_timer(&mut self, action: &str, value: &str, offline: bool) -> String {
         let id = value.parse::<Id>().ok();
         let timer = self
             .care_timers()
@@ -107,18 +140,19 @@ impl State {
                 }
             });
         let Some(timer) = timer else {
-            return "That timer isn’t running.".into();
+            return match self.selected_timer_gap() {
+                Some(TimerGap::Denied) => DENIED,
+                Some(TimerGap::Unconfirmed) => RECONNECT,
+                None if offline => RECONNECT,
+                None => "That timer isn’t running.",
+            }
+            .into();
         };
         if self.journal.blocked(timer.id) {
             return "Resolve this entry’s sync conflict in Bubsie.".into();
         }
-        if self.timer_gaps.contains_key(&timer.baby_id)
-            && !self
-                .journal
-                .pending(timer.id)
-                .is_some_and(|p| matches!(p.change, crate::journal::Change::Create(_)))
-        {
-            return "Reconnect to Bubsie to check this timer.".into();
+        if (offline || self.timer_gaps.contains_key(&timer.baby_id)) && !self.local_timer(&timer) {
+            return RECONNECT.into();
         }
         if action != "switch" {
             let kind = timer.kind();
@@ -161,11 +195,18 @@ impl State {
     }
 
     pub(super) fn shortcut(&mut self, action: &str, value: &str) -> String {
+        self.run_shortcut(action, value, false)
+    }
+
+    fn run_shortcut(&mut self, action: &str, value: &str, offline: bool) -> String {
         if action == "widget" {
-            let controls = self.controls();
+            if offline && self.controls()["sleep"]["create"].as_str() == Some(value) {
+                return RECONNECT.into();
+            }
+            let controls = self.shortcut_controls();
             for (key, argument) in [("sleep", ""), ("diaper", "wet")] {
                 if controls[key]["create"].as_str() == Some(value) {
-                    return self.shortcut(key, argument);
+                    return self.run_shortcut(key, argument, offline);
                 }
             }
             return "Open Bubsie to refresh this control.".into();
@@ -176,6 +217,21 @@ impl State {
                     .is_some_and(|scope| value == format!("{scope}/{}", event.id))
             });
             if !valid {
+                for (baby, gap) in &self.timer_gaps {
+                    if self
+                        .control_scope(*baby)
+                        .is_some_and(|scope| value.starts_with(&format!("{scope}/")))
+                    {
+                        return match gap {
+                            TimerGap::Unconfirmed => RECONNECT,
+                            TimerGap::Denied => DENIED,
+                        }
+                        .into();
+                    }
+                }
+                if offline {
+                    return RECONNECT.into();
+                }
                 return "This timer is no longer available.".into();
             }
             let operation = if action == "liveStop" {
@@ -183,16 +239,19 @@ impl State {
             } else {
                 "switch"
             };
-            return self.control_timer(operation, value.split_once('/').unwrap().1);
+            return self.control_timer(operation, value.split_once('/').unwrap().1, offline);
         }
         if action == "stop" || (action == "switch" && !value.is_empty()) {
-            return self.control_timer(action, value);
+            return self.control_timer(action, value, offline);
         }
         let Some(baby_id) = self.journal.selected.filter(|_| self.ready()) else {
             return "Open Bubsie and select a baby with recent logs.".into();
         };
+        if self.selected_timer_gap() == Some(&TimerGap::Denied) {
+            return DENIED.into();
+        }
         let details = match action {
-            "finishSleep" | "switch" => return self.control_timer(action, ""),
+            "finishSleep" | "switch" => return self.control_timer(action, "", offline),
             "sleep" => Details::Sleep {
                 location: None,
                 quality: None,
@@ -239,10 +298,13 @@ impl State {
                     notes: None,
                 }
             }
-            _ => return answer(self, action, value),
+            _ => return answer(self, action, value, offline),
         };
         let kind = details.kind();
         let instant = matches!(action, "milk" | "bottle" | "diaper");
+        if !instant && (offline || self.selected_timer_gap().is_some()) {
+            return RECONNECT.into();
+        }
         if self.log(Event {
             version: None,
             logged_by_id: None,
@@ -275,6 +337,21 @@ pub(super) mod bridge {
     type Callback = extern "C" fn(u64, *const c_char);
     static CALLBACK: OnceLock<Callback> = OnceLock::new();
     static WAKE: OnceLock<rune::Waker> = OnceLock::new();
+    #[derive(PartialEq)]
+    enum ProfileRead {
+        Pending,
+        Confirmed,
+        Unavailable,
+        Rejected,
+    }
+
+    #[derive(PartialEq)]
+    struct Binding {
+        scope: String,
+        household: Id,
+        target: Id,
+    }
+
     struct Command {
         id: u64,
         action: String,
@@ -283,7 +360,10 @@ pub(super) mod bridge {
         queued: std::time::Instant,
         refresh_started: bool,
         selected: Option<Id>,
-        reconciled: bool,
+        binding: Option<Binding>,
+        profile: ProfileRead,
+        #[cfg(test)]
+        thread: std::thread::ThreadId,
     }
     static REQUESTS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
     static REPLIES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
@@ -310,7 +390,10 @@ pub(super) mod bridge {
             queued: std::time::Instant::now(),
             refresh_started: false,
             selected: None,
-            reconciled: false,
+            binding: None,
+            profile: ProfileRead::Pending,
+            #[cfg(test)]
+            thread: std::thread::current().id(),
         });
         if let Some(wake) = WAKE.get() {
             wake();
@@ -357,9 +440,13 @@ pub(super) mod bridge {
             }
         }
     }
-    #[test]
-    fn bridge_rejects_stale_commands_and_only_defers_mutation_replies() {
-        static SENT: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+    #[cfg(test)]
+    static SENT: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+
+    #[cfg(test)]
+    pub(in crate::app) fn test_bridge() -> std::sync::MutexGuard<'static, ()> {
+        static SERIAL: Mutex<()> = Mutex::new(());
+        let guard = SERIAL.lock().unwrap_or_else(|err| err.into_inner());
         extern "C" fn record(id: u64, pointer: *const c_char) {
             let text = unsafe { CStr::from_ptr(pointer) }
                 .to_string_lossy()
@@ -367,6 +454,39 @@ pub(super) mod bridge {
             SENT.lock().unwrap().push((id, text));
         }
         bubsie_register(record);
+        SENT.lock().unwrap().clear();
+        REQUESTS.lock().unwrap().clear();
+        REPLIES.lock().unwrap().clear();
+        *LAST.lock().unwrap() = Default::default();
+        guard
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn submit(id: u64, action: &str, value: &str) {
+        let action = CString::new(action).unwrap();
+        let value = CString::new(value).unwrap();
+        unsafe { bubsie_action(id, action.as_ptr(), value.as_ptr()) };
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn latest_commands() -> serde_json::Value {
+        let sent = SENT.lock().unwrap();
+        let (_, text) = sent.iter().rev().find(|(id, _)| *id == 0).unwrap();
+        serde_json::from_str::<serde_json::Value>(text).unwrap()["commands"].take()
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn reply(id: u64) -> Option<String> {
+        SENT.lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.0 == id)
+            .map(|r| r.1.clone())
+    }
+
+    #[test]
+    fn bridge_rejects_stale_commands_and_only_defers_mutation_replies() {
+        let _guard = test_bridge();
         let mut state = State::default();
         let queue = |id| unsafe { bubsie_action(id, c"sleep".as_ptr(), c"".as_ptr()) };
         queue(1);
@@ -485,9 +605,125 @@ pub(super) mod bridge {
         }
     }
 
-    pub(in crate::app) fn profile_received() {
+    // Restoring recent logs delays control actions, but Swift still needs the
+    // current identity to scope an intent arriving during that read.
+    fn verified_scope(s: &State) -> Option<String> {
+        let selected = s.journal.selected?;
+        let owner = s.owner.as_ref()?;
+        let profile = s.journal.profile.as_ref()?;
+        if s.unsaved
+            || s.journal.prefs.station
+            || s.page == crate::app::Page::Station
+            || owner.server.web != s.web
+            || owner.user != profile.me.id
+            || profile.my_household.is_none()
+            || !profile.household_members.iter().any(|m| m.id == owner.user)
+            || !profile.my_babies.iter().any(|b| b.id == selected)
+            || profile.archived_babies.iter().any(|b| b.id == selected)
+            || !s.has_recent()
+            || s.selected_timer_gap() == Some(&TimerGap::Denied)
+            || s.waiting_for_recent.is_some_and(|(id, _)| id != selected)
+        {
+            return None;
+        }
+        s.control_scope(selected)
+    }
+
+    impl Command {
+        fn execute(&self, s: &mut State) -> String {
+            if s.owner.is_none() || s.recovering() {
+                return "Sign in to Bubsie first.".into();
+            }
+            if self
+                .scope
+                .as_ref()
+                .is_some_and(|expected| s.controls()["scope"].as_str() != Some(expected))
+                || self.profile == ProfileRead::Pending
+                || self.selected != s.journal.selected
+                || self.selected.is_none()
+            {
+                return "Check the selected child in Bubsie and try again.".into();
+            }
+            if self.profile == ProfileRead::Confirmed {
+                return s.shortcut(&self.action, &self.value);
+            }
+            // Only an explicit outage can use the same verified cached membership.
+            if self.profile != ProfileRead::Unavailable
+                || self.binding.is_none()
+                || self.binding != self.binding(s)
+            {
+                return DENIED.into();
+            }
+            match self.action.as_str() {
+                "diaper" | "milk" | "bottle" | "widget" | "liveStop" | "liveSwitch"
+                | "finishSleep" | "elapsed" => s.run_shortcut(&self.action, &self.value, true),
+                "switch" if self.value.is_empty() => s.run_shortcut("switch", "", true),
+                "sleep" | "pump" | "breast" => RECONNECT.into(),
+                _ => "Reconnect to Bubsie to refresh your logs.".into(),
+            }
+        }
+
+        fn binding(&self, s: &State) -> Option<Binding> {
+            let profile = s.journal.profile.as_ref()?;
+            let scope = verified_scope(s)?;
+            let target = match self.action.as_str() {
+                "liveStop" | "liveSwitch" => {
+                    let (expected, _) = self.value.split_once('/')?;
+                    profile
+                        .my_babies
+                        .iter()
+                        .find(|baby| s.control_scope(baby.id).as_deref() == Some(expected))?
+                        .id
+                }
+                "widget" if self.value.split_once('/')?.0 == scope => s.journal.selected?,
+                _ if self.scope.as_ref() == Some(&scope) => s.journal.selected?,
+                _ => return None,
+            };
+            if profile.archived_babies.iter().any(|b| b.id == target) {
+                return None;
+            }
+            Some(Binding {
+                scope,
+                household: profile.my_household.as_ref()?.id,
+                target,
+            })
+        }
+    }
+
+    fn update_reads(mut update: impl FnMut(&mut Command)) {
         for command in REQUESTS.lock().unwrap().iter_mut() {
-            command.reconciled = command.refresh_started;
+            #[cfg(test)]
+            if command.thread != std::thread::current().id() {
+                continue;
+            }
+            if command.refresh_started && command.profile != ProfileRead::Rejected {
+                update(command);
+            }
+        }
+    }
+
+    pub(in crate::app) fn profile_received() {
+        update_reads(|command| command.profile = ProfileRead::Confirmed);
+    }
+
+    pub(in crate::app) fn read_failed(request: &crate::api::Request, error: &crate::api::Error) {
+        use crate::api::{Error, Request};
+        match request {
+            Request::Profile => update_reads(|command| {
+                command.profile = if *error == Error::Unavailable {
+                    ProfileRead::Unavailable
+                } else {
+                    ProfileRead::Rejected
+                };
+            }),
+            Request::Recent(id) if *error != Error::Unavailable => update_reads(|command| {
+                if command.selected == Some(*id)
+                    || command.binding.as_ref().is_some_and(|b| b.target == *id)
+                {
+                    command.profile = ProfileRead::Rejected;
+                }
+            }),
+            _ => {}
         }
     }
 
@@ -509,6 +745,7 @@ pub(super) mod bridge {
                 // An intent can reach the app before the focus notification starts a refresh.
                 if !command.refresh_started && s.owner.is_some() {
                     command.selected = s.journal.selected;
+                    command.binding = command.binding(s);
                     command.refresh_started = true;
                     s.refresh();
                 }
@@ -553,10 +790,15 @@ pub(super) mod bridge {
             })
             .map(|op| op.change.event().id)
             .collect();
-        let controls = s.controls();
+        let controls = s.shortcut_controls();
+        let scope = if s.waiting_for_recent.is_some() {
+            verified_scope(s)
+        } else {
+            controls["scope"].as_str().map(str::to_owned)
+        };
         json!({"timers":timers, "preserve":preserve, "edited":edited,
                "replayPending":s.replay_pending(),
-               "commands":{"scope":controls["scope"], "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
+               "commands":{"scope":scope, "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }
 
     pub fn poll(s: &mut State, changed: bool) -> bool {
@@ -573,17 +815,13 @@ pub(super) mod bridge {
         let requests = take_ready(s);
         let handled = !requests.is_empty();
         let replay = requests.iter().any(|request| request.id == 0);
-        for Command {
-            id,
-            action,
-            scope,
-            value,
-            queued,
-            selected,
-            reconciled,
-            ..
-        } in requests
-        {
+        for command in requests {
+            let Command {
+                id,
+                ref action,
+                queued,
+                ..
+            } = command;
             if id == 0 {
                 if action == "replay" {
                     s.wake_replay();
@@ -595,19 +833,7 @@ pub(super) mod bridge {
                 continue;
             }
             let revision = s.revision;
-            let result = if s.owner.is_some() && !s.recovering() {
-                if scope.is_some_and(|expected| s.controls()["scope"].as_str() != Some(&expected))
-                    || !reconciled
-                    || selected != s.journal.selected
-                    || selected.is_none()
-                {
-                    "Check the selected child in Bubsie and try again.".into()
-                } else {
-                    s.shortcut(&action, &value)
-                }
-            } else {
-                "Sign in to Bubsie first.".into()
-            };
+            let result = command.execute(s);
             if s.revision == revision {
                 send(id, CString::new(result).unwrap().as_ptr());
             } else {

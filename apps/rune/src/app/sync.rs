@@ -845,7 +845,7 @@ impl State {
                 self.toast("Server saved", None);
             }
             Reply::Profile(profile) => {
-                #[cfg(target_os = "ios")]
+                #[cfg(any(test, target_os = "ios"))]
                 if self
                     .owner
                     .as_ref()
@@ -1156,6 +1156,8 @@ impl State {
     }
 
     fn failed(&mut self, request: Request, error: Error) {
+        #[cfg(any(test, target_os = "ios"))]
+        super::shortcuts::bridge::read_failed(&request, &error);
         if let Request::Poll(code) = &request
             && !self.waiting_for_station(code)
         {

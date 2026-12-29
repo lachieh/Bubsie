@@ -225,6 +225,24 @@ describe("typical-day averages", () => {
     expect(report.metrics.feedsPerDay.current).toBeCloseTo((18 + 16) / 5);
   });
 
+  it("counts solid meals once and excludes their saved ends from timed averages", () => {
+    const events = [10, 11, 12].flatMap((day) => [
+      make("feed", local(2026, 1, day, 8), local(2026, 1, day, 8, 10)),
+      make(
+        "feed",
+        local(2026, 1, day, 23, 50),
+        local(2026, 1, day + 1, 0, 10),
+        {
+          method: "solid",
+        }
+      ),
+    ]);
+    const report = buildTypicalDay(events, { now: local(2026, 1, 16, 9) });
+    expect(report.metrics.feedsPerDay.current).toBe(2);
+    expect(report.metrics.feedLength.current).toBe(10);
+    expect(report.currentLoggedDays).toBe(3);
+  });
+
   it("averages feed length per timed feed", () => {
     const events = [10, 11, 12].flatMap((day) => [
       make("feed", local(2026, 1, day, 8), local(2026, 1, day, 8, 20)),

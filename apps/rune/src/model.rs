@@ -406,11 +406,21 @@ impl Event {
         self.details.kind()
     }
     pub fn running(&self) -> bool {
-        self.ended_at.is_none() && !self.details.instant()
+        self.effective_end().is_none()
     }
+
+    // Changing a feed to solids preserves the stored timestamps for edits.
+    // Its duration and calendar placement follow the current method.
+    pub fn effective_end(&self) -> Option<Instant> {
+        if self.details.instant() {
+            Some(self.started_at)
+        } else {
+            self.ended_at
+        }
+    }
+
     pub fn end(&self, now: Instant) -> Instant {
-        self.ended_at
-            .unwrap_or_else(|| if self.running() { now } else { self.started_at })
+        self.effective_end().unwrap_or(now)
     }
 
     pub fn duration_in(&self, from: Instant, until: Instant, now: Instant) -> TimeDelta {
@@ -447,7 +457,7 @@ impl Event {
 
     pub fn description(&self, prefs: &Preferences) -> String {
         let mut parts = vec![self.details.summary(prefs)];
-        if let Some(end) = self.ended_at.filter(|t| *t > self.started_at) {
+        if let Some(end) = self.effective_end().filter(|t| *t > self.started_at) {
             parts.push(duration(end - self.started_at));
         }
         if self.kind() != Kind::Note

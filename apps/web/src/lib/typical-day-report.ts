@@ -1,5 +1,6 @@
 import type { BabyEvent } from "./baby-context";
 import { recordedAmountMl, startOfDay } from "./daily-totals";
+import { isDurationEvent } from "./event-time";
 
 export const MIN_LOGGED_DAYS = 3;
 const MAX_WINDOWS = 12;
@@ -169,6 +170,7 @@ function addEvent(days: DayStats[], origin: Date, event: BabyEvent): void {
       day.feedMl += ml;
       day.feedsWithVolume += 1;
     }
+    if (!isDurationEvent(event)) return;
     const minutes = minutesBetween(startMs, event.endedAt);
     if (minutes > 0 && minutes <= MAX_FEED_MINUTES) {
       day.feedMinutes += minutes;

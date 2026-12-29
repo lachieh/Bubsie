@@ -36,7 +36,7 @@ fn row_times(p: Paint, event: &Event, compact: bool) -> (String, El) {
     if event.running() {
         return (format!("{start}, in progress"), times.child(time("—")));
     }
-    if let Some(end) = event.ended_at
+    if let Some(end) = event.effective_end()
         && end - event.started_at >= TimeDelta::minutes(1)
         && let end = clock(end)
         && start != end
@@ -90,7 +90,7 @@ fn detail(event: &Event, prefs: &Preferences) -> String {
     if let Some(ml) = event.details.amount().filter(|v| *v > 0) {
         parts.push(prefs.volume(ml));
     }
-    if let Some(end) = event.ended_at {
+    if let Some(end) = event.effective_end() {
         let span = end - event.started_at;
         let minutes = (span.num_seconds() + 30) / 60;
         if minutes >= 60 {

@@ -116,6 +116,41 @@ fn ready(events: &[Event], today: Day, birth: Day) -> Vec<Window> {
 }
 
 #[test]
+fn solid_food_with_a_preserved_overnight_end_counts_once_and_has_no_duration() {
+    let today = date("2026-01-10");
+    let midnight_today = midnight(today);
+    let started = midnight_today - TimeDelta::minutes(10);
+    let mut solid = event(started, 20, Kind::Feed);
+    solid.details = Details::Feed {
+        feed: Feed::Solid {
+            food_desc: Some("Pear".into()),
+        },
+        notes: None,
+    };
+    let now = midnight_today + TimeDelta::hours(1);
+    assert_eq!(
+        solid.ended_at,
+        Some(midnight_today + TimeDelta::minutes(10))
+    );
+    assert!(!solid.running());
+    assert_eq!(solid.end(now), started);
+    assert_eq!(solid.duration_in(started, now, now), TimeDelta::zero());
+    assert_eq!(solid.description(&Preferences::default()), "Pear");
+    let meal = std::slice::from_ref(&solid);
+    assert_eq!(Summary::day(today - Days::new(1), meal, now).feeds, 1);
+    assert_eq!(Summary::day(today, meal, now).entries, 0);
+    let entries = [
+        solid,
+        feed(today - Days::new(1), 10, None),
+        feed(today - Days::new(2), 10, None),
+        feed(today - Days::new(3), 10, None),
+    ];
+    let windows = ready(&entries, today, today - Days::new(7));
+    assert_eq!(windows[0].averages[0], Some(4. / 3.));
+    assert_eq!(windows[0].averages[2], Some(10.));
+}
+
+#[test]
 fn averages_exclude_today_unlogged_days_and_unmeasured_amounts() {
     let today = date("2026-03-10");
     let prior = |d| today - Days::new(d);

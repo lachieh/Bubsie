@@ -1,18 +1,17 @@
 import type { BabyEvent } from "./baby-context";
 import { capitalize, eventTypeLabel, parseMeta } from "./event-meta";
-import { isDurationEvent } from "./event-time";
+import { entryShape, isDurationEvent } from "./event-time";
 import { getVolumeUnit, mlToDisplay } from "./use-volume-unit";
 
 /* ── Duration ───────────────────────────────────────────────── */
 
-const INSTANT_TYPES = new Set(["diaper", "note"]);
-
 export function formatDuration(
   start: string,
   end: string | null,
-  type: string
+  type: string,
+  method?: string
 ): string | null {
-  if (INSTANT_TYPES.has(type)) return null;
+  if (entryShape(type, method) === "instant") return null;
   if (!end) return null;
   if (start === end) return null;
   const ms = new Date(end).getTime() - new Date(start).getTime();
@@ -105,10 +104,14 @@ export function formatEventParts(event: BabyEvent): {
   label: string;
   detail: string | null;
 } {
-  const duration = formatDuration(event.startedAt, event.endedAt, event.type);
-
   try {
     const meta: ParsedMeta = JSON.parse(event.metadata);
+    const duration = formatDuration(
+      event.startedAt,
+      event.endedAt,
+      event.type,
+      meta.method
+    );
 
     switch (event.type) {
       case "feed": {
@@ -198,7 +201,10 @@ const formatTime = (iso: string) =>
 
 export function formatEventTimes(event: BabyEvent): EventTimes {
   const start = formatTime(event.startedAt);
-  const inProgress = isDurationEvent(event) && event.endedAt === null;
+  if (!isDurationEvent(event)) {
+    return { distinctEnd: null, inProgress: false, start };
+  }
+  const inProgress = event.endedAt === null;
   const spanMs = event.endedAt
     ? new Date(event.endedAt).getTime() - new Date(event.startedAt).getTime()
     : 0;

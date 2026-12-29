@@ -409,8 +409,8 @@ fn event_readout(s: &State, p: Paint, event: &Event) -> El {
     let id = event.id;
     let day = local_day(event.started_at);
     let start = format!("{} {}", day.format("%a"), clock(event.started_at));
-    let time = match event.ended_at {
-        Some(end) if end > event.started_at && event.kind() != Kind::Diaper => {
+    let time = match event.effective_end() {
+        Some(end) if end > event.started_at => {
             let end_text = if day == local_day(end) {
                 clock(end)
             } else {

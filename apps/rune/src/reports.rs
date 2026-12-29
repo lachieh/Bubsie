@@ -160,14 +160,12 @@ pub fn averages(events: &[Event], today: Day, birth: Day) -> Averages {
             continue;
         }
         let index = (date - first).num_days() as usize;
-        let minutes = e.ended_at.map_or(0., |end| {
-            (end - e.started_at).num_milliseconds() as f64 / 60_000.
-        });
+        let end = e.effective_end().unwrap_or(e.started_at);
+        let minutes = (end - e.started_at).num_milliseconds() as f64 / 60_000.;
         if e.kind() == Kind::Sleep {
             if minutes <= 0. || minutes > 16. * 60. {
                 continue;
             }
-            let end = e.ended_at.unwrap_or(e.started_at);
             for (offset, day) in days[index..].iter_mut().enumerate() {
                 let date = date + Days::new(offset as u64);
                 let next = midnight(date + Days::new(1));

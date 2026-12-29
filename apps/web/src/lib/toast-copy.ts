@@ -1,4 +1,5 @@
 import { capitalize, eventTypeLabel, parseMeta } from "./event-meta";
+import { entryShape } from "./event-time";
 import { formatVolume } from "./use-volume-unit";
 import type { VolumeUnit } from "./use-volume-unit";
 
@@ -67,13 +68,18 @@ export const buildToastCopy = (
   unit: VolumeUnit = "ml"
 ): string => {
   const name = eventTypeLabel(event.type);
+  const meta = parseMeta(event.metadata);
   const parts = [
     phase === "discarded" ? `${name} timer discarded` : `${name} ${phase}`,
   ];
-  if (phase === "saved" && event.endedAt) {
+  if (
+    phase === "saved" &&
+    event.endedAt &&
+    entryShape(event.type, meta.method) === "span"
+  ) {
     const ms = Date.parse(event.endedAt) - Date.parse(event.startedAt);
     if (ms > 0) parts.push(formatDuration(ms));
   }
-  parts.push(...detailFor(event.type, parseMeta(event.metadata), unit));
+  parts.push(...detailFor(event.type, meta, unit));
   return parts.join(" · ");
 };

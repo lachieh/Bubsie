@@ -283,6 +283,18 @@ impl Journal {
         events
     }
 
+    pub fn blocked(&self, id: Id) -> bool {
+        self.pending(id)
+            .and_then(|p| p.error.as_deref())
+            .is_some_and(|e| e.starts_with("SYNC_"))
+    }
+
+    pub fn corrected(&self, raw: Instant) -> Instant {
+        chrono::TimeDelta::try_milliseconds(self.clock_offset_ms)
+            .and_then(|d| raw.checked_add_signed(d))
+            .unwrap_or(raw)
+    }
+
     pub fn pending(&self, event: Id) -> Option<&Pending> {
         self.outbox.iter().find(|p| p.change.event().id == event)
     }
@@ -290,7 +302,10 @@ impl Journal {
     pub fn undo_delete(&mut self, pending_id: Id, now: Instant) -> bool {
         let count = self.outbox.len();
         self.outbox.retain(|p| {
-            !(p.id == pending_id && p.due > now && matches!(p.change, Change::Delete(_)))
+            !(p.id == pending_id
+                && p.attempts == 0
+                && p.due > now
+                && matches!(p.change, Change::Delete(_)))
         });
         count != self.outbox.len()
     }
@@ -327,6 +342,11 @@ fn sort_events(events: &mut [Event]) {
 }
 
 pub fn update_snapshot(events: &mut Vec<Event>, id: Id, saved: Option<Event>) {
+    if let Some(new) = &saved
+        && events.iter().any(|e| e.id == id && e.version > new.version)
+    {
+        return;
+    }
     events.retain(|e| e.id != id);
     if let Some(event) = saved {
         events.push(event);

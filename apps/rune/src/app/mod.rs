@@ -190,7 +190,6 @@ pub struct State {
     saving: bool,
     next_refresh: Instant,
     next_poll: Instant,
-    next_send: Instant,
 
     hold_screen: bool,
     appearance: Option<rune::ColorScheme>,
@@ -266,7 +265,6 @@ impl Default for State {
             saving: false,
             next_refresh: now + TimeDelta::minutes(1),
             next_poll: now,
-            next_send: now,
             hold_screen: false,
             appearance: None,
         }

@@ -36,7 +36,7 @@ impl Request {
             Self::Recent(_)
                 | Self::Range { .. }
                 | Self::Growth(_)
-                | Self::Write(_)
+                | Self::Write(..)
                 | Self::Profile
                 | Self::Passkeys
                 | Self::Poll(_)
@@ -115,7 +115,7 @@ impl State {
         let Some(engine) = &self.engine else { return };
         self.revision += 1;
         self.saving = true;
-        engine.store(
+        self.unsaved = !engine.store(
             self.revision,
             Local {
                 web: Some(self.web.clone()),
@@ -143,10 +143,9 @@ impl State {
         } else if self.owner.is_some()
             && !self.saving
             && !self.unsaved
-            && self.now >= self.next_send
             && let Some(change) = self.journal.ready(self.now)
         {
-            Some(Request::Write(Box::new(change.clone())))
+            Some(Request::Write(Box::new(change.clone()), self.now))
         } else {
             self.requests.pop_front()
         };
@@ -163,11 +162,7 @@ impl State {
             return false;
         }
         let previous = self.now;
-        self.now = Utc::now()
-            .checked_add_signed(
-                TimeDelta::try_milliseconds(self.journal.clock_offset_ms).unwrap_or_default(),
-            )
-            .unwrap_or_else(Utc::now);
+        self.now = self.journal.corrected(Utc::now());
         let mut changed = false;
         while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
             match notice {
@@ -472,14 +467,18 @@ impl State {
     }
 
     pub fn wake_replay(&mut self) {
-        self.next_send = self.now;
+        for op in &mut self.journal.outbox {
+            if op.attempts > 0 || op.due > self.now + TimeDelta::seconds(5) {
+                op.due = self.now;
+            }
+        }
         self.next_refresh = self.now;
     }
 
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     pub fn replay_pending(&self) -> bool {
         self.owner.is_some()
-            && (matches!(self.current, Some(Request::Write(_)))
+            && (matches!(self.current, Some(Request::Write(..)))
                 || self.journal.outbox.iter().any(|p| {
                     p.error.is_none()
                         && self
@@ -491,8 +490,7 @@ impl State {
 
     pub fn focused(&mut self, focused: bool) {
         if focused {
-            self.next_refresh = self.now;
-            self.next_send = self.now;
+            self.wake_replay();
             self.next_poll = self.now;
         }
     }
@@ -547,7 +545,7 @@ impl State {
             super::shortcuts::bridge::reject_pending();
         }
         self.error = None;
-        self.next_send = self.now;
+        self.wake_replay();
         if self.recovering() {
             self.persist();
             return;
@@ -731,6 +729,7 @@ impl State {
                 #[cfg(target_arch = "wasm32")]
                 self.resume_browser_link(matches!(request, R::Verify(_)));
                 self.journal = local.journal;
+                self.wake_replay();
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.suspended = local.suspended;
@@ -895,7 +894,7 @@ impl State {
                 _ => {}
             },
             Reply::Written(saved) => {
-                if let R::Write(pending) = request
+                if let R::Write(pending, _) = request
                     && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
                 {
                     for period in self
@@ -1060,11 +1059,11 @@ impl State {
             return;
         }
         self.offline = error == Error::Unavailable;
-        if let Request::Write(op) = request {
+        if let Request::Write(op, _) = request {
             if matches!(error, Error::Unavailable | Error::Unauthorized) {
                 if let Some(p) = self.journal.outbox.iter_mut().find(|p| p.id == op.id) {
                     let delay = p.backoff_ms(Id::new_v4().as_u128() as u32);
-                    self.next_send = self.now + TimeDelta::milliseconds(delay);
+                    p.due = self.now + TimeDelta::milliseconds(delay);
                     self.persist();
                 }
             } else {

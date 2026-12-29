@@ -336,3 +336,52 @@ fn conflicts_survive_retry_and_removal_never_redirects_writes() {
             .starts_with("SYNC_REMOVED")
     );
 }
+
+#[test]
+fn delayed_receipt_cannot_replace_a_newer_revision() {
+    let (mut s, mut timer) = sample();
+    let op = s.journal.queue(Change::Create(timer.clone()), s.now);
+    timer.version = Some(1);
+    let newer = Event {
+        version: Some(2),
+        ended_at: Some(s.now + TimeDelta::minutes(2)),
+        ..timer.clone()
+    };
+    s.journal.recent.insert(timer.baby_id, vec![newer.clone()]);
+    s.journal.acknowledge(op, Some(timer));
+    assert_eq!(s.event(newer.id), Some(newer));
+}
+
+#[test]
+fn terminal_conflicts_block_follow_up_edits_stops_and_deletes() {
+    let (mut s, timer) = sample();
+    let op = s.journal.queue(Change::Create(timer.clone()), s.now);
+    s.edit(timer.id);
+    s.journal.reject(op, "SYNC_CONFLICT stale");
+    s.save_entry();
+    s.stop(timer.id);
+    s.discard(timer.id);
+    assert_eq!(s.journal.outbox.len(), 1);
+    assert!(s.journal.blocked(timer.id));
+    assert!(s.error.is_some());
+}
+
+#[test]
+fn corrected_time_drives_elapsed_queue_time_even_if_device_is_fast() {
+    let (mut s, _) = sample();
+    s.journal.clock_offset_ms = -600_000;
+    let raw = s.now;
+    s.now = s.journal.corrected(raw);
+    s.quick(Kind::Diaper);
+    let entry = &s.journal.outbox[0];
+    assert_eq!(
+        entry.change.event().started_at,
+        raw - TimeDelta::minutes(10)
+    );
+    assert_eq!(
+        entry
+            .change
+            .sync_variables(s.journal.corrected(raw + TimeDelta::seconds(4)))["queuedMs"],
+        4000
+    );
+}

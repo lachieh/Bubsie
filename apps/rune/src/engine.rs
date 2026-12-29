@@ -106,9 +106,10 @@ impl Engine {
         }
     }
 
-    pub fn store(&self, revision: u64, local: Local) {
-        self.inbox
-            .deliver(Notice::Stored(revision, self.vault.save(&local).is_ok()));
+    pub fn store(&self, revision: u64, local: Local) -> bool {
+        let saved = self.vault.save(&local).is_ok();
+        self.inbox.deliver(Notice::Stored(revision, saved));
+        saved
     }
 
     pub fn take(&self) -> Option<Notice> {

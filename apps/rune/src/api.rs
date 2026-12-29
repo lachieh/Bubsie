@@ -110,7 +110,7 @@ pub enum Request {
         start: Instant,
         end: Instant,
     },
-    Write(Box<Pending>),
+    Write(Box<Pending>, Instant),
     Growth(Id),
     SaveMeasurement {
         id: Option<Id>,
@@ -809,13 +809,13 @@ impl Api {
                     .await?["eventsOverlappingRange"]
                     .take(),
             )?)),
-            Write(pending) => {
+            Write(pending, sent_at) => {
                 let (query, key) = match pending.change {
                     Change::Create(_) => (CREATE, "logEvent"),
                     Change::Edit { .. } => (EDIT, "updateEvent"),
                     Change::Delete(_) => (DELETE, "deleteEvent"),
                 };
-                let mut variables = pending.change.sync_variables(chrono::Utc::now());
+                let mut variables = pending.change.sync_variables(*sent_at);
                 variables["operationId"] = json!(pending.id);
                 if !matches!(pending.change, Change::Create(_)) {
                     let version = pending.base.ok_or_else(|| {

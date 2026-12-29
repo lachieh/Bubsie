@@ -109,6 +109,9 @@ impl State {
         let Some(timer) = timer else {
             return "That timer isn’t running.".into();
         };
+        if self.journal.blocked(timer.id) {
+            return "Resolve this entry’s sync conflict in Bubsie.".into();
+        }
         if self.timer_gaps.contains_key(&timer.baby_id)
             && !self
                 .journal

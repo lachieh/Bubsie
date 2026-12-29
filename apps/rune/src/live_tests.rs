@@ -96,19 +96,22 @@ fn profile(api: &mut Api) -> Profile {
 }
 
 fn write(api: &mut Api, change: Change) -> Option<Event> {
-    let request = Request::Write(Box::new(Pending {
-        attempts: 0,
-        predecessor: None,
-        base: offline_sync::Mutation::base(&change),
-        id: if matches!(change, Change::Create(_)) {
-            change.event().id
-        } else {
-            Id::new_v4()
-        },
-        change,
-        due: Utc::now(),
-        error: None,
-    }));
+    let request = Request::Write(
+        Box::new(Pending {
+            attempts: 0,
+            predecessor: None,
+            base: offline_sync::Mutation::base(&change),
+            id: if matches!(change, Change::Create(_)) {
+                change.event().id
+            } else {
+                Id::new_v4()
+            },
+            change,
+            due: Utc::now(),
+            error: None,
+        }),
+        Utc::now(),
+    );
     let Reply::Written(saved) = run(api, request) else {
         panic!("unsaved event")
     };
@@ -587,8 +590,10 @@ fn android_controls_sync_segments_and_tiles_to_the_selected_server() {
         assert!(state.control(&command));
         assert!(!state.control(&command));
         while let Some(pending) = state.journal.outbox.first().cloned() {
-            let Reply::Written(saved) = run(&mut api, Request::Write(Box::new(pending.clone())))
-            else {
+            let Reply::Written(saved) = run(
+                &mut api,
+                Request::Write(Box::new(pending.clone()), Utc::now()),
+            ) else {
                 panic!("unsaved command")
             };
             state.journal.acknowledge(pending.id, saved);

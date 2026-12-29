@@ -176,6 +176,9 @@ impl State {
             }) else {
                 return false;
             };
+            if self.journal.blocked(id) {
+                return false;
+            }
             let mut details = event.details.clone();
             let resume = op == "toggle" && !event.running();
             if op == "switch" {

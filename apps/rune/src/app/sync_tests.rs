@@ -923,3 +923,24 @@ fn widget_resumes_the_paused_feed_and_rejects_stale_starts() {
     assert!(s.journal.paused.is_empty());
     assert!(!s.widget_action(&paused, "feed"));
 }
+
+#[test]
+fn network_failure_delays_only_that_event_and_reconnect_preserves_undo() {
+    let mut s = signed_in();
+    s.quick(Kind::Diaper);
+    let first = s.journal.outbox[0].clone();
+    s.failed(
+        Request::Write(Box::new(first.clone()), s.now),
+        Error::Unavailable,
+    );
+    let delay = s.journal.outbox[0].due - s.now;
+    assert!((1000..=2000).contains(&delay.num_milliseconds()));
+    assert!(s.journal.ready(s.now).is_none());
+    s.quick(Kind::Diaper);
+    assert_ne!(s.journal.ready(s.now).unwrap().id, first.id);
+    s.discard(first.change.event().id);
+    let deadline = s.journal.outbox.last().unwrap().due;
+    s.wake_replay();
+    assert_eq!(s.journal.ready(s.now).unwrap().id, first.id);
+    assert_eq!(s.journal.outbox.last().unwrap().due, deadline);
+}

@@ -877,6 +877,44 @@ fn edit_entry_is_a_bottom_sheet_with_an_inert_log_and_a_pinned_footer() {
 }
 
 #[test]
+fn resolving_a_timer_conflict_previews_the_linked_entry_and_allows_cancel() {
+    let mut rt = screen(320., 568., |s| {
+        scenes::today(s);
+        s.quick(Kind::Sleep);
+        let create = s.journal.outbox[0].clone();
+        let mut sleep = create.change.event().clone();
+        sleep.version = Some(1);
+        s.journal.acknowledge(create.id, Some(sleep.clone()));
+        s.now += TimeDelta::minutes(5);
+        s.stop(sleep.id);
+        let stop = s.journal.outbox[0].id;
+        s.quick(Kind::Sleep);
+        s.edit(s.journal.outbox[1].change.event().id);
+        s.fields.set("notes", "In the car");
+        s.save_entry();
+        s.toast = None;
+        s.journal.reject(stop, "SYNC_CONFLICT");
+    });
+    rt.set_system_reduced_motion(true);
+    rt.click_by_role("button", "Discard…");
+    rt.frame(0.1);
+    assert!(rt.elements().iter().any(|e| {
+        e.text.as_deref().is_some_and(|t| {
+            t.contains("2 linked sleep entries for Olive") && t.contains("In the car")
+        }) && !e.text_cut
+    }));
+    rt.click_by_role("button", "Cancel");
+    rt.frame(0.1);
+    assert_eq!(rt.state.journal.outbox.len(), 3);
+    rt.click_by_role("button", "Discard…");
+    rt.frame(0.1);
+    rt.click_by_role("button", "Discard local changes");
+    rt.frame(0.1);
+    assert!(rt.state.journal.outbox.is_empty());
+    assert_eq!(rt.state.events().iter().filter(|e| e.running()).count(), 1);
+}
+
+#[test]
 fn sync_status_fits_between_the_edit_title_and_close_button() {
     fn check(rt: &mut Runtime<State>, status: &str) {
         rt.frame(0.1);

@@ -130,6 +130,9 @@ impl State {
             }
             return format!("{} finished.", kind.label());
         }
+        if self.journal.timer_conflict(timer.baby_id, timer.kind()) {
+            return "Resolve this timer’s sync conflict in Bubsie.".into();
+        }
         let side = match breast(&timer) {
             Some(Side::Left) => Side::Right,
             Some(Side::Right) => Side::Left,

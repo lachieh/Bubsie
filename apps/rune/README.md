@@ -309,9 +309,16 @@ replay when the OS allows it. Opening the app also wakes replay.
 On the first native launch, Bubsie imports `journal.json` into `queue.json`
 and removes the old file after committing the new one. Unsent edits without
 a trustworthy revision need review. A conflict stops that entry’s queue.
-Check the local details before choosing **Use server copy**. Confirming discards
-the local changes for that entry. Refresh and make a new edit if needed.
 Work for a removed child stays attached to that child until discarded.
+
+Switching sides, resuming after a pause or restarting a timer can create
+several entries while offline. A new timer waits for the previous one of
+the same kind for that baby to stop or be deleted on the server. If the stop
+conflicts with another caregiver’s edit, Rune shows the server timer and
+keeps the unsynced changes for review. **Use server copy** lists the linked
+entries before you confirm. Confirming discards their local changes together.
+Cancel to keep them. Refresh before making a new edit. On every platform,
+the last known server timers remain available offline until the next refresh.
 
 See the [protocol and bounded model](../../docs/offline-sync/README.md).
 Run `cargo test --locked --manifest-path crates/offline-sync/Cargo.toml`

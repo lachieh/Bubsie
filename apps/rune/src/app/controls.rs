@@ -47,7 +47,7 @@ impl State {
                 events
                     .iter()
                     .find(|e| e.kind() == kind)
-                    .filter(|e| self.journal.paused.contains(&e.id))
+                    .filter(|e| self.journal.paused.contains(&e.id) && !self.journal.blocked(e.id))
             })
             .cloned()
     }
@@ -181,6 +181,11 @@ impl State {
             }
             let mut details = event.details.clone();
             let resume = op == "toggle" && !event.running();
+            if (op == "switch" || resume)
+                && self.journal.timer_conflict(event.baby_id, event.kind())
+            {
+                return false;
+            }
             if op == "switch" {
                 let next = if side(&details) == Some(Side::Left) {
                     Side::Right

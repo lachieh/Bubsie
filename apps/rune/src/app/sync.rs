@@ -14,6 +14,10 @@ use crate::{
     storage::{Local, Vault},
 };
 
+#[cfg(test)]
+#[path = "timer_transition_tests.rs"]
+mod timer_transition_tests;
+
 impl Request {
     fn changes_session(&self) -> bool {
         matches!(
@@ -483,14 +487,7 @@ impl State {
     pub fn replay_pending(&self) -> bool {
         self.owner.is_some()
             && (matches!(&self.current, Some(Request::Write(op, _)) if self.journal.active_child(&op.change))
-                || self.journal.outbox.iter().any(|p| {
-                    p.error.is_none()
-                        && self.journal.active_child(&p.change)
-                        && self
-                            .journal
-                            .pending(p.change.event().id)
-                            .is_some_and(|head| head.id == p.id)
-                }))
+                || self.journal.replayable().next().is_some())
     }
 
     pub fn focused(&mut self, focused: bool) {
@@ -1180,6 +1177,11 @@ impl State {
                 }
             } else {
                 self.journal.reject(op.id, error.message());
+                if error.message().starts_with("SYNC_CONFLICT")
+                    && self.journal.active_child(&op.change)
+                {
+                    self.enqueue(Request::Recent(op.change.event().baby_id));
+                }
                 self.persist();
                 if self.journal.outbox.iter().any(|p| p.id == op.id) {
                     self.warn(if matches!(op.change, Change::Delete(_)) {

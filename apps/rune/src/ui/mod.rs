@@ -528,6 +528,9 @@ fn status(s: &State, p: Paint) -> Option<El> {
                 })),
         );
     }
+    if matches!(s.page, Page::Confirm(Confirm::Resolve(_))) {
+        return None;
+    }
     if let Some(op) = s
         .journal
         .outbox

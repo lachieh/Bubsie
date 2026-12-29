@@ -731,10 +731,8 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
     };
     s.journal.recent.insert(baby_id, vec![event]);
     let switch = s.controls()["pump"]["switch"].as_str().unwrap().to_owned();
-    s.journal = serde_json::from_value(
-        serde_json::to_value(s.journal.snapshot_for_controls(true)).unwrap(),
-    )
-    .unwrap();
+    s.journal =
+        serde_json::from_value(serde_json::to_value(s.journal.snapshot()).unwrap()).unwrap();
     s.offline = true;
     let server = s.owner.as_ref().unwrap().server.clone();
     s.owner.as_mut().unwrap().server.api = server.api.join("/different").unwrap();

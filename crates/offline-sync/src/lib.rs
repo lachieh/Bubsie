@@ -46,20 +46,26 @@ impl<T: Mutation, Time> Command<T, Time> {
         id
     }
 
+    /// Keep failed and ineligible heads in the ordering, even when skipping
+    /// them to find work for an independent key.
+    pub fn replayable(queue: &[Self]) -> impl Iterator<Item = &Self> {
+        let mut seen = HashSet::new();
+        queue
+            .iter()
+            .filter(move |p| seen.insert(p.change.key()) && p.error.is_none())
+    }
+
     pub fn ready(queue: &[Self], now: Time, eligible: impl Fn(&T) -> bool) -> Option<&Self>
     where
         Time: Ord,
     {
-        let mut seen = HashSet::new();
-        queue.iter().find(|p| {
-            seen.insert(p.change.key()) && p.error.is_none() && p.due <= now && eligible(&p.change)
-        })
+        Self::replayable(queue).find(|p| p.due <= now && eligible(&p.change))
     }
 
     pub fn acknowledge(queue: &mut Vec<Self>, id: Uuid) -> Option<Self> {
         let index = queue.iter().position(|p| p.id == id)?;
         let key = queue[index].change.key();
-        if queue[..index].iter().any(|p| p.change.key() == key) {
+        if queue[index].error.is_some() || queue[..index].iter().any(|p| p.change.key() == key) {
             return None;
         }
         Some(queue.remove(index))
@@ -83,6 +89,25 @@ mod tests {
         fn base(&self) -> Option<u32> {
             Some(0)
         }
+    }
+
+    #[test]
+    fn failed_head_blocks_only_its_key_and_ignores_late_receipts() {
+        let mut queue = Vec::new();
+        let failed = Command::enqueue(&mut queue, 1u8, 0);
+        let later = Command::enqueue(&mut queue, 1u8, 0);
+        let other = Command::enqueue(&mut queue, 2u8, 5);
+        queue[0].error = Some("Conflict".into());
+        assert!(Command::acknowledge(&mut queue, failed).is_none());
+        assert!(Command::acknowledge(&mut queue, later).is_none());
+        assert!(Command::ready(&queue, 0, |_| true).is_none());
+        assert_eq!(
+            Command::replayable(&queue)
+                .map(|p| p.id)
+                .collect::<Vec<_>>(),
+            [other]
+        );
+        assert_eq!(Command::ready(&queue, 5, |_| true).unwrap().id, other);
     }
 
     #[test]

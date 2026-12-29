@@ -2,9 +2,7 @@
   "version": "8",
   "dialect": "postgres",
   "id": "d9c7ce6c-c391-49d9-a5c2-6c467ddb19af",
-  "prevIds": [
-    "4450ba4b-41fd-4262-b0e7-3e09084415e9"
-  ],
+  "prevIds": ["4450ba4b-41fd-4262-b0e7-3e09084415e9"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -1506,14 +1504,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "account_deletion_codes_user_id_users_id_fkey",
@@ -1523,14 +1517,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "baby_id"
-      ],
+      "columns": ["baby_id"],
       "schemaTo": "public",
       "tableTo": "babies",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "name": "agent_threads_baby_id_babies_id_fkey",
@@ -1540,14 +1530,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "household_id"
-      ],
+      "columns": ["household_id"],
       "schemaTo": "public",
       "tableTo": "households",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "name": "babies_household_id_households_id_fkey",
@@ -1557,14 +1543,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "baby_id"
-      ],
+      "columns": ["baby_id"],
       "schemaTo": "public",
       "tableTo": "babies",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "baby_archive_periods_baby_id_babies_id_fkey",
@@ -1574,14 +1556,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "name": "device_codes_user_id_users_id_fkey",
@@ -1591,14 +1569,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "baby_id"
-      ],
+      "columns": ["baby_id"],
       "schemaTo": "public",
       "tableTo": "babies",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "event_receipts_baby_id_babies_id_fkey",
@@ -1608,14 +1582,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "logged_by_id"
-      ],
+      "columns": ["logged_by_id"],
       "schemaTo": "public",
       "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "event_receipts_logged_by_id_users_id_fkey",
@@ -1625,14 +1595,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "event_receipts_user_id_users_id_fkey",
@@ -1642,14 +1608,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "baby_id"
-      ],
+      "columns": ["baby_id"],
       "schemaTo": "public",
       "tableTo": "babies",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "event_tombstones_baby_id_babies_id_fkey",
@@ -1659,14 +1621,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "baby_id"
-      ],
+      "columns": ["baby_id"],
       "schemaTo": "public",
       "tableTo": "babies",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "name": "events_baby_id_babies_id_fkey",
@@ -1676,14 +1634,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "logged_by_id"
-      ],
+      "columns": ["logged_by_id"],
       "schemaTo": "public",
       "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "name": "events_logged_by_id_users_id_fkey",
@@ -1693,14 +1647,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "baby_id"
-      ],
+      "columns": ["baby_id"],
       "schemaTo": "public",
       "tableTo": "babies",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "name": "measurements_baby_id_babies_id_fkey",
@@ -1710,14 +1660,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "logged_by_id"
-      ],
+      "columns": ["logged_by_id"],
       "schemaTo": "public",
       "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "name": "measurements_logged_by_id_users_id_fkey",
@@ -1727,14 +1673,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "refresh_sessions_user_id_users_id_fkey",
@@ -1744,14 +1686,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "user_credentials_user_id_users_id_fkey",
@@ -1761,14 +1699,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "household_id"
-      ],
+      "columns": ["household_id"],
       "schemaTo": "public",
       "tableTo": "households",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "name": "users_household_id_households_id_fkey",
@@ -1777,9 +1711,7 @@
       "table": "users"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "nameExplicit": false,
       "name": "account_deletion_codes_pkey",
       "schema": "public",
@@ -1787,9 +1719,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "agent_threads_pkey",
       "schema": "public",
@@ -1797,9 +1727,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "babies_pkey",
       "schema": "public",
@@ -1807,9 +1735,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "baby_archive_periods_pkey",
       "schema": "public",
@@ -1817,9 +1743,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "device_codes_pkey",
       "schema": "public",
@@ -1827,9 +1751,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "event_receipts_pkey",
       "schema": "public",
@@ -1837,9 +1759,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "event_tombstones_pkey",
       "schema": "public",
@@ -1847,9 +1767,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "events_pkey",
       "schema": "public",
@@ -1857,9 +1775,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "households_pkey",
       "schema": "public",
@@ -1867,9 +1783,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "magic_links_pkey",
       "schema": "public",
@@ -1877,9 +1791,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "measurements_pkey",
       "schema": "public",
@@ -1887,9 +1799,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "refresh_sessions_pkey",
       "schema": "public",
@@ -1897,9 +1807,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "user_credentials_pkey",
       "schema": "public",
@@ -1907,9 +1815,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "users_pkey",
       "schema": "public",
@@ -1917,9 +1823,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "webauthn_challenges_pkey",
       "schema": "public",
@@ -1928,9 +1832,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "code"
-      ],
+      "columns": ["code"],
       "nullsNotDistinct": false,
       "name": "device_codes_code_key",
       "schema": "public",
@@ -1939,9 +1841,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "invite_code"
-      ],
+      "columns": ["invite_code"],
       "nullsNotDistinct": false,
       "name": "households_invite_code_key",
       "schema": "public",
@@ -1950,9 +1850,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "token"
-      ],
+      "columns": ["token"],
       "nullsNotDistinct": false,
       "name": "magic_links_token_key",
       "schema": "public",
@@ -1961,9 +1859,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "token_hash"
-      ],
+      "columns": ["token_hash"],
       "nullsNotDistinct": false,
       "name": "refresh_sessions_token_hash_key",
       "schema": "public",
@@ -1972,9 +1868,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "credential_id"
-      ],
+      "columns": ["credential_id"],
       "nullsNotDistinct": false,
       "name": "user_credentials_credential_id_key",
       "schema": "public",
@@ -1983,9 +1877,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "email"
-      ],
+      "columns": ["email"],
       "nullsNotDistinct": false,
       "name": "users_email_key",
       "schema": "public",
@@ -1994,9 +1886,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "challenge"
-      ],
+      "columns": ["challenge"],
       "nullsNotDistinct": false,
       "name": "webauthn_challenges_challenge_key",
       "schema": "public",

@@ -60,6 +60,8 @@ impl State {
                 self.pending_link = Some(incoming);
             }
         }
+        #[cfg(target_os = "ios")]
+        super::shortcuts::bridge::attach(wake.clone());
         let engine = Engine::new(vault, wake);
         #[cfg(target_arch = "wasm32")]
         crate::browser::listen(engine.inbox.clone());
@@ -319,6 +321,10 @@ impl State {
             changed |= self.poll_device();
         }
         self.dispatch();
+        #[cfg(target_os = "ios")]
+        {
+            changed |= super::shortcuts::bridge::poll(self, changed);
+        }
         let clock = self.visible_clock(previous);
         let live = clock == Some(1)
             || self.waiting_for_recent.is_some()

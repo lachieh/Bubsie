@@ -1,6 +1,8 @@
 mod amounts;
 mod care;
 mod links;
+#[cfg(any(test, target_os = "ios"))]
+mod shortcuts;
 mod sync;
 
 pub use amounts::{AmountDraft, Prompt};

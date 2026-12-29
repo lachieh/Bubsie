@@ -186,12 +186,12 @@ Simulator bundles are ad hoc signed. A release device build also saves
 signing options the IPA and archive are unsigned. To install directly on
 a phone, use a development or Ad Hoc signing identity and a provisioning
 profile for `app.bubsie.mobile` that includes the device and Associated
-Domains.
+Domains. Use a second profile for `app.bubsie.mobile.timers` on the same team.
 
 ```sh
 pnpm rune:ios --target device --release --ipa --build-number 2 \
   --sign "$IOS_SIGNING_IDENTITY" --provisioning-profile "$IOS_PROFILE" \
-  --out apps/rune/target/device
+  --timer-profile "$IOS_TIMER_PROFILE" --out apps/rune/target/device
 ```
 
 ### TestFlight

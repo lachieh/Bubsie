@@ -1080,3 +1080,22 @@ fn delayed_receipt_cannot_restore_a_moved_event_to_an_empty_period() {
     assert!(s.journal.recent[&newer.baby_id].contains(&newer));
     assert!(s.journal.outbox.is_empty());
 }
+
+#[test]
+fn archived_writes_sleep_until_their_child_returns() {
+    let mut s = signed_in();
+    let profile = s.journal.profile.clone().unwrap();
+    s.quick(Kind::Diaper);
+    let pending = s.journal.outbox[0].clone();
+    assert!(s.replay_pending());
+    let mut empty = profile.clone();
+    empty.my_babies.clear();
+    s.journal.set_profile(empty);
+    assert!(!s.replay_pending());
+    s.current = Some(Request::Write(Box::new(pending.clone()), s.now));
+    assert!(!s.replay_pending());
+    s.current = None;
+    s.journal.set_profile(profile);
+    assert!(s.replay_pending());
+    assert_eq!(s.journal.ready(s.now).unwrap().id, pending.id);
+}

@@ -276,6 +276,41 @@ test("a caregiver change closes the original draft and exits setup on restoratio
   ).toBeVisible();
 });
 
+test("a visible station resumes after the last child returns", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+  request,
+}) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  await provisionBaby(token);
+  const post = async (query: string) => {
+    const response = await request.post(API_URL, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { query },
+    });
+    const result = await response.json();
+    expect(result.errors).toBeUndefined();
+    return result.data;
+  };
+  const { myBabies } = await post("query {myBabies{id}}");
+  const change = (archived: boolean) =>
+    post(
+      `mutation {setBabyArchived(id:"${myBabies[0].id}",name:"Test Baby",confirmedName:"Test Baby",archived:${archived})}`
+    );
+  await change(true);
+  await page.clock.install();
+  await page.goto("/station");
+  await expect(
+    page.getByText("Waiting for a caregiver", { exact: false })
+  ).toBeVisible();
+  await change(false);
+  await page.clock.fastForward(61000);
+  await expect(page.getByText("Test Baby", { exact: true })).toBeVisible();
+});
+
 test("unassigned offline timers remain hidden across reload until the caregiver assigns them", async ({
   page,
   signInWithMagicLink,
@@ -328,7 +363,9 @@ test("unassigned offline timers remain hidden across reload until the caregiver 
   await expect(empty).toBeVisible();
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Save for Test Baby" }).click();
+  const assign = page.getByRole("button", { name: "Save for Test Baby" });
+  await assign.click();
+  await expect(assign).toHaveCount(0);
   await page.goto("/history/list");
   await expect(
     page.getByRole("button", { name: /sleep/i }).first()

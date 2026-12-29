@@ -320,7 +320,6 @@ export const BabyContextProvider = ({
 
   // Poll faster when there are active events (15s) vs idle (60s)
   useEffect(() => {
-    if (!baby) return;
     const interval = activeEvents.length > 0 ? 15_000 : 60_000;
     const refresh = () => {
       void loadBaby();
@@ -332,7 +331,7 @@ export const BabyContextProvider = ({
       clearInterval(id);
       window.removeEventListener("focus", refresh);
     };
-  }, [baby, refreshEvents, activeEvents.length, loadBaby]);
+  }, [refreshEvents, activeEvents.length, loadBaby]);
 
   useEffect(() => {
     const handleVisible = () => {

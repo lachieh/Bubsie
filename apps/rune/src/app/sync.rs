@@ -478,9 +478,10 @@ impl State {
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     pub fn replay_pending(&self) -> bool {
         self.owner.is_some()
-            && (matches!(self.current, Some(Request::Write(..)))
+            && (matches!(&self.current, Some(Request::Write(op, _)) if self.journal.active_child(&op.change))
                 || self.journal.outbox.iter().any(|p| {
                     p.error.is_none()
+                        && self.journal.active_child(&p.change)
                         && self
                             .journal
                             .pending(p.change.event().id)

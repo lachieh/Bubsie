@@ -252,12 +252,14 @@ impl Journal {
         }
     }
 
+    pub fn active_child(&self, change: &Change) -> bool {
+        self.profile
+            .as_ref()
+            .is_some_and(|p| p.my_babies.iter().any(|b| b.id == change.event().baby_id))
+    }
+
     pub fn ready(&self, now: Instant) -> Option<&Pending> {
-        Pending::ready(&self.outbox, now, |change| {
-            self.profile
-                .as_ref()
-                .is_some_and(|p| p.my_babies.iter().any(|b| b.id == change.event().baby_id))
-        })
+        Pending::ready(&self.outbox, now, |change| self.active_child(change))
     }
 
     pub fn visible(&self, baby: Id, snapshot: &[Event]) -> Vec<Event> {

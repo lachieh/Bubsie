@@ -33,7 +33,6 @@ internal class DayStatsWidget : HomeWidget() {
     /** Slides from one page to another when they differ. */
     fun build(frame: Frame, id: Int, backdrop: Boolean, page: Int, from: Int): RemoteViews {
         val views = RemoteViews(frame.context.packageName, R.layout.day_stats)
-        frame.begin(views, backdrop)
         val stats = frame.view.stats
         val plan = StatsLayout.plan(frame.width, frame.height - frame.top, stats.size)
         val pages = stats.size - plan.count + 1
@@ -42,6 +41,8 @@ internal class DayStatsWidget : HomeWidget() {
         val left = (plan.span - plan.usedWidth) / 2
         val top = frame.top + (frame.height - frame.top - plan.usedHeight) / 2
         val space = Box(left, top, plan.usedWidth, plan.usedHeight)
+        val right = if (pages > 1 && !frame.hidden) plan.dots + StatsLayout.PILL else space.right
+        frame.begin(views, backdrop, Box(left, top, right - left, plan.usedHeight), painter)
         val blobs = stats.mapIndexed { i, stat -> blob(frame, stat, fit.stats[i], plan, painter) }
         fun show(place: Int, page: Int) {
             views.removeAllViews(place)

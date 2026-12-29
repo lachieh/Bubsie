@@ -28,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -108,13 +109,30 @@ class WidgetSettings : Activity() {
             background = press(colors, 12, colors.primary)
             setOnClickListener { save() }
         }
+        val heading = text(title, Type.VALUE, 26f, colors.text).apply { setPadding(dp(4), 0, dp(4), dp(14)) }
+        val wide = LinearLayout.LayoutParams.MATCH_PARENT
+        val tall = LinearLayout.LayoutParams.WRAP_CONTENT
+        save.minimumHeight = dp(52)
+        preview.minimumHeight = dp(size.height.roundToInt() + 40)
+        // The preview takes what is left, so the controls stay low and within reach of a thumb.
         val content = Opening(this, colors.surface, preview).apply {
-            orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(20), dp(16), dp(16))
-            addView(text(title, Type.VALUE, 26f, colors.text).apply { setPadding(dp(4), 0, dp(4), dp(14)) })
-            addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(size.height.roundToInt() + 40)))
-            addView(row)
-            addView(save, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)))
+            if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                addView(preview, LinearLayout.LayoutParams(0, wide, 1f).apply { marginEnd = dp(16) })
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(heading)
+                    addView(View(context), LinearLayout.LayoutParams(wide, 0, 1f))
+                    addView(row)
+                    addView(save, LinearLayout.LayoutParams(wide, tall))
+                }, LinearLayout.LayoutParams(dp(300), wide))
+            } else {
+                orientation = LinearLayout.VERTICAL
+                addView(heading)
+                addView(preview, LinearLayout.LayoutParams(wide, tall, 1f))
+                addView(row, LinearLayout.LayoutParams(wide, tall).apply { topMargin = dp(8) })
+                addView(save, LinearLayout.LayoutParams(wide, tall))
+            }
         }
         setContentView(ScrollView(this).apply {
             isFillViewport = true
@@ -145,12 +163,15 @@ class WidgetSettings : Activity() {
 
     /** The placed widget's own size where it fits this screen. */
     private fun previewSize(widget: HomeWidget): SizeF {
-        val room = resources.displayMetrics.run { widthPixels / density } - 48
+        val screen = resources.configuration
+        val beside = if (screen.orientation == Configuration.ORIENTATION_LANDSCAPE) 380 else 0
+        val room = screen.screenWidthDp - 48f - beside
+        val tallest = max(widget.usual.height, screen.screenHeightDp - 160f)
         val options = AppWidgetManager.getInstance(this).getAppWidgetOptions(id)
         val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).toFloat()
         val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).toFloat()
         if (width <= 0 || height <= 0) return SizeF(min(widget.usual.width, room), widget.usual.height)
-        return SizeF(min(width, room), min(height, 260f))
+        return SizeF(min(width, room), min(height, tallest))
     }
 
     private fun text(value: String, type: Type, size: Float, color: Int) = TextView(this).apply {

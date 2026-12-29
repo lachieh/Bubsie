@@ -76,9 +76,13 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
         drawRoundRect(left, top, left + width, top + height, radius, radius, paint)
     }
 
+    fun nameWidth(baby: String, width: Float) = width(shortened(baby, width), Type.STRONG, 12f) + 18
+
+    private fun shortened(baby: String, width: Float) = ellipsize(baby, Type.STRONG, 12f, width - 18)
+
     fun name(baby: String, width: Float, colors: Palette): Bitmap {
-        val text = ellipsize(baby, Type.STRONG, 12f, width - 18)
-        val pill = width(text, Type.STRONG, 12f) + 18
+        val text = shortened(baby, width)
+        val pill = nameWidth(baby, width)
         return draw(pill, 18f) {
             pill(0f, 0f, pill, 18f, colors.raised)
             line(text, Type.STRONG, 12f, 18f, 9f, 0f, colors.ink)

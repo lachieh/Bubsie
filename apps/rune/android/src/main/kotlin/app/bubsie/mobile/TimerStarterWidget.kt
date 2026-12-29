@@ -30,20 +30,18 @@ internal class TimerStarterWidget : HomeWidget() {
     fun build(frame: Frame, backdrop: Boolean, taps: Map<String, Tap>): RemoteViews {
         val now = System.currentTimeMillis()
         val views = RemoteViews(frame.context.packageName, R.layout.timer_starter)
-        frame.begin(views, backdrop)
         val actions = frame.view.actions
         val plan = TimerLayout.plan(frame.width, frame.height - frame.top, actions.size, frame.top)
+        val (first, last) = plan.buttons.first() to plan.buttons.last()
+        val space = Box(first.left, first.top, last.right - first.left, last.bottom - first.top)
         val painter = frame.painter()
+        frame.begin(views, backdrop, space, painter)
         val cells = actions.map { action ->
             val face = if (frame.hidden) Face.Ready else TimerTaps.face(action, taps[action.kind], now)
             if (face == Face.Ready) ready(frame, action, plan, painter) else card(frame, action, face, plan, painter, now)
         }
-        val (first, last) = plan.buttons.first() to plan.buttons.last()
         views.removeAllViews(R.id.buttons)
-        views.addView(
-            R.id.buttons,
-            frame.group(plan.row, Box(first.left, first.top, last.right - first.left, last.bottom - first.top), cells),
-        )
+        views.addView(R.id.buttons, frame.group(plan.row, space, cells))
         return views
     }
 

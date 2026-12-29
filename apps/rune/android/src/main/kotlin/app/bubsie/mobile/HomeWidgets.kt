@@ -23,6 +23,7 @@ import android.widget.RemoteViews
 import androidx.core.content.edit
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -93,8 +94,8 @@ internal class Frame(
         }
     }
 
-    /** The parts both widgets share. A backdrop never moves or resizes what sits on it. */
-    fun begin(views: RemoteViews, backdrop: Boolean) {
+    /** The parts both widgets share. A backdrop meets the edges of [content] and never moves or resizes it. */
+    fun begin(views: RemoteViews, backdrop: Boolean, content: Box, painter: WidgetPainter) {
         views.setOnClickPendingIntent(android.R.id.background, tap)
         views.setViewVisibility(R.id.backdrop, if (backdrop) View.VISIBLE else View.GONE)
         tint(views, R.id.backdrop) { it.surface }
@@ -102,10 +103,14 @@ internal class Frame(
         if (view.baby == null) {
             views.setImageViewBitmap(R.id.baby_name, null)
             views.setContentDescription(R.id.baby_name, "")
+            place(views, R.id.backdrop, content)
         } else {
-            val painter = painter()
             image(views, R.id.baby_name) { painter.name(view.baby, width, it) }
             views.setContentDescription(R.id.baby_name, view.baby)
+            val name = painter.nameWidth(view.baby, width)
+            val left = min(content.left, (width - name) / 2)
+            val right = max(content.right, (width + name) / 2)
+            place(views, R.id.backdrop, Box(left, 0f, right - left, content.bottom))
         }
     }
 }

@@ -29,6 +29,7 @@ def parse_args():
     parser.add_argument("--build-number", default=1, type=int)
     parser.add_argument("--sign", help="Signing identity for a manual device build")
     parser.add_argument("--provisioning-profile", type=Path)
+    parser.add_argument("--timer-profile", type=Path)
     parser.add_argument(
         "--team-id", help="Enable Xcode automatic signing for this team"
     )
@@ -36,8 +37,8 @@ def parse_args():
         "--testflight", action="store_true", help="Upload to App Store Connect"
     )
     args = parser.parse_args()
-    if bool(args.sign) != bool(args.provisioning_profile):
-        parser.error("Pass --sign and --provisioning-profile together")
+    if len({bool(args.sign), bool(args.provisioning_profile), bool(args.timer_profile)}) > 1:
+        parser.error("Pass --sign, --provisioning-profile and --timer-profile together")
     if args.sign and args.team_id:
         parser.error("Choose manual or automatic signing")
     if args.team_id and not re.fullmatch("[A-Z0-9]{10}", args.team_id):
@@ -119,11 +120,25 @@ def signing(args):
         yield ["CODE_SIGNING_ALLOWED=NO"] if args.target == "device" else []
         return
 
-    profile = args.provisioning_profile.resolve(strict=True)
+    with installed_profile(args.provisioning_profile, domains=True) as (team, app), installed_profile(args.timer_profile) as (timer_team, timer):
+        if team != timer_team:
+            raise SystemExit("Use profiles from the same team")
+        yield [
+            "CODE_SIGN_STYLE=Manual",
+            f"DEVELOPMENT_TEAM={team}",
+            f"CODE_SIGN_IDENTITY={args.sign}",
+            f"BUBSIE_APP_PROFILE={app}",
+            f"BUBSIE_TIMER_PROFILE={timer}",
+        ]
+
+
+@contextmanager
+def installed_profile(path, domains=False):
+    profile = path.resolve(strict=True)
     data = plistlib.loads(
         subprocess.check_output(["security", "cms", "-D", "-i", profile])
     )
-    if "com.apple.developer.associated-domains" not in data["Entitlements"]:
+    if domains and "com.apple.developer.associated-domains" not in data["Entitlements"]:
         raise SystemExit("Enable Associated Domains in the provisioning profile")
     identifier = str(uuid.UUID(data["UUID"])).upper()
     profiles = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
@@ -135,12 +150,7 @@ def signing(args):
             with installed.open("xb") as output:
                 created = True
                 output.write(profile.read_bytes())
-        yield [
-            "CODE_SIGN_STYLE=Manual",
-            f"DEVELOPMENT_TEAM={data['TeamIdentifier'][0]}",
-            f"CODE_SIGN_IDENTITY={args.sign}",
-            f"PROVISIONING_PROFILE_SPECIFIER={identifier}",
-        ]
+        yield data["TeamIdentifier"][0], identifier
     finally:
         if created:
             installed.unlink(missing_ok=True)

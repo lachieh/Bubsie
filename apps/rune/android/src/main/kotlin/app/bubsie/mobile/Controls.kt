@@ -55,7 +55,6 @@ internal object Controls {
             main.postDelayed(release, 60_000)
         }
     }
-    /** Unit tests set this, because setting up Rune loads the Android library. */
     lateinit var app: Application
     private var snapshot: String? = null
     private val pending = mutableMapOf<String, () -> Unit>()
@@ -113,7 +112,6 @@ internal object Controls {
 
     private fun jobId(command: String) = command.hashCode() and Int.MAX_VALUE
 
-    /** Whether Android still has this command's job. A reboot loses it. */
     fun waiting(context: Context, command: String) =
         context.getSystemService(JobScheduler::class.java).getPendingJob(jobId(command)) != null
 
@@ -131,7 +129,6 @@ internal object Controls {
         }
     }
 
-    /** Drops commands Android has not delivered yet. A request for a new copy suits any account. */
     fun forget(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
         for (job in scheduler.allPendingJobs) {
@@ -163,7 +160,6 @@ internal object Controls {
         main.post {
             if (host != generation) return@post
             val next = JSONObject(data)
-            // First, so the widget shows no answer meant for an account that has gone.
             if (next.has("account")) TimerStarterWidget.account(app, next.string("account"))
             val receipts = next.getJSONArray("receipts")
             for (i in 0 until receipts.length()) {

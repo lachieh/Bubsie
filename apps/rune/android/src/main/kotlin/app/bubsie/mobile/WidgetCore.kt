@@ -4,10 +4,6 @@ import android.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * The shared Rust app supplies the widgets' wording, day and theme rules, and the
- * design values. Both calls are pure, so neither starts the app.
- */
 internal interface Core {
     fun tokens(): String
     fun present(facts: String?, now: Long, seen: Long, hidden: Boolean): String
@@ -23,7 +19,6 @@ private object RustCore : Core {
 }
 
 internal object WidgetCore {
-    /** Unit tests have no Android library to load. */
     var core: Core? = null
     private val used get() = core ?: RustCore
 
@@ -36,7 +31,6 @@ internal object WidgetCore {
 internal class Design(json: JSONObject) {
     val light = Palette(json.getJSONObject("light"))
     val dark = Palette(json.getJSONObject("dark"))
-    /** Corner radii as fractions of the blob, horizontal then vertical, clockwise from top left. */
     val shapes = json.getJSONArray("shapes").map { i ->
         getJSONArray(i).map { getDouble(it).toFloat() }.toFloatArray()
     }
@@ -71,7 +65,6 @@ internal class Stat(json: JSONObject) {
 }
 
 internal class WidgetView(json: JSONObject, val fresh: Boolean) {
-    /** The server, caregiver and baby this was saved for. Null when nothing may be shown. */
     val scope = json.string("scope")
     val baby = json.string("baby")
     val current = json.getBoolean("current")

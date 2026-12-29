@@ -1,4 +1,3 @@
-//! The design values Android's widgets draw with, from the files the app uses.
 use serde_json::json;
 
 use super::{kit::ICON_PATHS, palette::Palette, summary::RADII};

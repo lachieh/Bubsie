@@ -3,10 +3,6 @@ package app.bubsie.mobile
 import org.junit.Assert.*
 import org.junit.Test
 
-/**
- * widget-mockup.txt holds what the approved mockup's own code chose at each size,
- * with the same made-up text widths as [measure].
- */
 class WidgetLayoutTest {
     private val mockup = javaClass.getResource("/widget-mockup.txt")!!.readText().trim().lines().map { it.split('|') }
 

@@ -1,6 +1,3 @@
-//! Android's Day stats and Timer starter widgets redraw while the app is closed.
-//! `Facts` is what the last running app knew. `present` turns it into wording for
-//! the moment of drawing, so a redraw needs no journal, account or network.
 use std::collections::HashMap;
 
 use chrono::{Datelike, Days, Local, NaiveTime, TimeDelta, TimeZone};
@@ -17,12 +14,9 @@ use crate::{
     ui::{concise, detail, running_name, shape_count},
 };
 
-// The widget offers Undo for eight seconds. Allow for a slow tap, never more.
 const UNDO: TimeDelta = TimeDelta::seconds(10);
-/// More entries than a widget can log while Android still holds a job for an older one.
 const HANDLED_TAPS: usize = 32;
 
-/// An entry a widget logged from this device, or undid before it arrived.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct HandledTap {
     entry: Id,
@@ -32,11 +26,8 @@ pub struct HandledTap {
 
 struct Tap {
     at: Instant,
-    /// The entry this tap creates.
     id: Option<Id>,
-    /// Set when the timer was finished before Bubsie answered its start.
     end: Option<Instant>,
-    /// The widget has said by now that this was not saved, so it must not be.
     expired: bool,
 }
 
@@ -75,7 +66,6 @@ struct Action {
     running: String,
     instant: bool,
     start: Option<String>,
-    /// `{id}` stands for the entry the widget has just named.
     undo: Option<String>,
     timer: Option<Timer>,
 }
@@ -85,7 +75,6 @@ struct Timer {
     id: Id,
     #[serde(with = "chrono::serde::ts_milliseconds")]
     started: Instant,
-    /// Set while paused.
     elapsed_seconds: Option<i64>,
     finish: String,
 }
@@ -94,11 +83,8 @@ struct Timer {
 struct View<'a> {
     scope: Option<&'a str>,
     baby: Option<&'a str>,
-    /// False once the local day has moved past the saved totals.
     current: bool,
-    /// The palette while the system is light, then while it is dark.
     dark: [bool; 2],
-    /// When the day or the palette next changes.
     next: i64,
     stats: Vec<StatView>,
     actions: Vec<Action>,
@@ -183,8 +169,6 @@ impl State {
         Some(format!("{}/{}", self.scope(baby)?, kind.key()))
     }
 
-    /// Runs a command as of the moment it was tapped, and says whether what the widget
-    /// showed now holds. Android can deliver one late, twice, or after a later tap.
     pub(super) fn tap(&mut self, command: &str, query: &str) -> bool {
         let query: HashMap<_, _> = form_urlencoded::parse(query.as_bytes()).collect();
         let now = self.now;
@@ -204,7 +188,6 @@ impl State {
         };
         self.now = tap.at;
         let done = match command.split('/').collect::<Vec<_>>()[..] {
-            // Taps from build 7 name an entry before "log", which no longer matters.
             [scope, kind, "log", details] | [scope, kind, _, "log", details] => {
                 self.log_tap(&format!("{scope}/{kind}"), details, &tap)
             }
@@ -228,7 +211,6 @@ impl State {
             let Some(end) = tap.end.filter(|_| event.running()) else {
                 return true;
             };
-            // Its start arrived first.
             self.now = end;
             return !tap.expired && self.control(&format!("{prefix}/{id}/live/finish"));
         }
@@ -248,7 +230,6 @@ impl State {
         let end = tap.end.or(details.instant().then_some(tap.at));
         let refused = tap.expired
             || if end.is_some() {
-                // Already over, so newer entries do not matter. One at the same moment is a repeat.
                 events.iter().any(|e| {
                     e.kind() == kind && (e.started_at - tap.at).abs() < TimeDelta::seconds(3)
                 })
@@ -282,7 +263,6 @@ impl State {
             Some(tap) if tap.undone => return true,
             _ if expired => return false,
             Some(tap) if self.now - tap.at > UNDO => return false,
-            // Not an entry that a widget on this device logged.
             None if event.is_some() => return false,
             _ => {}
         }
@@ -297,7 +277,6 @@ impl State {
             self.journal
                 .queue(crate::journal::Change::Delete(event), self.now);
         }
-        // Kept even when there is nothing to delete yet. The entry can still arrive.
         self.remember_tap(id, true);
         self.toast = None;
         self.persist();
@@ -356,7 +335,6 @@ impl Stat {
         }
     }
 
-    /// `seen` stops at the last publish once that is too old to trust a timer.
     fn view(
         &self,
         index: usize,
@@ -414,8 +392,6 @@ fn next_change(theme: Theme, now: Instant) -> Instant {
         .unwrap_or(now + TimeDelta::hours(1))
 }
 
-/// Times cross to the widget in the device's own clock. `hidden` drops everything
-/// but the names of the stats and buttons, and the theme.
 pub(crate) fn present(facts: Option<&str>, now: i64, seen: i64, hidden: bool) -> String {
     let facts: Option<Facts> = facts.and_then(|text| serde_json::from_str(text).ok());
     let theme = facts.as_ref().map_or(Theme::Auto, |f| f.theme);

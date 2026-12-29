@@ -90,15 +90,12 @@ internal class TimerStarterWidget : HomeWidget() {
             else -> R.layout.timer_card
         }
         val card = RemoteViews(context.packageName, layout)
-        // Neither of these has a clock.
         val lost = face as? Face.Lost
         val logged = face is Face.Logged || lost != null
         frame.tint(card, R.id.fill) { it.raised }
         frame.tint(card, R.id.edge) { it.line }
         val back = face is Face.Running && face.failed || face is Face.Paused && face.failed
-        // The fullest wording first. The card shows the first that fits.
         val states = when {
-            // The timer is back because its Done was not saved.
             back -> listOf(context.getString(R.string.starter_still_on))
             face is Face.Logged -> listOf(face.variant)
             face is Face.Paused -> listOf(context.getString(R.string.starter_paused))
@@ -106,7 +103,6 @@ internal class TimerStarterWidget : HomeWidget() {
             else -> listOf(action.running)
         }
         val state = states.first()
-        // A stray second tap on a new timer lands here and does nothing.
         card.setContentDescription(R.id.card, if (face is Face.Running && !back) state else "${action.name}, $state")
         if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
         if (plan.wide) frame.image(card, R.id.icon) { painter.icon(action.kind, 20f, it.ink(action.kind)) }
@@ -184,13 +180,11 @@ internal class TimerStarterWidget : HomeWidget() {
         private const val ACCOUNT = "account"
         private const val NEW = "new"
 
-        /** Shows the result straight away, then sends the command the way tiles and notifications do. */
         private fun tap(context: Context, data: Uri) = synchronized(HomeWidgets) {
             val (name, kind, event) = data.pathSegments
             val view = HomeWidgets.view(context, false)
             val action = view.actions.find { it.kind == kind }
             val scope = view.scope.orEmpty()
-            // The widget may still have shown another baby. Redrawing it is the answer.
             if (!context.locked() && scope == data.host.orEmpty() && action != null) {
                 val taps = taps(context)
                 val tap = TimerTaps.tap(action, taps, scope, Op.valueOf(name), event, HomeWidgets.clock()) { UUID.randomUUID().toString() }
@@ -202,7 +196,6 @@ internal class TimerStarterWidget : HomeWidget() {
             HomeWidgets.refresh(context)
         }
 
-        /** Whether Bubsie did what this command asked. Its result is already in the saved copy. */
         fun answered(context: Context, command: String, done: Boolean): Unit = synchronized(HomeWidgets) {
             val taps = taps(context)
             if (taps.none { it.command == command }) return
@@ -210,15 +203,10 @@ internal class TimerStarterWidget : HomeWidget() {
             HomeWidgets.refresh(context)
         }
 
-        /**
-         * Taps go with the [account] they were made in, which is null once the caregiver has left
-         * it. Another baby is still the same account, so those taps stay.
-         */
         fun account(context: Context, account: String?): Unit = synchronized(HomeWidgets) {
             val store = HomeWidgets.store(context)
             val known = store.getString(ACCOUNT, null)
             if (known == account && account != null) return
-            // Build 7 kept no account. Its taps belong to the first one Bubsie reports.
             if (known == null && account != null) return store.edit { putString(ACCOUNT, account) }
             if (known == null && taps(context).isEmpty()) return
             store.edit(commit = true) { putString(ACCOUNT, account).remove(TAPS) }
@@ -226,7 +214,6 @@ internal class TimerStarterWidget : HomeWidget() {
             HomeWidgets.refresh(context)
         }
 
-        /** Lets go of taps that are over, and sends any that Android has lost the job for. */
         fun settle(context: Context) {
             val taps = taps(context)
             if (taps.isEmpty()) return
@@ -241,7 +228,6 @@ internal class TimerStarterWidget : HomeWidget() {
 
         fun next(context: Context, now: Long): Long? = taps(context).mapNotNull { TimerTaps.next(it, now) }.minOrNull()
 
-        /** With the day unless that is today. A day alone is still true where the time does not fit. */
         private fun Context.times(at: Long, now: Long): List<String> {
             fun day(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
             if (day(at) == day(now)) return listOf(DateFormat.getTimeFormat(this).format(Date(at)))
@@ -261,7 +247,6 @@ internal class TimerStarterWidget : HomeWidget() {
             }
         }
 
-        /** Written before the widget shows it, because it may have to outlive this process. */
         private fun keep(context: Context, taps: List<Tap>) = HomeWidgets.store(context).edit(commit = true) {
             val saved = JSONArray()
             for (tap in taps) saved.put(

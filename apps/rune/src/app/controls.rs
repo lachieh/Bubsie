@@ -108,13 +108,10 @@ impl State {
         data
     }
 
-    /// What Android hears after every change, with an answer for each command it sent.
     #[cfg(any(target_os = "android", test))]
     pub(super) fn control_update(&self, receipts: &[(String, bool)]) -> Value {
         let mut data = self.controls();
         data["receipts"] = json!(receipts);
-        // Android drops the taps it still holds when this changes. An expired session
-        // says nothing, because the same caregiver may return to them.
         if let Some(owner) = &self.owner {
             data["account"] = json!(format!("{} {}", owner.user, owner.server.web));
         } else if self.account_gone {
@@ -125,7 +122,6 @@ impl State {
 
     #[cfg(any(target_os = "android", test))]
     pub(crate) fn control(&mut self, command: &str) -> bool {
-        // A widget asks to refresh when its saved copy is out of date.
         if matches!(command, "replay" | "refresh") {
             self.wake_replay();
             return true;
@@ -255,7 +251,6 @@ impl State {
         false
     }
 
-    /// Any baby's entry. The selection can change while a command waits.
     #[cfg(any(target_os = "android", test))]
     pub(super) fn entry_anywhere(&self, id: Id) -> Option<Event> {
         self.journal.recent.iter().find_map(|(baby, recent)| {
@@ -264,7 +259,6 @@ impl State {
         })
     }
 
-    /// Two quick taps are one entry.
     #[cfg(any(target_os = "android", test))]
     pub(super) fn just_ended(&self, events: &[Event], kind: Kind) -> bool {
         events

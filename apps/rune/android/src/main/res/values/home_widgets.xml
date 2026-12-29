@@ -51,7 +51,6 @@
         <item name="android:autoSizeMinTextSize">8sp</item>
         <item name="android:autoSizeStepGranularity">0.5sp</item>
     </style>
-    <!-- The preview is a window onto the home screen's own wallpaper. -->
     <style name="WidgetSettings" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

@@ -39,7 +39,6 @@ class TimerTapsTest {
         val done = tap(action(running), listOf(start), Op.FINISH, "new", 3000)!!
         assertEquals("s/feed/new/live/finish?at=3000&until=21000", done.command)
         assertEquals(Face.Ready, face(action(running), done, 3100))
-        // The second tap of a double tap on Done lands on the button that replaced it.
         val saved = done.copy(answer = true)
         assertNull(tap(action(), listOf(done), Op.START, null, 3200))
         assertTrue(needed(saved, 5999))
@@ -50,13 +49,11 @@ class TimerTapsTest {
 
     @Test fun aTimerFinishedBeforeBubsieAnswersIsSentWholeAndLasts() {
         val done = tap(action(), listOf(start()), Op.FINISH, "new", 4000)!!
-        // Bubsie can save this whether or not the start ever reaches it.
         assertEquals("s/feed/old/log/x?at=1000&id=new&end=4000&until=86404000", done.command)
         assertEquals("new", done.id)
         assertTrue(done.lasting)
         val hour = 3_600_000L
         assertEquals(Face.Ready, face(action(), done, hour))
-        // The start got through but the end has not. It is still over.
         assertEquals(Face.Ready, face(action(running), done, hour))
         assertTrue(needed(done, hour))
         assertEquals(Face.Lost("new", Op.FINISH, 4000), face(action(), done.copy(answer = false), hour))
@@ -72,10 +69,8 @@ class TimerTapsTest {
         assertEquals(Face.Lost("new", Op.START, 1000), face(action(), start, 21_000))
         assertTrue(start.failed(21_000))
         assertEquals(Face.Ready, face(action(), start.copy(answer = true), 21_000))
-        // Bubsie stops accepting it first, so it cannot start behind the widget's back.
         assertEquals(19_000L, start.command.substringAfter("until=").toLong())
         val done = tap(action(running), emptyList(), Op.FINISH, "new", 9000)!!
-        // The timer is back, and says why.
         val live = Face.Running("new", 1000, failed = true)
         assertEquals(live, face(action(running), done, 29_000))
         assertEquals(live, face(action(running), done.copy(answer = false), 9500))
@@ -92,12 +87,10 @@ class TimerTapsTest {
 
     @Test fun aLoggedDiaperOffersUndoForEightSeconds() {
         val log = log()
-        // Once shown as logged, it can still be saved a day late.
         assertEquals("s/feed/old/log/x?at=1000&id=new&until=86401000", log.command)
         assertEquals(Face.Logged("new", "Bottle"), face(action(instant = true), log, 8999))
         assertEquals(Face.Logged("new", "Bottle"), face(action(instant = true), log.copy(answer = true), 8999))
         assertEquals(Face.Ready, face(action(instant = true), log, 9000))
-        // Neither half of a double tap logs twice or undoes the entry.
         assertNull(tap(action(instant = true), listOf(log), Op.START, null, 1200))
         assertNull(tap(action(instant = true), listOf(log), Op.UNDO, "new", 1999))
         val undo = tap(action(instant = true), listOf(log), Op.UNDO, "new", 2000)!!
@@ -114,7 +107,6 @@ class TimerTapsTest {
         val hours = 23 * 3_600_000L
         assertTrue(needed(log, hours))
         assertFalse(log.failed(hours))
-        // Looked at again soon, and sent again if a reboot has lost its job.
         assertEquals(9000L, TimerTaps.next(log, 1500))
         assertEquals(21_000L, TimerTaps.next(log, 9000))
         assertEquals(30_000L + 5 * 60_000, TimerTaps.next(log, 30_000))
@@ -125,7 +117,6 @@ class TimerTapsTest {
         assertFalse(needed(saved, 9000))
         assertFalse(TimerTaps.overdue(saved, hours))
         assertNull(TimerTaps.next(saved, 9000))
-        // Another can be logged meanwhile, without losing the first.
         val second = tap(action(instant = true), listOf(log), Op.START, null, 60_000, "second")!!
         assertEquals(Face.Logged("second", "Bottle"), TimerTaps.face(action(instant = true), listOf(log, second), "s", 61_000))
     }
@@ -136,22 +127,18 @@ class TimerTapsTest {
         assertEquals(shown, face(action(instant = true), lost, 1500))
         assertTrue(needed(lost, 86_400_000))
         assertEquals(shown, face(action(instant = true), lost, 86_400_000))
-        // Never answered at all: too late to save, and only then reported.
         val silent = lost.copy(answer = null)
         val last = silent.until
         assertEquals(Face.Ready, face(action(instant = true), silent, last))
         assertEquals(shown, face(action(instant = true), silent, last + 2_000))
         assertFalse(TimerTaps.overdue(silent, last + 2_000))
-        // Even after choosing another baby, whose own taps are separate.
         assertEquals(shown, TimerTaps.face(action(instant = true), listOf(lost), "other", 5000))
         assertNull(tap(action(instant = true), listOf(lost), Op.START, null, 9000))
         val ok = tap(action(instant = true), listOf(lost), Op.DISMISS, "new", 9000)!!
-        // Its double tap must not log a diaper.
         assertEquals(Face.Ready, face(action(instant = true), ok, 9100))
         assertNull(tap(action(instant = true), listOf(ok), Op.START, null, 9999))
         assertNotNull(tap(action(instant = true), listOf(ok), Op.START, null, 10_000))
         assertFalse(needed(ok, 10_000))
-        // Nothing is hidden behind a timer that needs its button.
         assertEquals(Face.Running("new", 1000), face(action(running), lost, 9000))
     }
 
@@ -165,7 +152,6 @@ class TimerTapsTest {
     @Test fun anOldCopyHidesTheTimeButStillOffersDone() {
         assertEquals(Face.Running("new", null), face(action(running), null, 9_000_000, fresh = false))
         assertNotNull(tap(action(running), emptyList(), Op.FINISH, "new", 9_000_000))
-        // A timer this widget has just started is not in doubt.
         assertEquals(Face.Running("new", 1000), face(action(), start(), 1500, fresh = false))
     }
 
@@ -182,7 +168,6 @@ class TimerTapsTest {
         assertNull(tap(signedOut, emptyList(), Op.START, null, 1000))
         assertNull(tap(action(), emptyList(), Op.FINISH, "new", 1000))
         assertEquals(Face.Ready, TimerTaps.face(action(), listOf(start()), "other", 1500))
-        // The clock moved back. A timer is let go, a logged diaper is not.
         assertEquals(Face.Ready, face(action(), start(5000), 4000))
         assertFalse(needed(start(5000), 4000))
         assertTrue(needed(log(5000), 4000))

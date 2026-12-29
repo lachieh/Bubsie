@@ -190,7 +190,6 @@ pub struct State {
     revision: u64,
     #[cfg(target_os = "android")]
     control_receipts: Vec<(String, bool)>,
-    /// The caregiver signed out, deleted the account or chose another server.
     #[cfg(any(target_os = "android", test))]
     account_gone: bool,
     saving: bool,

@@ -8,7 +8,6 @@ internal class Box(val left: Float, val top: Float, val width: Float, val height
     val bottom get() = top + height
 }
 
-/** Timer starter in dp. Every button is always visible, side by side or stacked. */
 internal object TimerLayout {
     const val GAP = 8f
     const val TOUCH = 44f
@@ -17,10 +16,8 @@ internal object TimerLayout {
         val flat = height < 84 && width >= 120
         val tiny = !flat && height < 84
         val named = width >= 84
-        /** Too narrow for the words on its buttons, which become icons. */
         val slim = width < 56
         val icons = slim || flat && width < 180
-        /** Room for what the button will log. */
         val full = !flat && width >= 100 && height >= 96
         val wide = flat && width >= 180
         val iconSize = when {
@@ -38,12 +35,9 @@ internal object TimerLayout {
             else -> 30
         }
 
-        /** Space for a running card's name beside or above its clock. */
         val stateRoom get() = if (flat) width - if (wide) 124 else 66 else width - 10
         val clockPadding get() = if (flat || slim) 0f else 6f
-        /** "Logged" stands where the clock would. */
         fun loggedSize(length: Int) = min(min(largestDigits.toFloat(), 17f), (if (flat) stateRoom else width - 22) / (length * .62f))
-        /** The design's share of a short card. The layout file's 30dp is its least. */
         val tinyDone get() = max(30f, (height - 10) * .46f)
     }
 

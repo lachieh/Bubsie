@@ -31,7 +31,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** Colours for the system's current mode, and for its dark mode where the launcher can switch by itself. */
 internal class Look(val now: Palette, val night: Palette?) {
     companion object {
         fun of(context: Context, view: WidgetView): Look {
@@ -47,7 +46,6 @@ internal class Look(val now: Palette, val night: Palette?) {
     }
 }
 
-/** What one widget is being drawn for. Sizes are dp. */
 internal class Frame(
     val context: Context, val view: WidgetView, val look: Look, val width: Float, val height: Float,
     val hidden: Boolean, val tap: PendingIntent, val copies: Int,
@@ -97,7 +95,6 @@ internal class Frame(
         }
     }
 
-    /** The parts both widgets share. A backdrop meets the edges of [content] and never moves or resizes it. */
     fun begin(views: RemoteViews, backdrop: Boolean, content: Box, painter: WidgetPainter) {
         views.setOnClickPendingIntent(android.R.id.background, tap)
         views.setViewVisibility(R.id.backdrop, if (backdrop) View.VISIBLE else View.GONE)
@@ -119,7 +116,6 @@ internal class Frame(
 }
 
 internal abstract class HomeWidget : AppWidgetProvider() {
-    /** The size drawn before a launcher reports one. */
     abstract val usual: SizeF
     abstract fun build(frame: Frame, id: Int, backdrop: Boolean): RemoteViews
 
@@ -140,7 +136,6 @@ internal abstract class HomeWidget : AppWidgetProvider() {
 internal object HomeWidgets {
     const val REFRESH = "app.bubsie.mobile.REFRESH_HOME_WIDGETS"
     private const val TICK = 5 * 60_000L
-    /** Ask the app for a new copy just before WidgetPolicy stops trusting this one. */
     private const val STALE = 25 * 60_000L
     private const val ASK_AGAIN = 60_000L
     private const val UNLOCK = 10_000L
@@ -148,7 +143,6 @@ internal object HomeWidgets {
     private val main = Handler(Looper.getMainLooper())
     val drawing: ExecutorService = Executors.newSingleThreadExecutor()
     private var expire: Runnable? = null
-    /** Widgets that already show no details. */
     private var hidden = emptySet<Int>()
     var clock: () -> Long = System::currentTimeMillis
 
@@ -191,13 +185,11 @@ internal object HomeWidgets {
         return WidgetCore.view(facts, now, seen, hidden)
     }
 
-    /** For Rune's thread and the app's screen, which should not wait for drawing. */
     fun refreshSoon(context: Context) {
         val app = context.applicationContext
         drawing.execute { refresh(app) }
     }
 
-    /** For a change of size or settings, which matters even while the details are hidden. */
     @Synchronized
     fun redraw(context: Context) {
         hidden = emptySet()
@@ -212,7 +204,6 @@ internal object HomeWidgets {
         TimerStarterWidget.settle(context)
         val locked = hide || context.locked()
         val manager = AppWidgetManager.getInstance(context)
-        // While the phone stays locked, the same locks would only be drawn again.
         for ((widget, ids) in placed) for (id in ids) if (!locked || id !in hidden) {
             manager.updateAppWidget(id, draw(context, widget, id, manager.getAppWidgetOptions(id), locked))
         }
@@ -222,7 +213,6 @@ internal object HomeWidgets {
         schedule(context, view, placed.keys, locked)
     }
 
-    /** The same views a launcher gets, at a given size, for the settings screen. */
     fun preview(context: Context, widget: HomeWidget, id: Int, size: SizeF, backdrop: Boolean): RemoteViews {
         val view = view(context, context.locked())
         return widget.build(frame(context, view, size, context.locked(), WIDGET_CATEGORY_HOME_SCREEN, 1), id, backdrop)
@@ -266,7 +256,6 @@ internal object HomeWidgets {
         context, 0, Intent(context, BubsieActivity::class.java), PendingIntent.FLAG_IMMUTABLE
     )
 
-    /** Portrait first, then landscape where they differ. */
     private fun sizes(options: Bundle): List<SizeF> {
         if (Build.VERSION.SDK_INT >= 31) {
             @Suppress("DEPRECATION")
@@ -280,11 +269,9 @@ internal object HomeWidgets {
         ).filter { it.width > 0 && it.height > 0 }.distinct()
     }
 
-    /** The saved totals are for another day, or for this day in another time zone. */
     private fun outdated(context: Context, view: WidgetView) =
         !view.current || context.store().getString("zone", null) != TimeZone.getDefault().id
 
-    /** Starts Rune in the background when the saved copy is outdated or too old to trust. */
     private fun askForUpdate(context: Context, view: WidgetView) {
         val saved = context.store()
         if (saved.getString("snapshot", "{}") == "{}") return
@@ -311,7 +298,6 @@ internal object HomeWidgets {
         val next = listOfNotNull(
             WidgetPolicy.approach(view.next, now), tap?.let { WidgetPolicy.approach(it, now) },
             (now + TICK).takeIf { placed.any { it is DayStatsWidget } },
-            // Ask again soon if an outdated copy is all there is.
             (now + ASK_AGAIN).takeIf { view.scope != null && outdated(context, view) },
             // Alarms that do not wake the device are delivered as it wakes, just before an unlock.
             (now + UNLOCK).takeIf { locked },

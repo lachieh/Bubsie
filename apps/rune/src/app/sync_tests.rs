@@ -1715,7 +1715,6 @@ fn android_forgets_waiting_taps_only_when_the_account_goes() {
     let mut s = signed_in();
     let mine = account(&s);
     assert!(mine.as_ref().is_some_and(|a| a.is_string()));
-    // Another baby, or none yet, is still the same caregiver.
     s.journal.selected = Some(Id::new_v4());
     assert_eq!(account(&s), mine);
     s.journal.profile = None;
@@ -1734,8 +1733,6 @@ fn android_forgets_waiting_taps_only_when_the_account_goes() {
     );
     assert_eq!(account(&deleted), gone);
 
-    // The same caregiver can come back after an expired session, and needs to
-    // hear what became of a tap. So say nothing, also after a restart.
     let mut expired = signed_in();
     expired.failed(Request::Profile, Error::Expired);
     assert!(expired.owner.is_none());
@@ -1747,7 +1744,6 @@ fn android_forgets_waiting_taps_only_when_the_account_goes() {
         Reply::SignedOut(web.clone()),
     );
     assert_eq!(account(&restarted), None);
-    // Keeping the server changes nothing. Choosing another one does.
     let server = |s: &mut State, web: &url::Url| {
         reply(
             s,
@@ -1763,7 +1759,6 @@ fn android_forgets_waiting_taps_only_when_the_account_goes() {
     );
     assert_eq!(account(&expired), gone);
 
-    // Someone else signs in, or the same person on another server.
     let mut other = signed_in();
     other.owner.as_mut().unwrap().user = Id::new_v4();
     assert_ne!(account(&other), mine);

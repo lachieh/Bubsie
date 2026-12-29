@@ -36,7 +36,6 @@ import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Applies the same RemoteViews a launcher gets, at the approved mockup's sizes. */
 @RunWith(AndroidJUnit4::class)
 class HomeWidgetsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -78,7 +77,6 @@ class HomeWidgetsTest {
             ))).toString()
     }
 
-    /** A diaper this widget logged. Bubsie saved it, or could not. */
     private fun logged(saved: Boolean) = Tap("diaper", "secret-scope", Op.START, now, "tapped", "x", lasting = true, answer = saved)
 
     private fun themed(dark: Boolean, dpi: Int = context.resources.configuration.densityDpi): Context = context.createConfigurationContext(
@@ -150,7 +148,6 @@ class HomeWidgetsTest {
                         assertFalse("$secret in $text", text.contains(secret))
                     }
                 }
-                // The drawings match those of a phone that has never signed in.
                 val stranger = lay(build(widget, null, size, category, locked), size)
                 assertTrue(draw(panel).sameAs(draw(stranger)))
             }
@@ -179,7 +176,6 @@ class HomeWidgetsTest {
     }
 
     @Test fun aBackdropMeetsTheContentAndNeverMovesOrResizesIt() = onMain {
-        // The last size of each leaves room above and below, where content stops growing.
         for ((widget, sizes) in listOf(stats to statSizes + (203 to 160), starter to starterSizes + (276 to 220))) {
             for (size in sizes) for (baby in listOf(null, "River")) {
                 fun content(backdrop: Boolean): List<Pair<Int, Rect>> {
@@ -231,7 +227,6 @@ class HomeWidgetsTest {
             val panel = lay(build(starter, facts(asleep = true, pausedFeed = true), size, taps = taps), size)
             val card = panel.shown().first { it.id == R.id.card }
             val targets = panel.shown().filter { it.hasOnClickListeners() && it.id != android.R.id.background }.toList()
-            // Tapping anywhere on a failure clears it, as well as its button.
             assertEquals("$size", if (taps.any { it.answer == false }) 4 else 3, targets.size)
             for (target in targets) {
                 assertTrue("$size ${target.width}", target.width >= minOf(touch, card.width) - 1)
@@ -283,7 +278,6 @@ class HomeWidgetsTest {
         HomeWidgets.setPage(context, 9001, 2)
         HomeWidgets.setBackdrop(context, 9002, false)
         try {
-            // The new id of one widget is the old id of the other.
             HomeWidgets.restore(context, intArrayOf(9001, 9002), intArrayOf(9002, 9003))
             assertTrue(HomeWidgets.backdrop(context, 9002))
             assertEquals(2, HomeWidgets.page(context, 9002))
@@ -295,13 +289,8 @@ class HomeWidgetsTest {
         assertTrue(HomeWidgets.store(context).all.keys.none { it.endsWith("-9002") || it.endsWith("-9003") })
     }
 
-    /**
-     * The widget picker cannot run the widget, so it shows a saved picture of one with made-up data.
-     * When a design change fails this, copy the new pictures from the app's files directory.
-     */
     @Test fun pickerPreviewsShowTheWidgetsAsTheyAreNow() = onMain {
         val size = 349 to 102
-        // The blobs take turns at each shape, so draw the same day every time.
         val now = LocalDateTime.of(2026, 12, 29, 15, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val stale = mutableListOf<String>()
         for (dark in listOf(false, true)) for (widget in listOf(stats, starter)) {
@@ -328,7 +317,6 @@ class HomeWidgetsTest {
         assertEquals(emptyList<String>(), stale)
     }
 
-    /** Not an assertion. Saves every size for comparing with the mockup by eye. */
     @Test fun contactSheet() = onMain {
         for (dark in listOf(false, true)) {
             val on = themed(dark)
@@ -360,7 +348,6 @@ class HomeWidgetsTest {
         }
     }
 
-    /** Not an assertion. A feed from today, a Done and a diaper from another day that were not saved, from 4 by 1 to the narrowest sizes. */
     @Test fun failureSheet() = onMain {
         val sizes = listOf(349 to 102, 203 to 102, 130 to 102, 130 to 64, 203 to 220)
         val sheet = createBitmap((1060 * density).toInt(), (480 * density).toInt())

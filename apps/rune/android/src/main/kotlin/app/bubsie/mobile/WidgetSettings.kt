@@ -32,7 +32,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Settings for one widget. Android 12 opens this from the widget's menu, older versions on placement. */
+/** Android 12 opens this from the widget's menu, older versions on placement. */
 class WidgetSettings : Activity() {
     private var id = AppWidgetManager.INVALID_APPWIDGET_ID
     private var backdrop = false
@@ -114,7 +114,6 @@ class WidgetSettings : Activity() {
         val tall = LinearLayout.LayoutParams.WRAP_CONTENT
         save.minimumHeight = dp(52)
         preview.minimumHeight = dp(size.height.roundToInt() + 40)
-        // The preview takes what is left, so the controls stay low and within reach of a thumb.
         val content = Opening(this, colors.surface, preview).apply {
             setPadding(dp(16), dp(20), dp(16), dp(16))
             if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
@@ -161,7 +160,6 @@ class WidgetSettings : Activity() {
         )
     }
 
-    /** The placed widget's own size where it fits this screen. */
     private fun previewSize(widget: HomeWidget): SizeF {
         val screen = resources.configuration
         val beside = if (screen.orientation == Configuration.ORIENTATION_LANDSCAPE) 380 else 0
@@ -197,7 +195,6 @@ class WidgetSettings : Activity() {
 
 private fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
-/** The widget as it will look on the home screen. Touches do not reach its buttons. */
 private class Preview(context: Context) : FrameLayout(context) {
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -215,7 +212,6 @@ private class Preview(context: Context) : FrameLayout(context) {
     override fun onTouchEvent(event: MotionEvent) = false
 }
 
-/** A solid page with a rounded opening onto the wallpaper behind the window. */
 @SuppressLint("ViewConstructor")
 private class Opening(context: Context, color: Int, private val hole: View) : LinearLayout(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }

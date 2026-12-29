@@ -19,7 +19,6 @@ internal class DayStatsWidget : HomeWidget() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != NEXT) return super.onReceive(context, intent)
         val id = intent.data?.lastPathSegment?.toIntOrNull() ?: return
-        // Reopens on the new page wherever Android draws this next.
         val still = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         HomeWidgets.setPage(context, id, HomeWidgets.page(context, id) + 1)
         moving = id.takeUnless { still }
@@ -34,7 +33,6 @@ internal class DayStatsWidget : HomeWidget() {
         return build(frame, id, backdrop, page, if (moving == id) page - 1 else page)
     }
 
-    /** Slides from one page to another when they differ. */
     fun build(frame: Frame, id: Int, backdrop: Boolean, page: Int, from: Int): RemoteViews {
         val views = RemoteViews(frame.context.packageName, R.layout.day_stats)
         val stats = frame.view.stats
@@ -51,7 +49,6 @@ internal class DayStatsWidget : HomeWidget() {
         fun show(page: Int) = frame.group(plan.row, space, page.mod(pages).let { blobs.subList(it, it + plan.count) })
         fun moving(layout: Int, page: Int) = RemoteViews(frame.context.packageName, layout).apply { addView(R.id.moving, show(page)) }
         views.removeAllViews(R.id.page)
-        // Both pages are new views in a visible place, so both are laid out before they move.
         if (from.mod(pages) != page.mod(pages)) {
             views.addView(R.id.page, moving(R.layout.page_out, from))
             views.addView(R.id.page, moving(R.layout.page_in, page))
@@ -64,7 +61,6 @@ internal class DayStatsWidget : HomeWidget() {
         val first = page.mod(pages)
         val height = frame.height - frame.top
         frame.image(views, R.id.dots) { painter.dots(stats, first until first + plan.count, it) }
-        // Both hang from the right edge, where the dots are at every size.
         val dotsRight = plan.dots + StatsLayout.PILL
         frame.place(views, R.id.dots_area, Box(0f, frame.top, dotsRight, height))
         val touchRight = min(frame.width, dotsRight + (TimerLayout.TOUCH - StatsLayout.PILL) / 2)

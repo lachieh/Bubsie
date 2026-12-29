@@ -31,18 +31,15 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
 
-/** Taps as a launcher sends them, answers as Bubsie gives them, and what the widget then shows. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class WidgetPathTest {
-    /** Stands in for the shared Rust app, which these tests cannot load. */
     private class Bubsie : Core {
         var scope: String? = "river"
         var current = true
         val timers = mutableMapOf<String, String>()
         var startedAt = 0L
-        /** What each button would log now. */
         val variants = mutableMapOf<String, String>()
         val instants = mutableSetOf("diaper")
         var canSave = true
@@ -119,7 +116,6 @@ class WidgetPathTest {
         HomeWidgets.redraw(context)
     }
 
-    /** What Rune's thread does whenever its snapshot changes. */
     private fun publish() {
         CareWidget.exchange(context, "{\"scope\":\"x\",\"home\":{},\"n\":${published++}}", false)
         context.store().edit().putLong("observed", now).commit()
@@ -130,14 +126,12 @@ class WidgetPathTest {
 
     private fun later(milliseconds: Long) {
         now += milliseconds
-        // The alarm, which also covers a process that has since died.
         WidgetClock().onReceive(context, Intent(HomeWidgets.REFRESH))
         drawn()
     }
 
     private fun commands() = jobs.allPendingJobs.mapNotNull { it.extras.getString("command") }.filter { "?" in it }
 
-    /** Taps a button and returns the command it sent, if any. */
     private fun tap(op: String, kind: String, id: String = "new"): String? {
         val before = commands()
         val data = Uri.parse("bubsie-timer://${bubsie.scope.orEmpty()}/$op/$kind/$id")
@@ -147,7 +141,6 @@ class WidgetPathTest {
 
     private fun id(command: String) = Uri.parse(command).getQueryParameter("id")!!
 
-    /** Bubsie saves its snapshot first, then answers. */
     private fun save(command: String) {
         publish()
         answer(command, true)
@@ -158,7 +151,6 @@ class WidgetPathTest {
         update { put("receipts", JSONArray().put(JSONArray().put(command).put(done))) }
     }
 
-    /** What the shared Rust app sends through JNI. */
     private fun update(change: JSONObject.() -> Unit) {
         val data = JSONObject().put("replayPending", false).put("receipts", JSONArray()).put("account", account ?: JSONObject.NULL)
         Controls.update(data.apply(change).toString())
@@ -168,7 +160,6 @@ class WidgetPathTest {
 
     private fun View.all(): List<View> = listOf(this) + ((this as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { group.getChildAt(it).all() } }.orEmpty())
 
-    /** Everything the widget says about one kind. */
     private fun card(kind: String): String = shadowOf(manager).getViewFor(widget).all()
         .mapNotNull { it.contentDescription?.toString() }.filter { kind in it }.joinToString(" | ")
 
@@ -178,7 +169,6 @@ class WidgetPathTest {
         val command = tap("START", "diaper")!!
         assertTrue(card("diaper"), "Logged" in card("diaper"))
         save(command)
-        // Theirs arrives inside the time for Undo.
         now += 4_000
         publish()
         assertTrue(card("diaper"), "Logged" in card("diaper") && "Undo" in card("diaper"))
@@ -199,10 +189,9 @@ class WidgetPathTest {
         val command = tap("START", "feed")!!
         assertTrue(card("feed"), "Done" in card("feed"))
         now += 21_000
-        HomeWidgets.refreshSoon(context) // BubsieActivity.onResume
+        HomeWidgets.refreshSoon(context)
         drawn()
         assertTrue(card("feed"), "Not saved" in card("feed"))
-        // Bubsie stops accepting it before the widget says that.
         val until = Uri.parse(command).getQueryParameter("until")!!.toLong()
         assertTrue(until < now - 1_000)
         assertNull(tap("START", "feed"))
@@ -230,7 +219,6 @@ class WidgetPathTest {
         later(50 * 60_000)
         answer(command, false)
         assertTrue(card("diaper"), "Not saved" in card("diaper"))
-        // It waits for a tap, and that tap does not log another.
         later(3_600_000)
         assertTrue(card("diaper"), "Not saved" in card("diaper"))
         assertNull(tap("DISMISS", "diaper", id(command)))
@@ -252,7 +240,7 @@ class WidgetPathTest {
         val command = tap("START", "diaper")!!
         later(10_000)
         assertEquals(listOf(command), commands())
-        jobs.cancelAll() // A reboot does this.
+        jobs.cancelAll()
         later(5_000)
         assertEquals(emptyList<String>(), commands())
         later(6_000)
@@ -280,7 +268,6 @@ class WidgetPathTest {
         val done = tap("FINISH", "sleep", id(start))!!
         assertEquals(id(start), id(done))
         assertEquals("$now", Uri.parse(done).getQueryParameter("end"))
-        // Its start was refused, which the parent no longer needs to hear about.
         answer(start, false)
         assertFalse(card("sleep"), "Not saved" in card("sleep"))
         answer(done, false)
@@ -291,7 +278,6 @@ class WidgetPathTest {
         val command = tap("START", "diaper")!!
         now += 2_000
         val undo = tap("UNDO", "diaper", id(command))!!
-        // The start's own answer comes too late to matter.
         answer(command, true)
         assertFalse(card("diaper"), "Logged" in card("diaper"))
         answer(undo, false)
@@ -306,7 +292,6 @@ class WidgetPathTest {
         assertFalse(card("sleep"), "Done" in card("sleep"))
         later(21_000)
         assertTrue(card("sleep"), "Done" in card("sleep") && "Still on" in card("sleep"))
-        // It got through after all, or someone else stopped it.
         answer(done, true)
         bubsie.timers.clear()
         publish()
@@ -326,7 +311,6 @@ class WidgetPathTest {
     }
 
     @Test fun undoStillWorksOnceTheButtonHasChanged() {
-        // Another caregiver's feed, or a full phone, takes the button's own commands away.
         for (change in listOf<() -> Unit>({ bubsie.timers["feed"] = "theirs" }, { bubsie.canSave = false })) {
             bubsie.instants += "feed"
             val command = tap("START", "feed")!!
@@ -371,7 +355,6 @@ class WidgetPathTest {
             assertEquals("diaper, Not saved, 9:00 PM", spoken())
             later(2 * 3_600_000L + 59 * 60_000)
             assertEquals("diaper, Not saved, 9:00 PM", spoken())
-            // Midnight.
             later(60_000)
             assertTrue(spoken(), Regex("diaper, Not saved, Friday,?( at)? 9:00 PM").matches(spoken()))
         } finally {
@@ -381,21 +364,18 @@ class WidgetPathTest {
 
     @Test fun nothingIsKeptOnceTheAccountHasGone() {
         fun waiting() = HomeWidgets.store(context).all.values.any { "river" in "$it" } || commands().isNotEmpty()
-        // Signed out, then someone else in, then the same caregiver on another server.
         for (next in listOf(null, "you home", "me away")) {
             account = "me home"
             update {}
             answer(tap("START", "diaper")!!, false)
             val sleep = tap("START", "sleep")!!
-            Controls.dispatch(context, "river/feed/last/create") // A tile.
+            Controls.dispatch(context, "river/feed/last/create")
             assertTrue(waiting())
-            // Another baby is still the same caregiver, who needs to hear about both.
             bubsie.scope = "juniper"
             publish()
             update {}
             assertTrue(card("diaper"), "Not saved" in card("diaper"))
             assertTrue(sleep in commands())
-            // An expired session says nothing about the account.
             bubsie.scope = null
             publish()
             update { remove("account") }
@@ -405,7 +385,6 @@ class WidgetPathTest {
             assertFalse(waiting())
             assertFalse(jobs.allPendingJobs.any { "river" in it.extras.getString("command").orEmpty() })
             assertFalse(card("diaper"), "Not saved" in card("diaper"))
-            // An answer that was already on its way changes nothing.
             answer(sleep, false)
             assertFalse(card("sleep"), "Not saved" in card("sleep"))
             bubsie.scope = "river"
@@ -421,7 +400,6 @@ class WidgetPathTest {
         assertFalse(HomeWidgets.store(context).all.values.any { "river" in "$it" })
     }
 
-    /** The preferences exactly as build 7 wrote them. */
     private fun keepAsBuild7(kind: String, command: String, at: Long, lasting: Boolean = true) {
         HomeWidgets.store(context).edit().clear().putString(
             "lasting-taps",
@@ -436,10 +414,8 @@ class WidgetPathTest {
         keepAsBuild7("diaper", command, now)
         now += 2_000
         assertEquals("diaper, Logged, Wet | Undo, diaper", card("diaper"))
-        // The update lost its job.
         later(20_000)
         assertEquals(listOf(command), commands())
-        // The first account Bubsie reports is the one it was tapped in.
         update {}
         assertEquals(listOf(command), commands())
         answer(command, false)
@@ -505,7 +481,6 @@ class WidgetPathTest {
             publish()
             now += 120_000
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kathmandu"))
-            // Not while locked. The copy is still for the old zone afterwards.
             lock(true)
             WidgetClock().onReceive(context, Intent(Intent.ACTION_TIMEZONE_CHANGED))
             assertFalse(asked())

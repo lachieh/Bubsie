@@ -16,11 +16,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * RemoteViews cannot use the app's fonts, icons or blobs, so they are drawn here.
- * Sizes are dp. [scale] is pixels per dp, less than the screen's when a large
- * widget would exceed the system's limit for one update.
- */
+/** RemoteViews cannot use the app's fonts, icons or blobs, so they are drawn here. */
 internal class WidgetPainter(context: Context, private val design: Design, private val scale: Float) : Measure {
     private val density = context.resources.displayMetrics.densityDpi
     private val screen = context.resources.displayMetrics.density
@@ -89,7 +85,6 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
         }
     }
 
-    /** One of the daily shapes, for the widget to tint. Its corners are percentages, so stretching keeps them right. */
     fun blob(shape: FloatArray, width: Float, height: Float) = draw(width, height, Bitmap.Config.ALPHA_8) {
         // Path takes x and y for each corner. CSS lists every x, then every y.
         val radii = FloatArray(8) { if (it % 2 == 0) shape[it / 2] * width else shape[4 + it / 2] * height }
@@ -121,13 +116,11 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
         }
     }
 
-    /** Shown for a stat or button while its details have to stay private. */
     fun locked(name: String, type: Type, size: Float, room: Float, flat: Boolean, color: Int, textColor: Int): Bitmap {
         val fitted = min(size, room / width(name, type, 1f))
         return stack("lock", 18f, name, type, fitted, null, flat, if (flat) 9f else 5f, color, textColor, 2f)
     }
 
-    /** Which stats are on screen. */
     fun dots(stats: List<Stat>, shown: IntRange, colors: Palette): Bitmap {
         val sizes = stats.indices.map { if (it in shown) 12f else 5f }
         val height = 10 + sizes.sum() + 4 * (sizes.size - 1)
@@ -173,7 +166,6 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
         }
     }
 
-    /** What a card is doing, in the first of [texts] that fits. Beside its icon, unless the card shows that separately. */
     fun state(kind: String, texts: List<String>, plan: TimerLayout.Plan, colors: Palette): Bitmap {
         val size = if (plan.flat) 0f else if (plan.named) 15f else 16f
         val gap = if (plan.flat || !plan.named) 0f else 4f

@@ -20,7 +20,6 @@ internal class StatText(
     val value: String, val title: String, val since: String?, val detail: String?, val running: Boolean,
 )
 
-/** Day stats in dp. Nothing here knows about Android, so plain JUnit can check it. */
 internal object StatsLayout {
     const val GAP = 8f
     const val PILL = 12f
@@ -38,7 +37,6 @@ internal object StatsLayout {
         val dots get() = (span + usedWidth) / 2 + GAP - 2
     }
 
-    /** The most blobs that fit, in whichever direction makes them largest. */
     fun plan(width: Float, height: Float, total: Int): Plan {
         for (count in total downTo 1) {
             val span = width - if (count < total) PILL + GAP - 2 else 0f
@@ -70,12 +68,10 @@ internal object StatsLayout {
         Level(20f, 1, .88f, wrap = true), Level(20f, 0, .8f),
     )
 
-    /** One size for every blob. The detail goes first, then the time since. */
     fun fit(stats: List<StatText>, width: Float, height: Float, shapes: List<FloatArray>, measure: Measure): Fit {
         val largest = max(1f, min(1.5f, width / 114))
         for (level in levels) {
             var step = 0
-            // Stops short of the smallest size, as the design's own steps do.
             while (largest - step * .02f > level.smallest + 1e-3f) {
                 val scale = largest - step++ * .02f
                 val lines = stats.map { pick(it, level, scale, width, height, shapes, measure) }
@@ -85,7 +81,6 @@ internal object StatsLayout {
         return Fit(0, .8f, stats.map { lines(it, levels.last(), .8f, false, measure) })
     }
 
-    /** Wrap only the lines that need it, as the homepage does. */
     private fun pick(
         stat: StatText, level: Level, scale: Float, width: Float, height: Float,
         shapes: List<FloatArray>, measure: Measure,
@@ -129,7 +124,6 @@ internal object StatsLayout {
         return true
     }
 
-    /** Half the usable width at height [y], worst case over every daily shape. */
     private fun half(y: Float, shapes: List<FloatArray>) = shapes.minOf { (a, b, c, d, e, f, g, h) ->
         .5f - max(cut(y, a, e, d, h), cut(y, b, f, c, g))
     }

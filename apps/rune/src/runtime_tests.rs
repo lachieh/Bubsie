@@ -907,7 +907,9 @@ fn resolving_a_timer_conflict_previews_the_linked_entry_and_allows_cancel() {
     rt.frame(0.1);
     assert!(rt.elements().iter().any(|e| {
         e.text.as_deref().is_some_and(|t| {
-            t.contains("2 linked sleep entries for Olive") && t.contains("In the car")
+            t.contains("2 linked sleep entries for Olive")
+                && t.contains("In the car · May be the only copy")
+                && t.matches("only copy").count() == 1
         }) && !e.text_cut
     }));
     rt.click_by_role("button", "Cancel");
@@ -945,6 +947,32 @@ fn discarding_a_rejected_start_shows_the_only_copy_first() {
         .unwrap();
     let text = detail.text.as_deref().unwrap();
     assert!(!detail.text_cut && text.contains("only copy"));
+    assert!(!text.contains("server copy will be kept"));
+}
+
+#[test]
+fn discarding_linked_starts_marks_every_entry_the_server_may_not_have() {
+    let mut rt = screen(320., 568., |s| {
+        scenes::today(s);
+        s.quick(Kind::Sleep);
+        let first = s.journal.outbox[0].clone();
+        s.now += TimeDelta::minutes(5);
+        s.stop(first.change.event().id);
+        s.quick(Kind::Sleep);
+        s.toast = None;
+        s.journal
+            .reject(first.id, "SYNC_REMOVED Child has been removed");
+    });
+    rt.set_system_reduced_motion(true);
+    rt.click_by_role("button", "Discard…");
+    rt.frame(0.1);
+    let elements = rt.elements();
+    let text = elements
+        .iter()
+        .filter_map(|e| e.text.as_deref())
+        .find(|t| t.contains("2 linked sleep entries"))
+        .unwrap();
+    assert_eq!(text.matches("May be the only copy").count(), 2);
     assert!(!text.contains("server copy will be kept"));
 }
 

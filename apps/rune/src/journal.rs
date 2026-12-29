@@ -397,7 +397,7 @@ impl Journal {
             .is_some_and(|p| conflict(p) || self.timer_transitions().conflicts.contains_key(&id))
     }
 
-    pub fn only_on_this_device(&self, event: Id) -> bool {
+    pub fn may_be_only_copy(&self, event: Id) -> bool {
         self.outbox
             .iter()
             .find(|p| p.change.event().id == event)

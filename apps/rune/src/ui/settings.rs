@@ -775,9 +775,10 @@ fn passkeys(s: &State, p: Paint) -> El {
 }
 
 fn conflict_detail(s: &State, id: Id) -> String {
+    const KEPT: &str = "Anything already on the server will be kept.";
     let entries = s.journal.conflict_entries(id);
     let Some(first) = entries.first() else {
-        return "This removes all unsynced changes to this entry on this device. The server copy will be kept.".into();
+        return format!("This discards all unsynced changes to this entry. {KEPT}");
     };
     let child = s
         .journal
@@ -792,19 +793,11 @@ fn conflict_detail(s: &State, id: Id) -> String {
         .map(|baby| format!(" for {}", baby.name))
         .unwrap_or_default();
     let kind = first.kind().key();
-    let mut detail = match entries.len() {
-        1 if s.journal.only_on_this_device(first.id) => {
-            format!(
-                "This {kind} entry{child} never reached the server. Discarding it deletes the only copy.\n"
-            )
-        }
-        1 => format!(
-            "This discards unsynced changes to this {kind} entry{child}. The server copy will be kept.\n"
-        ),
-        n => format!(
-            "This discards unsynced changes to {n} linked {kind} entries{child}. The server copy will be kept.\n"
-        ),
+    let which = match entries.len() {
+        1 => format!("this {kind} entry"),
+        n => format!("{n} linked {kind} entries"),
     };
+    let mut detail = format!("This discards unsynced changes to {which}{child}. {KEPT}\n");
     for e in entries {
         detail.push_str(&format!(
             "\n{} at {} · {}",
@@ -812,6 +805,9 @@ fn conflict_detail(s: &State, id: Id) -> String {
             clock(e.started_at),
             e.description(&s.journal.prefs)
         ));
+        if s.journal.may_be_only_copy(e.id) {
+            detail.push_str(" · May be the only copy");
+        }
     }
     detail
 }

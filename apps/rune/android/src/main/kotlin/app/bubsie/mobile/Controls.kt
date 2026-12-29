@@ -35,6 +35,7 @@ internal object Controls {
 
     private fun locked() = app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
     private val main = Handler(Looper.getMainLooper())
+    @Volatile private var resumed = false
     private var activity = WeakReference<BubsieActivity>(null)
     // Owned by the application, never constructed with an Activity context.
     @android.annotation.SuppressLint("StaticFieldLeak")
@@ -83,6 +84,7 @@ internal object Controls {
     }
 
     fun attach(host: BubsieActivity) {
+        resumed = false
         init(host)
         background?.onDestroy()
         background = null
@@ -93,6 +95,7 @@ internal object Controls {
     fun detach(host: BubsieActivity) {
         if (activity.get() === host) {
             generation++
+            resumed = false
             activity.clear()
             snapshot = null
             if (pending.isNotEmpty() || listeners.isNotEmpty()) main.post { ensure(app) }
@@ -131,6 +134,14 @@ internal object Controls {
         pending.remove(command)
         releaseWhenIdle()
     }
+
+    fun setResumed(host: BubsieActivity, value: Boolean) {
+        if (activity.get() === host) resumed = value
+    }
+
+    // Both hosts publish. Only a resumed Activity can consume a widget action.
+    @JvmStatic fun exchangeWidget(snapshot: String, allowCommands: Boolean): String? =
+        CareWidget.exchange(app, snapshot, allowCommands && resumed)
 
     @JvmStatic fun update(data: String) {
         val host = generation

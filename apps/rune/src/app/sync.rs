@@ -345,14 +345,18 @@ impl State {
             changed |= super::shortcuts::bridge::poll(self, changed);
         }
         #[cfg(target_os = "android")]
-        if !self.widget_loading()
+        if let Some(engine) = &self.engine
+            && self.recovering()
+        {
+            crate::platform::clear_widget(&engine.inbox);
+        } else if !self.widget_loading()
             && (changed || self.now.timestamp() != previous.timestamp() || self.saving)
+            && let Some(engine) = &self.engine
         {
             let snapshot = serde_json::to_string(&self.widget()).unwrap_or_default();
-            if let Some(command) = crate::platform::exchange_widget(&snapshot)
-                && let Some((action, scope)) = command.split_once('\n')
-            {
-                changed |= self.widget_action(scope, action);
+            if let Some(command) = crate::platform::exchange_widget(&engine.inbox, &snapshot) {
+                self.handle_widget_command(&command);
+                changed = true;
             }
         }
         self.dispatch();
@@ -690,8 +694,10 @@ impl State {
             super::shortcuts::bridge::membership_changed(self);
             #[cfg(target_os = "android")]
             {
-                if old != self.journal.selected {
-                    let _ = crate::platform::exchange_widget("null");
+                if old != self.journal.selected
+                    && let Some(engine) = &self.engine
+                {
+                    crate::platform::clear_widget(&engine.inbox);
                 }
                 let mut controls = self.controls();
                 controls["receipts"] = serde_json::json!([]);

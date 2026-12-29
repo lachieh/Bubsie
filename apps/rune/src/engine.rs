@@ -30,6 +30,11 @@ pub struct Inbox {
 }
 
 impl Inbox {
+    #[cfg(target_os = "android")]
+    pub fn same_host(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.wake, &other.wake)
+    }
+
     pub fn deliver(&self, notice: Notice) {
         if self.sender.send(notice).is_ok() {
             (self.wake)();

@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
+import android.widget.Toast
 import org.json.JSONObject
 import java.util.UUID
 
@@ -56,7 +57,13 @@ class CareWidget : AppWidgetProvider() {
         @Synchronized
         fun accept(context: Context, data: Uri) {
             val prefs = context.store()
-            if (context.locked() || data.host != prefs.getString("generation", "")) return
+            if (context.locked()) return
+            if (data.host != prefs.getString("generation", "")) {
+                Toast.makeText(context, R.string.widget_changed, Toast.LENGTH_SHORT).show()
+                refresh(context)
+                return
+            }
+            observe(context)
             val scope = JSONObject(prefs.getString("snapshot", "{}")!!).optString("scope")
             commands.offer(data.lastPathSegment ?: return, scope, SystemClock.elapsedRealtime())
         }
@@ -66,7 +73,9 @@ class CareWidget : AppWidgetProvider() {
             if (listening) return
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    refresh(context, intent.action == Intent.ACTION_SCREEN_OFF)
+                    val hide = intent.action == Intent.ACTION_SCREEN_OFF
+                    if (hide) commands.clear()
+                    refresh(context, hide)
                 }
             }
             context.applicationContext.registerReceiver(receiver, IntentFilter().apply {
@@ -85,19 +94,21 @@ class CareWidget : AppWidgetProvider() {
         }
 
         @Synchronized
-        fun exchange(context: Context, snapshot: String): String? {
+        fun exchange(context: Context, snapshot: String, resumed: Boolean): String? {
             val prefs = context.store()
             val value = snapshot.takeIf { it.startsWith("{") } ?: "{}"
             if (prefs.getString("snapshot", null) != value) {
                 val oldScope = JSONObject(prefs.getString("snapshot", "{}")!!).optString("scope")
-                val generation = if (oldScope == JSONObject(value).optString("scope")) {
+                val scope = JSONObject(value).optString("scope")
+                if (oldScope != scope) commands.invalidate()
+                val generation = if (oldScope == scope) {
                     prefs.getString("generation", null) ?: UUID.randomUUID().toString()
                 } else UUID.randomUUID().toString()
                 prefs.edit().putString("snapshot", value).putString("generation", generation)
                     .putLong("observed", System.currentTimeMillis()).apply()
                 refresh(context)
             }
-            return commands.take(context.locked(), SystemClock.elapsedRealtime())
+            return commands.take(context.locked(), SystemClock.elapsedRealtime(), resumed)
         }
 
         @Synchronized

@@ -89,6 +89,20 @@ describe("week start", () => {
 });
 
 describe("week marks", () => {
+  it("plots solid food as one entry when the end time is missing", () => {
+    const solid = {
+      ...make("feed", new Date(2026, 7, 17, 9)),
+      metadata: JSON.stringify({ method: "solid" }),
+    };
+    const marks = buildWeekMarks([solid], WEEK, AFTER_WEEK);
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toMatchObject({
+      dayIdx: 1,
+      kind: "instant",
+      running: false,
+    });
+  });
+
   it("places a finished event inside one day by wall-clock time", () => {
     const marks = buildWeekMarks(
       [make("feed", new Date(2026, 7, 18, 9, 30), new Date(2026, 7, 18, 10))],

@@ -1,6 +1,5 @@
 import type { BabyEvent } from "./baby-context";
-
-const DURATION_EVENT_TYPES = new Set(["feed", "pump", "sleep"]);
+import { parseMeta } from "./event-meta";
 
 export interface TimeRange {
   end: number;
@@ -17,8 +16,18 @@ export function dayRange(date: Date): TimeRange {
   return { end: end.getTime(), start: start.getTime() };
 }
 
+export type EntryShape = "instant" | "span";
+
+export function entryShape(type: string, method?: unknown): EntryShape {
+  if (type === "sleep" || type === "pump") return "span";
+  if (type === "feed") return method === "solid" ? "instant" : "span";
+  return "instant";
+}
+
 export function isDurationEvent(event: BabyEvent): boolean {
-  return DURATION_EVENT_TYPES.has(event.type);
+  const method =
+    event.type === "feed" ? parseMeta(event.metadata).method : undefined;
+  return entryShape(event.type, method) === "span";
 }
 
 function effectiveEnd(event: BabyEvent, now: number): number {
@@ -50,14 +59,6 @@ export function eventsOverlappingDay(
 ): BabyEvent[] {
   const range = dayRange(date);
   return events.filter((event) => eventOverlapsRange(event, range, now));
-}
-
-export type EntryShape = "instant" | "span";
-
-export function entryShape(type: string, method?: unknown): EntryShape {
-  if (type === "sleep" || type === "pump") return "span";
-  if (type === "feed") return method === "solid" ? "instant" : "span";
-  return "instant";
 }
 
 export type TimeChoice =

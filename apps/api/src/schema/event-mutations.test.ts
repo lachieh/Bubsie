@@ -215,11 +215,10 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       startedAt: new Date(Date.UTC(2026, 10, 21, 0, minute)),
       type,
     });
-    const timers = [
-      entry(3, "feed", { method: "breast" }),
-      entry(2, "pump"),
-      entry(1, "sleep"),
-    ];
+    const sleep = entry(1, "sleep");
+    const pump = entry(2, "pump");
+    const feed = entry(3, "feed", { method: "breast" });
+    const timers = [feed, pump, sleep];
     const page = [
       entry(110, "feed", { method: "bottle" }),
       ...Array.from({ length: 99 }, (_, i) => ({
@@ -243,8 +242,14 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
     }`;
     await expect(run(query, { babyId }, partner)).resolves.toStrictEqual({
       recent: eventIds(page),
-      sleep: eventIds([page[1], timers[2]]),
+      sleep: eventIds([page[1], sleep]),
       visible: eventIds([...page, ...timers]),
+    });
+    const nextDay = `query NextDay($babyId: String!) {
+      eventsOverlappingRange(babyId: $babyId, rangeStart: "2026-11-22T00:00:00Z", rangeEnd: "2026-11-23T00:00:00Z") { id }
+    }`;
+    await expect(run(nextDay, { babyId }, partner)).resolves.toStrictEqual({
+      eventsOverlappingRange: eventIds([sleep, pump, feed, page[0]]),
     });
     const hidden = { recent: [], sleep: [], visible: [] };
     await expect(

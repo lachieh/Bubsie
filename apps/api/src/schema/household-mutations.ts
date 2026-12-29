@@ -5,7 +5,7 @@ import {
   households,
   users,
 } from "@bubsie/db";
-import { and, isNull, sql, notInArray, eq } from "drizzle-orm";
+import { and, isNull, sql, eq } from "drizzle-orm";
 
 import { invitePartner } from "../auth/magic-link";
 import type { Context } from "../context";
@@ -13,7 +13,11 @@ import { generateInviteCode } from "../utils/invite-code";
 import { builder } from "./builder";
 import { notAuthenticated, refuse } from "./errors";
 import { writeEvent } from "./event-sync";
-import { isInstantEventType, normalizeEventEndTime } from "./event-times";
+import {
+  durationEvent,
+  isInstantEventType,
+  normalizeEventEndTime,
+} from "./event-times";
 import {
   requireAuth,
   requireHousehold,
@@ -413,7 +417,7 @@ builder.mutationField("setBabyArchived", (t) =>
               and(
                 eq(events.babyId, baby.id),
                 isNull(events.endedAt),
-                notInArray(events.type, ["diaper", "note"])
+                durationEvent
               )
             );
         } else if (baby.archivedAt) {

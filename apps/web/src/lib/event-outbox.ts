@@ -13,6 +13,8 @@
  * changes the server has not yet confirmed.
  */
 
+import { isDurationEvent } from "./event-time";
+
 export type SyncState = "pending" | "failed";
 
 export interface BabyEvent {
@@ -25,10 +27,8 @@ export interface BabyEvent {
   syncState?: SyncState;
 }
 
-/** A timer still going. Diapers are instant, though older ones were saved
- * without an end. */
 export const isRunning = (event: BabyEvent) =>
-  event.endedAt === null && event.type !== "diaper";
+  event.endedAt === null && isDurationEvent(event);
 
 export interface EventChanges {
   startedAt?: string;

@@ -10,12 +10,12 @@ import {
   inArray,
   lt,
   or,
-  sql,
 } from "drizzle-orm";
 
 import { requireCurrentUser } from "../auth/require-auth";
 import type { Context } from "../context";
 import { builder } from "./builder";
+import { durationEvent } from "./event-times";
 import { BabyEventType, BabyType, HouseholdType } from "./household-types";
 import { UserType } from "./types";
 
@@ -134,16 +134,7 @@ builder.queryField("recentEvents", (t) =>
         .where(and(...conditions))
         .orderBy(...order)
         .limit(limit);
-      const running = and(
-        isNull(events.endedAt),
-        or(
-          inArray(events.type, ["pump", "sleep"]),
-          and(
-            eq(events.type, "feed"),
-            sql`${events.metadata}->>'method' is distinct from 'solid'`
-          )
-        )
-      );
+      const running = and(isNull(events.endedAt), durationEvent);
       return ctx.db
         .select()
         .from(events)

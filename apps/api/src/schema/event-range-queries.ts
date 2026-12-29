@@ -1,12 +1,11 @@
 import { babies, events, users } from "@bubsie/db";
-import { and, asc, eq, gt, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, gt, gte, isNull, lt, or } from "drizzle-orm";
 
 import { requireCurrentUser } from "../auth/require-auth";
 import type { Context } from "../context";
 import { builder } from "./builder";
+import { durationEvent } from "./event-times";
 import { BabyEventType } from "./household-types";
-
-const DURATION_EVENT_TYPES = ["feed", "pump", "sleep"];
 
 const getHouseholdId = async (ctx: Context): Promise<string | null> => {
   const currentUser = requireCurrentUser(ctx);
@@ -58,7 +57,7 @@ builder.queryField("eventsOverlappingRange", (t) =>
         lt(events.startedAt, rangeEnd)
       );
       const durationOverlapsRange = and(
-        inArray(events.type, DURATION_EVENT_TYPES),
+        durationEvent,
         lt(events.startedAt, rangeEnd),
         or(isNull(events.endedAt), gt(events.endedAt, rangeStart))
       );

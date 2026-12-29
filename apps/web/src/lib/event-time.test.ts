@@ -1,4 +1,5 @@
 import type { BabyEvent } from "./baby-context";
+import { isRunning } from "./event-outbox";
 import {
   changeTiming,
   dayRange,
@@ -98,6 +99,34 @@ describe("event time ranges", () => {
     ).toStrictEqual([]);
   });
 
+  it("never turns instant entries without an end time into running timers", () => {
+    const start = new Date(2026, 7, 14, 23, 30);
+    const nextDay = new Date(2026, 7, 15, 8);
+    for (const type of ["feed", "note", "diaper"]) {
+      const point = event({
+        type,
+        endedAt: null,
+        metadata: type === "feed" ? JSON.stringify({ method: "solid" }) : "{}",
+        startedAt: start.toISOString(),
+      });
+      expect(isRunning(point)).toBeFalsy();
+      expect(eventsOverlappingDay([point], start)).toStrictEqual([point]);
+      expect(eventsOverlappingDay([point], nextDay)).toStrictEqual([]);
+      expect(durationWithinRange(point, dayRange(start))).toBe(0);
+    }
+    for (const method of ["breast", "bottle", "formula"]) {
+      expect(
+        isRunning(
+          event({
+            type: "feed",
+            endedAt: null,
+            metadata: JSON.stringify({ method }),
+          })
+        )
+      ).toBeTruthy();
+    }
+  });
+
   it("ignores invalid negative durations", () => {
     const sleep = event({
       endedAt: "2026-08-14T09:00:00.000Z",
@@ -125,7 +154,7 @@ describe("entry timing", () => {
   const now = new Date("2026-08-14T12:00:00Z").getTime();
   const minutesAgo = (m: number) => new Date(now - m * 60_000).toISOString();
 
-  it("treats bottle, formula and solid feeds as instant and breast as a span", () => {
+  it("times milk feeds and treats solids as a single moment", () => {
     expect(entryShape("feed", "bottle")).toBe("span");
     expect(entryShape("feed", "formula")).toBe("span");
     expect(entryShape("feed", "solid")).toBe("instant");

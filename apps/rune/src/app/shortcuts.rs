@@ -469,6 +469,13 @@ pub(super) mod bridge {
     }
 
     #[cfg(test)]
+    pub(in crate::app) fn latest_commands() -> serde_json::Value {
+        let sent = SENT.lock().unwrap();
+        let (_, text) = sent.iter().rev().find(|(id, _)| *id == 0).unwrap();
+        serde_json::from_str::<serde_json::Value>(text).unwrap()["commands"].take()
+    }
+
+    #[cfg(test)]
     pub(in crate::app) fn reply(id: u64) -> Option<String> {
         SENT.lock()
             .unwrap()
@@ -598,6 +605,30 @@ pub(super) mod bridge {
         }
     }
 
+    // Restoring recent logs delays control actions, but Swift still needs the
+    // current identity to scope an intent arriving during that read.
+    fn verified_scope(s: &State) -> Option<String> {
+        let selected = s.journal.selected?;
+        let owner = s.owner.as_ref()?;
+        let profile = s.journal.profile.as_ref()?;
+        if s.unsaved
+            || s.journal.prefs.station
+            || s.page == crate::app::Page::Station
+            || owner.server.web != s.web
+            || owner.user != profile.me.id
+            || profile.my_household.is_none()
+            || !profile.household_members.iter().any(|m| m.id == owner.user)
+            || !profile.my_babies.iter().any(|b| b.id == selected)
+            || profile.archived_babies.iter().any(|b| b.id == selected)
+            || !s.has_recent()
+            || s.selected_timer_gap() == Some(&TimerGap::Denied)
+            || s.waiting_for_recent.is_some_and(|(id, _)| id != selected)
+        {
+            return None;
+        }
+        s.control_scope(selected)
+    }
+
     impl Command {
         fn execute(&self, s: &mut State) -> String {
             if s.owner.is_none() || s.recovering() {
@@ -633,18 +664,8 @@ pub(super) mod bridge {
         }
 
         fn binding(&self, s: &State) -> Option<Binding> {
-            if s.journal.prefs.station || s.page == crate::app::Page::Station {
-                return None;
-            }
             let profile = s.journal.profile.as_ref()?;
-            if !profile
-                .household_members
-                .iter()
-                .any(|member| member.id == profile.me.id)
-            {
-                return None;
-            }
-            let scope = s.controls()["scope"].as_str()?.to_owned();
+            let scope = verified_scope(s)?;
             let target = match self.action.as_str() {
                 "liveStop" | "liveSwitch" => {
                     let (expected, _) = self.value.split_once('/')?;
@@ -658,11 +679,7 @@ pub(super) mod bridge {
                 _ if self.scope.as_ref() == Some(&scope) => s.journal.selected?,
                 _ => return None,
             };
-            if profile
-                .archived_babies
-                .iter()
-                .any(|b| b.id == target || Some(b.id) == s.journal.selected)
-            {
+            if profile.archived_babies.iter().any(|b| b.id == target) {
                 return None;
             }
             Some(Binding {
@@ -774,9 +791,14 @@ pub(super) mod bridge {
             .map(|op| op.change.event().id)
             .collect();
         let controls = s.shortcut_controls();
+        let scope = if s.waiting_for_recent.is_some() {
+            verified_scope(s)
+        } else {
+            controls["scope"].as_str().map(str::to_owned)
+        };
         json!({"timers":timers, "preserve":preserve, "edited":edited,
                "replayPending":s.replay_pending(),
-               "commands":{"scope":controls["scope"], "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
+               "commands":{"scope":scope, "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }
 
     pub fn poll(s: &mut State, changed: bool) -> bool {

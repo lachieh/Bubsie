@@ -1515,4 +1515,124 @@ mod ios_bridge {
         assert!(reply(3).unwrap().contains("Reconnect"));
         assert!(s.journal.outbox.is_empty());
     }
+
+    fn cold_restore(after_snapshot: bool, change_identity: bool) {
+        use crate::app::shortcuts::bridge::latest_commands;
+        let _guard = test_bridge();
+        let mut original = signed_in();
+        let baby = original.journal.selected.unwrap();
+        let scope = original.control_scope(baby).unwrap();
+        original.quick(Kind::Sleep);
+        let timer = original.events().into_iter().find(|e| e.running()).unwrap();
+        let enqueue = |scope: &str| {
+            submit(1, &format!("{scope}/diaper"), "wet");
+            submit(2, "liveStop", &format!("{scope}/{}", timer.id));
+        };
+        let mut s = State {
+            current: Some(Request::Restore),
+            ..Default::default()
+        };
+        if !after_snapshot {
+            enqueue(&scope);
+            assert!(!poll(&mut s, false));
+        }
+        let local = Local {
+            journal: original.journal.snapshot(),
+            ..Default::default()
+        };
+        let request = s.current.take().unwrap();
+        super::reply(
+            &mut s,
+            request,
+            Reply::SignedIn(original.owner.unwrap(), Box::new(local)),
+        );
+        assert_eq!(s.waiting_for_recent.unwrap().0, baby);
+        assert!(!poll(&mut s, true));
+        if after_snapshot {
+            let commands = latest_commands();
+            assert_eq!(commands["scope"], scope);
+            assert!(commands["sleep"].is_null() && commands["diaper"].is_null());
+            enqueue(commands["scope"].as_str().unwrap());
+            assert!(!poll(&mut s, false));
+        }
+        if change_identity {
+            s.owner.as_mut().unwrap().server.api = s.web.join("/new").unwrap();
+        }
+        offline(&mut s);
+        if change_identity {
+            assert_eq!(s.journal.outbox.len(), 1);
+            assert!(s.events().iter().any(|e| e.id == timer.id && e.running()));
+            assert!(!reply(1).unwrap().contains("logged"));
+            assert!(!reply(2).unwrap().contains("finished"));
+        } else {
+            assert!(reply(1).unwrap().contains("logged"), "{:?}", reply(1));
+            assert!(reply(2).unwrap().contains("finished"), "{:?}", reply(2));
+            assert!(s.events().iter().any(|e| e.id == timer.id && !e.running()));
+            assert_eq!(
+                s.journal
+                    .outbox
+                    .iter()
+                    .filter(|op| op.change.event().kind() == Kind::Diaper)
+                    .count(),
+                1
+            );
+            assert!(s.replay_pending());
+        }
+    }
+
+    #[test]
+    fn cold_intents_before_first_snapshot() {
+        cold_restore(false, false);
+    }
+
+    #[test]
+    fn cold_intents_after_first_snapshot() {
+        cold_restore(true, false);
+    }
+
+    #[test]
+    fn cold_intents_reject_changed_server() {
+        cold_restore(false, true);
+    }
+
+    #[test]
+    fn cold_snapshot_clears_unverified_scope() {
+        use crate::app::shortcuts::bridge::latest_commands;
+        let _guard = test_bridge();
+        for case in 0..12 {
+            let mut s = signed_in();
+            let baby = s.journal.selected.unwrap();
+            s.begin_recent(baby);
+            poll(&mut s, true);
+            assert_eq!(latest_commands()["scope"], s.control_scope(baby).unwrap());
+            match case {
+                0 => s.unsaved = true,
+                1 => s.journal.profile = None,
+                2 => s.journal.recent.clear(),
+                3 => s.web = "https://other.test".parse().unwrap(),
+                4 => s.owner.as_mut().unwrap().user = Id::new_v4(),
+                5 => s.journal.profile.as_mut().unwrap().my_babies.clear(),
+                6 => {
+                    let profile = s.journal.profile.as_mut().unwrap();
+                    profile.archived_babies.push(profile.my_babies[0].clone());
+                }
+                7 => s.journal.prefs.station = true,
+                8 => {
+                    s.timer_gaps.insert(baby, TimerGap::Denied);
+                }
+                9 => s.owner = None,
+                10 => s
+                    .journal
+                    .profile
+                    .as_mut()
+                    .unwrap()
+                    .household_members
+                    .clear(),
+                11 => s.journal.selected = None,
+                _ => unreachable!(),
+            }
+            poll(&mut s, true);
+            assert!(latest_commands()["scope"].is_null(), "case {case}");
+        }
+    }
 }

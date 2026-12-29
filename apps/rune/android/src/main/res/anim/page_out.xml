@@ -1,4 +1,5 @@
-<set xmlns:android="http://schemas.android.com/apk/res/android" android:duration="260" android:interpolator="@android:anim/decelerate_interpolator">
-    <translate android:fromYDelta="0" android:toYDelta="-55%"/>
+<!-- Stays invisible at the end, until the next redraw removes the page. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:duration="260" android:fillAfter="true" android:interpolator="@android:anim/decelerate_interpolator">
+    <translate android:fromYDelta="0" android:toYDelta="-55%p"/>
     <alpha android:fromAlpha="1" android:toAlpha="0"/>
 </set>

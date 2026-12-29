@@ -5,6 +5,8 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.SizeF
 import android.view.View
@@ -23,6 +25,8 @@ internal class DayStatsWidget : HomeWidget() {
         moving = id.takeUnless { still }
         HomeWidgets.refresh(context)
         moving = null
+        // Clears the page that left, so a launcher that restarts does not play the slide again.
+        if (!still) Handler(Looper.getMainLooper()).postDelayed({ HomeWidgets.refreshSoon(context) }, 500)
     }
 
     override fun build(frame: Frame, id: Int, backdrop: Boolean): RemoteViews {
@@ -44,30 +48,19 @@ internal class DayStatsWidget : HomeWidget() {
         val right = if (pages > 1 && !frame.hidden) plan.dots + StatsLayout.PILL else space.right
         frame.begin(views, backdrop, Box(left, top, right - left, plan.usedHeight), painter)
         val blobs = stats.mapIndexed { i, stat -> blob(frame, stat, fit.stats[i], plan, painter) }
-        fun show(place: Int, page: Int) {
-            views.removeAllViews(place)
-            views.addView(place, frame.group(plan.row, space, blobs.subList(page, page + plan.count)))
+        fun show(page: Int) = frame.group(plan.row, space, page.mod(pages).let { blobs.subList(it, it + plan.count) })
+        fun moving(layout: Int, page: Int) = RemoteViews(frame.context.packageName, layout).apply { addView(R.id.moving, show(page)) }
+        views.removeAllViews(R.id.page)
+        // Both pages are new views in a visible place, so both are laid out before they move.
+        if (from.mod(pages) != page.mod(pages)) {
+            views.addView(R.id.page, moving(R.layout.page_out, from))
+            views.addView(R.id.page, moving(R.layout.page_in, page))
+        } else {
+            views.addView(R.id.page, show(page))
         }
-        val paged = pages > 1
-        views.setViewVisibility(R.id.pages, if (paged) View.VISIBLE else View.GONE)
-        views.setViewVisibility(R.id.page_only, if (paged) View.GONE else View.VISIBLE)
-        for (view in listOf(R.id.dots_area, R.id.next_area)) {
-            views.setViewVisibility(view, if (paged && !frame.hidden) View.VISIBLE else View.GONE)
-        }
-        if (!paged) {
-            for (view in listOf(R.id.page_from, R.id.page_to)) views.removeAllViews(view)
-            show(R.id.page_only, 0)
-            return views
-        }
-        views.removeAllViews(R.id.page_only)
-        // A redraw puts the current page in both places, so whichever one a launcher shows stays still.
-        show(R.id.page_from, from.mod(pages))
-        show(R.id.page_to, page.mod(pages))
-        if (page != from) {
-            views.setDisplayedChild(R.id.pages, 0)
-            views.setDisplayedChild(R.id.pages, 1)
-        }
-        if (frame.hidden) return views
+        val paged = pages > 1 && !frame.hidden
+        for (view in listOf(R.id.dots_area, R.id.next_area)) views.setViewVisibility(view, if (paged) View.VISIBLE else View.GONE)
+        if (!paged) return views
         val first = page.mod(pages)
         val height = frame.height - frame.top
         frame.image(views, R.id.dots) { painter.dots(stats, first until first + plan.count, it) }

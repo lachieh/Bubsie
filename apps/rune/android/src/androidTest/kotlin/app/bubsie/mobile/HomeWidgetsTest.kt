@@ -259,16 +259,19 @@ class HomeWidgetsTest {
         val size = 203 to 102
         val view = WidgetCore.view(facts(), now, now, false)
         val frame = HomeWidgets.frame(context, view, SizeF(203f, 102f), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
-        fun words(panel: View, page: Int) = panel.findViewById<View>(page).all()
-            .mapNotNull { it.contentDescription?.toString()?.substringBefore(',') }.toList()
-        val panel = lay(stats.build(frame, 1, false, 0, 0), size)
-        assertEquals(listOf("Fed", "Sleep"), words(panel, R.id.page_from))
-        assertEquals(words(panel, R.id.page_from), words(panel, R.id.page_to))
-        stats.build(frame, 1, false, 1, 0).reapply(context, panel)
-        lay(panel, size)
-        assertEquals(listOf("Fed", "Sleep"), words(panel, R.id.page_from))
-        assertEquals(listOf("Sleep", "Diapers"), words(panel, R.id.page_to))
-        assertEquals(1, panel.findViewById<android.widget.ViewFlipper>(R.id.pages).displayedChild)
+        fun pages(page: Int, from: Int): List<List<String>> {
+            val panel = lay(stats.build(frame, 1, false, page, from), size)
+            return (panel.findViewById<ViewGroup>(R.id.page)).children.map { group ->
+                val blobs = group.all().filter { it.id == R.id.words }.toList()
+                // A page without a size is drawn blank, which looks like a blink.
+                for (blob in blobs) assertTrue(blob.width > 0 && blob.height > 0 && group.visibility == View.VISIBLE)
+                blobs.map { it.contentDescription.toString().substringBefore(',') }
+            }.toList()
+        }
+        assertEquals(listOf(listOf("Fed", "Sleep")), pages(0, 0))
+        assertEquals(listOf(listOf("Fed", "Sleep"), listOf("Sleep", "Diapers")), pages(1, 0))
+        assertEquals(listOf(listOf("Sleep", "Diapers"), listOf("Fed", "Sleep")), pages(2, 1))
+        assertEquals(listOf(listOf("Sleep", "Diapers")), pages(1, 1))
     }
 
     @Test fun settingsFollowAWidgetThroughRestoreAndEndWithIt() {

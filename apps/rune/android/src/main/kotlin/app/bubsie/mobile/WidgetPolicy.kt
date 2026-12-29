@@ -14,7 +14,8 @@ internal object WidgetPolicy {
     /**
      * When to set an alarm that has to reach [time] promptly. Android may deliver one late by
      * three quarters of its delay, but not at all late within ten seconds. So stop short, and
-     * set the next one from there. Midnight must not leave yesterday's totals on screen.
+     * set the next one from there. Midnight must not leave yesterday's totals on screen, nor a
+     * tap that was not saved look as if it was.
      */
     fun approach(time: Long, now: Long): Long =
         if (time - now <= 10_000) time else now + (time - now) * 55 / 100

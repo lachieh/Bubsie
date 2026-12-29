@@ -10,7 +10,10 @@
     <string name="starter_paused">Paused</string>
     <string name="starter_done">Done</string>
     <string name="starter_undo">Undo</string>
-    <string name="starter_lost">That didn’t save. Open Bubsie and try again.</string>
+    <string name="starter_not_saved">Not saved</string>
+    <string name="starter_still_on">Still on</string>
+    <string name="starter_not_undone">Not undone</string>
+    <string name="starter_ok">OK</string>
     <string name="settings_backdrop">Backdrop</string>
     <string name="settings_blobs">Adds a solid background behind the blobs</string>
     <string name="settings_buttons">Adds a solid background behind the buttons</string>

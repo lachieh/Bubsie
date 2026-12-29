@@ -172,8 +172,9 @@ impl State {
             match notice {
                 #[cfg(target_os = "android")]
                 Notice::Control(command) => {
-                    changed |= self.control(&command);
-                    self.control_receipts.push(command);
+                    let done = self.control(&command);
+                    changed |= done;
+                    self.control_receipts.push((command, done));
                 }
                 #[cfg(target_arch = "wasm32")]
                 Notice::Browser(event) => {

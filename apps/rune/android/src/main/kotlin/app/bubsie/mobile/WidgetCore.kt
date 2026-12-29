@@ -8,18 +8,29 @@ import org.json.JSONObject
  * The shared Rust app supplies the widgets' wording, day and theme rules, and the
  * design values. Both calls are pure, so neither starts the app.
  */
-internal object WidgetCore {
+internal interface Core {
+    fun tokens(): String
+    fun present(facts: String?, now: Long, seen: Long, hidden: Boolean): String
+}
+
+private object RustCore : Core {
     init {
         System.loadLibrary("bubsie")
     }
 
-    private external fun tokens(): String
-    private external fun present(facts: String?, now: Long, seen: Long, hidden: Boolean): String
+    external override fun tokens(): String
+    external override fun present(facts: String?, now: Long, seen: Long, hidden: Boolean): String
+}
 
-    val design by lazy { Design(JSONObject(tokens())) }
+internal object WidgetCore {
+    /** Unit tests have no Android library to load. */
+    var core: Core? = null
+    private val used get() = core ?: RustCore
+
+    val design by lazy { Design(JSONObject(used.tokens())) }
 
     fun view(facts: String?, now: Long, seen: Long, hidden: Boolean) =
-        WidgetView(JSONObject(present(facts, now, seen, hidden)), fresh = seen == now)
+        WidgetView(JSONObject(used.present(facts, now, seen, hidden)), fresh = seen == now)
 }
 
 internal class Design(json: JSONObject) {
@@ -73,7 +84,7 @@ internal class WidgetView(json: JSONObject, val fresh: Boolean) {
     private fun action(json: JSONObject) = Action(
         json.getString("kind"), json.getString("name"), json.getString("variant"),
         json.getString("running"), json.getBoolean("instant"),
-        json.string("last"), json.string("start"), json.string("finish"), json.string("undo"),
+        json.string("start"), json.string("undo"),
         json.optJSONObject("timer")?.let {
             val paused = if (it.isNull("elapsed_seconds")) null else it.getLong("elapsed_seconds")
             Timer(it.getString("id"), it.getLong("started"), paused, it.getString("finish"))

@@ -110,9 +110,15 @@ internal object Controls {
         }
     }
 
+    private fun jobId(command: String) = command.hashCode() and Int.MAX_VALUE
+
+    /** Whether Android still has this command's job. A reboot loses it. */
+    fun waiting(context: Context, command: String) =
+        context.getSystemService(JobScheduler::class.java).getPendingJob(jobId(command)) != null
+
     fun dispatch(context: Context, command: String) {
         val extras = PersistableBundle().apply { putString("command", command) }
-        val job = JobInfo.Builder(command.hashCode() and Int.MAX_VALUE, ComponentName(context, TimerJob::class.java))
+        val job = JobInfo.Builder(jobId(command), ComponentName(context, TimerJob::class.java))
             .setExtras(extras)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setExpedited(true)
@@ -150,9 +156,10 @@ internal object Controls {
             val next = JSONObject(data)
             val receipts = next.getJSONArray("receipts")
             for (i in 0 until receipts.length()) {
-                val command = receipts.getString(i)
+                val receipt = receipts.getJSONArray(i)
+                val command = receipt.getString(0)
                 if (command != "replay") pending.remove(command)?.invoke()
-                TimerStarterWidget.saved(app, command)
+                TimerStarterWidget.answered(app, command, receipt.getBoolean(1))
             }
             ReplayJob.update(app, next.getBoolean("replayPending"))
             if (receipts.length() > 0) releaseWhenIdle()

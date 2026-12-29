@@ -18,6 +18,7 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
 import org.json.JSONObject
+import java.util.TimeZone
 import java.util.UUID
 
 internal fun Context.store() = getSharedPreferences("care-widget", Context.MODE_PRIVATE)
@@ -106,6 +107,7 @@ class CareWidget : AppWidgetProvider() {
                     prefs.getString("generation", null) ?: UUID.randomUUID().toString()
                 } else UUID.randomUUID().toString()
                 prefs.edit().putString("snapshot", value).putString("generation", generation)
+                    .putString("zone", TimeZone.getDefault().id)
                     .putLong("observed", System.currentTimeMillis()).apply()
                 refresh(context)
                 HomeWidgets.refreshSoon(context)

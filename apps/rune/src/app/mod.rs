@@ -189,7 +189,7 @@ pub struct State {
     current: Option<Request>,
     revision: u64,
     #[cfg(target_os = "android")]
-    control_receipts: Vec<String>,
+    control_receipts: Vec<(String, bool)>,
     saving: bool,
     next_refresh: Instant,
     next_poll: Instant,
@@ -808,6 +808,6 @@ mod home_widgets;
 #[cfg(any(test, target_os = "android"))]
 mod widget;
 #[cfg(any(test, target_os = "android"))]
-pub use home_widgets::Undoable;
+pub use home_widgets::HandledTap;
 #[cfg(any(test, target_os = "android"))]
 pub(crate) use home_widgets::present;

@@ -130,8 +130,8 @@ pub struct Journal {
     pub paused: HashSet<Id>,
     pub skipped_amounts: Vec<Id>,
     #[cfg(any(target_os = "android", test))]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub undoable: Option<crate::app::Undoable>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handled_taps: Vec<crate::app::HandledTap>,
 }
 
 #[derive(Default)]

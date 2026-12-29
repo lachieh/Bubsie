@@ -187,8 +187,14 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
     fun icon(name: String, size: Float, color: Int, weight: Float = 1.75f) =
         draw(size, size) { icon(name, size, 0f, 0f, color, weight) }
 
-    fun label(text: String, size: Float, color: Int) =
-        draw(width(text, Type.STRONG, size) + 1, size * 1.25f) { line(text, Type.STRONG, size, size * 1.25f, 0f, 0f, color) }
+    fun label(text: String, size: Float, color: Int): Bitmap {
+        val lines = text.lines()
+        val widths = lines.map { width(it, Type.STRONG, size) }
+        val height = size * 1.25f
+        return draw(widths.max() + 1, height * lines.size) {
+            lines.forEachIndexed { i, line -> line(line, Type.STRONG, size, height, (widths.max() - widths[i]) / 2, i * height, color) }
+        }
+    }
 
     companion object {
         private val typefaces = mutableMapOf<Type, Typeface>()

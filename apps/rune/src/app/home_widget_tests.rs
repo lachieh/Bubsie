@@ -84,6 +84,25 @@ fn tapped(command: &Value, at: Instant, id: Id) -> String {
     format!("{command}?at={}&id={id}", at.timestamp_millis())
 }
 
+/// A timer start gives up when the widget rolls it back.
+fn until(command: &str, time: Instant) -> String {
+    format!("{command}&until={}", time.timestamp_millis())
+}
+
+/// Done, before Bubsie has answered the start.
+fn ended(command: &str, time: Instant) -> String {
+    format!("{command}&end={}", time.timestamp_millis())
+}
+
+fn sync(s: &mut State) {
+    while let Some(pending) = s.journal.outbox.first().cloned() {
+        let mut row = pending.change.event().clone();
+        row.version = Some(row.version.unwrap_or_default() + 1);
+        let saved = (!matches!(pending.change, Change::Delete(_))).then_some(row);
+        assert!(s.journal.acknowledge(pending.id, saved).is_some());
+    }
+}
+
 fn log(s: &mut State, kind: &str) -> (Id, String) {
     let id = Id::new_v4();
     let view = view(s);
@@ -224,7 +243,7 @@ fn hidden_and_signed_out_views_carry_no_family_data() {
         }
         for action in view["actions"].as_array().unwrap() {
             assert!(
-                ["start", "finish", "undo", "timer", "last"]
+                ["start", "undo", "timer"]
                     .iter()
                     .all(|k| action[k].is_null())
             );
@@ -288,41 +307,89 @@ fn a_button_logs_exactly_what_it_shows() {
 }
 
 #[test]
-fn a_timer_starts_and_ends_when_tapped_however_late_the_app_wakes() {
+fn a_timer_finished_before_bubsie_woke_is_saved_whichever_command_arrives_first() {
+    for start_first in [true, false] {
+        for late in [TimeDelta::seconds(9), TimeDelta::hours(2)] {
+            let mut s = signed_in();
+            let id = Id::new_v4();
+            let tap = s.now;
+            let start = tapped(&action(&view(&s), "sleep")["start"], tap, id);
+            let done = ended(&start, tap + TimeDelta::seconds(5));
+            let start = until(&start, tap + TimeDelta::seconds(18));
+            s.now = tap + late;
+            let clock = s.now;
+            if start_first {
+                assert_eq!(s.control(&start), late < TimeDelta::seconds(18));
+            }
+            assert!(s.control(&done));
+            assert_eq!(s.now, clock);
+            // Its own start, run again or late, must not leave a timer running.
+            s.control(&start);
+            assert!(s.control(&done));
+            let saved = s.event(id).unwrap();
+            assert_eq!(saved.started_at, tap);
+            assert_eq!(saved.ended_at, Some(tap + TimeDelta::seconds(5)));
+            assert!(s.events().iter().all(|e| !e.running()));
+        }
+    }
+}
+
+#[test]
+fn a_timer_never_starts_after_the_widget_has_rolled_it_back() {
     let mut s = signed_in();
     let id = Id::new_v4();
     let tap = s.now;
-    let button = action(&view(&s), "sleep").clone();
-    let start = tapped(&button["start"], tap, id);
-    let finish = tapped(&button["finish"], tap + TimeDelta::seconds(5), id);
-    s.now = tap + TimeDelta::seconds(9);
+    let start = tapped(&action(&view(&s), "sleep")["start"], tap, id);
+    let start = until(&start, tap + TimeDelta::seconds(18));
+    s.now = tap + TimeDelta::seconds(19);
+    assert!(!s.control(&start));
+    assert!(s.journal.outbox.is_empty());
+    s.now = tap + TimeDelta::seconds(18);
     assert!(s.control(&start));
-    assert_eq!(s.now, tap + TimeDelta::seconds(9));
     assert_eq!(s.event(id).unwrap().started_at, tap);
-    let live = action(&view(&s), "sleep").clone();
-    assert_eq!(live["timer"]["id"], id.to_string());
-    assert_eq!(live["start"], Value::Null);
+    // Done on a running timer is rolled back too, so it cannot stop it later.
+    let finish = action(&view(&s), "sleep")["timer"]["finish"].clone();
+    let finish = format!(
+        "{}?at={}",
+        finish.as_str().unwrap(),
+        s.now.timestamp_millis()
+    );
+    let finish = until(&finish, s.now + TimeDelta::seconds(18));
+    s.now += TimeDelta::seconds(19);
+    assert!(!s.control(&finish));
+    assert!(s.event(id).unwrap().running());
+    s.now -= TimeDelta::seconds(5);
     assert!(s.control(&finish));
-    let ended = s.event(id).unwrap().ended_at;
-    assert_eq!(ended, Some(tap + TimeDelta::seconds(5)));
+    s.now += TimeDelta::minutes(5);
+    // Run again, it still reports that the timer is over.
+    assert!(s.control(&finish));
     assert_eq!(s.journal.outbox.len(), 2);
 }
 
 #[test]
-fn repeated_and_expired_taps_never_make_a_second_entry() {
+fn repeated_taps_never_make_a_second_entry() {
     for kind in ["feed", "sleep", "diaper"] {
         let mut s = signed_in();
+        let count = s.events().len();
         let button = action(&view(&s), kind).clone();
         let first = tapped(&button["start"], s.now, Id::new_v4());
         let second = tapped(&button["start"], s.now, Id::new_v4());
         assert!(s.control(&first));
-        assert!(!s.control(&first));
+        // The same tap again holds without doing anything. Another at that moment is refused.
+        assert!(s.control(&first));
         assert!(!s.control(&second));
-        assert_eq!(s.journal.outbox.len(), 1);
-        let mut s = signed_in();
-        s.now += TimeDelta::seconds(61);
-        assert!(!s.control(&first));
+        assert_eq!(s.events().len(), count + 1);
+        sync(&mut s);
+        s.now += TimeDelta::hours(1);
+        assert!(s.control(&first));
         assert!(s.journal.outbox.is_empty());
+        // Not even after someone has deleted it.
+        let entry = s.events()[0].clone();
+        s.journal.queue(Change::Delete(entry), s.now);
+        sync(&mut s);
+        let left = s.events().len();
+        assert!(s.control(&first));
+        assert_eq!(s.events().len(), left);
     }
     // Neither can a fresh button straight after the last entry.
     let mut s = signed_in();
@@ -370,12 +437,14 @@ fn undo_removes_only_the_entry_this_device_just_logged() {
     assert_eq!(diapers(&s), before + 1);
     assert!(s.control(&undo));
     assert_eq!(diapers(&s), before);
-    assert!(!s.control(&undo));
+    let changes = s.journal.outbox.len();
+    assert!(s.control(&undo));
+    assert_eq!(s.journal.outbox.len(), changes);
     assert_eq!(diapers(&s), before);
 }
 
 #[test]
-fn undo_expires_and_stays_with_its_baby() {
+fn undo_expires_and_follows_its_own_entry_to_another_baby() {
     let mut s = signed_in();
     let (id, _) = log(&mut s, "diaper");
     let button = action(&view(&s), "diaper").clone();
@@ -383,25 +452,21 @@ fn undo_expires_and_stays_with_its_baby() {
     s.now += TimeDelta::seconds(11);
     assert!(!s.control(&tapped(&button["undo"], s.now, id)));
     // The tap has to be in time, not its delivery.
-    s.now = logged + TimeDelta::seconds(20);
+    s.now = logged + TimeDelta::hours(1);
+    let first = s.journal.selected.unwrap();
     let mut other = s.baby().unwrap().clone();
-    let first = other.id;
     other.id = Id::new_v4();
-    s.journal
-        .profile
-        .as_mut()
-        .unwrap()
-        .my_babies
-        .push(other.clone());
+    let profile = s.journal.profile.as_mut().unwrap();
+    profile.my_babies.push(other.clone());
     s.journal.recent.insert(other.id, vec![]);
     s.journal.selected = Some(other.id);
-    let undo = tapped(&button["undo"], logged + TimeDelta::seconds(8), id);
-    assert!(!s.control(&undo));
+    let tap = logged + TimeDelta::seconds(8);
     let foreign = action(&view(&s), "diaper")["undo"].clone();
-    assert!(!s.control(&tapped(&foreign, logged + TimeDelta::seconds(8), id)));
+    assert!(!s.control(&tapped(&foreign, tap, id)));
+    // The parent has seen it undone, so a new selection must not keep it.
+    assert!(s.control(&tapped(&button["undo"], tap, id)));
+    assert_eq!(s.journal.selected, Some(other.id));
     s.journal.selected = Some(first);
-    assert!(s.event(id).is_some());
-    assert!(s.control(&undo));
     assert!(s.event(id).is_none());
 }
 
@@ -499,4 +564,150 @@ fn design_values_come_from_the_stylesheet_and_shared_drawings() {
     for name in ["feed", "sleep", "diaper", "check", "undo", "lock"] {
         assert!(tokens["icons"][name].as_str().unwrap().starts_with('M'));
     }
+}
+
+#[test]
+fn a_diaper_the_widget_showed_as_logged_is_saved_at_its_tap_however_late() {
+    let mut s = signed_in();
+    let before = diapers(&s);
+    let id = Id::new_v4();
+    let tap = s.now;
+    let start = tapped(&action(&view(&s), "diaper")["start"], tap, id);
+    // Someone logs another while Android holds this one back.
+    s.now += TimeDelta::minutes(20);
+    s.quick(Kind::Diaper);
+    s.now += TimeDelta::hours(3);
+    // It still belongs to one server, caregiver and baby.
+    let owner = s.owner.clone();
+    s.owner.as_mut().unwrap().server.api = s.web.join("/other").unwrap();
+    assert!(!s.control(&start));
+    s.owner = owner;
+    let selected = s.journal.selected.replace(Id::new_v4());
+    assert!(!s.control(&start));
+    s.journal.selected = selected;
+    assert_eq!(diapers(&s), before + 1);
+    assert!(s.control(&start));
+    let saved = s.event(id).unwrap();
+    assert_eq!((saved.started_at, saved.created_at), (tap, Some(tap)));
+    assert_eq!(diapers(&s), before + 2);
+}
+
+#[test]
+fn handled_taps_do_not_pile_up() {
+    let mut s = signed_in();
+    let (first, _) = log(&mut s, "diaper");
+    for _ in 0..40 {
+        s.now += TimeDelta::minutes(1);
+        log(&mut s, "diaper");
+    }
+    assert_eq!(s.journal.handled_taps.len(), HANDLED_TAPS);
+    assert!(s.handled_tap(first).is_none());
+}
+
+#[test]
+fn undo_wins_when_it_arrives_before_the_diaper() {
+    let mut s = signed_in();
+    let before = diapers(&s);
+    let id = Id::new_v4();
+    let button = action(&view(&s), "diaper").clone();
+    let start = tapped(&button["start"], s.now, id);
+    let undo = tapped(&button["undo"], s.now + TimeDelta::seconds(2), id);
+    s.now += TimeDelta::seconds(3);
+    assert!(s.control(&undo));
+    assert!(s.journal.outbox.is_empty());
+    // Android retries an interrupted job half a minute later, perhaps in a new process.
+    let saved = serde_json::to_string(&s.journal.snapshot()).unwrap();
+    s.journal = serde_json::from_str(&saved).unwrap();
+    s.now += TimeDelta::seconds(30);
+    assert!(!s.control(&start));
+    assert_eq!(diapers(&s), before);
+    // The next diaper is its own entry.
+    log(&mut s, "diaper");
+    assert_eq!(diapers(&s), before + 1);
+}
+
+#[test]
+fn a_repeated_job_cannot_bring_back_an_undone_diaper() {
+    let mut s = signed_in();
+    let before = diapers(&s);
+    let id = Id::new_v4();
+    let button = action(&view(&s), "diaper").clone();
+    let start = tapped(&button["start"], s.now, id);
+    let undo = tapped(&button["undo"], s.now + TimeDelta::seconds(2), id);
+    assert!(s.control(&start));
+    s.now += TimeDelta::seconds(3);
+    assert!(s.control(&undo));
+    // Once both have synced, nothing in the log shows that it ever existed.
+    sync(&mut s);
+    s.now += TimeDelta::seconds(30);
+    let saved = serde_json::to_string(&s.journal.snapshot()).unwrap();
+    s.journal = serde_json::from_str(&saved).unwrap();
+    assert!(!s.control(&start));
+    assert!(s.journal.outbox.is_empty());
+    assert_eq!(diapers(&s), before);
+}
+
+#[test]
+fn another_caregivers_earlier_diaper_does_not_refuse_yours() {
+    let mut s = signed_in();
+    let id = Id::new_v4();
+    let start = tapped(&action(&view(&s), "diaper")["start"], s.now, id);
+    // Logged before the tap, but this phone had not synced it.
+    let time = s.now - TimeDelta::minutes(10);
+    let theirs = entry(&s, time, Some(time), Details::inferred(Kind::Diaper, &[]));
+    let mut events = s.events();
+    events.push(theirs);
+    insert(&mut s, events);
+    let before = diapers(&s);
+    s.now += TimeDelta::seconds(9);
+    assert!(s.control(&start));
+    assert_eq!(diapers(&s), before + 1);
+    // Their timer still refuses a second one.
+    let mut s = signed_in();
+    let start = tapped(&action(&view(&s), "sleep")["start"], s.now, Id::new_v4());
+    let theirs = entry(&s, time, None, Details::inferred(Kind::Sleep, &[]));
+    let mut events = s.events();
+    events.push(theirs);
+    insert(&mut s, events);
+    assert!(!s.control(&start));
+    assert!(s.journal.outbox.is_empty());
+}
+
+#[test]
+fn each_entry_keeps_its_own_undo() {
+    let mut s = signed_in();
+    let (diaper, undo) = log(&mut s, "diaper");
+    let solid = Details::Feed {
+        feed: Feed::Solid { food_desc: None },
+        notes: None,
+    };
+    s.variants.insert(Kind::Feed, solid);
+    s.now += TimeDelta::seconds(2);
+    let (feed, undo_feed) = log(&mut s, "feed");
+    s.now += TimeDelta::seconds(2);
+    assert!(s.control(&undo));
+    assert!(s.event(diaper).is_none());
+    assert!(s.event(feed).is_some());
+    assert!(s.control(&undo_feed));
+    assert!(s.event(feed).is_none());
+}
+
+#[test]
+fn nothing_is_saved_after_the_widget_has_said_it_was_not() {
+    let mut s = signed_in();
+    let day = TimeDelta::hours(24);
+    let button = action(&view(&s), "diaper").clone();
+    let tap = s.now;
+    let (id, other) = (Id::new_v4(), Id::new_v4());
+    let start = until(&tapped(&button["start"], tap, id), tap + day);
+    s.now = tap + day + TimeDelta::seconds(1);
+    assert!(!s.control(&start));
+    let nap = tapped(&action(&view(&s), "sleep")["start"], tap, other);
+    let nap = until(&ended(&nap, tap + TimeDelta::minutes(1)), tap + day);
+    assert!(!s.control(&nap));
+    assert!(s.journal.outbox.is_empty());
+    s.now = tap + day;
+    assert!(s.control(&start));
+    assert!(s.control(&nap));
+    assert_eq!(s.event(id).unwrap().started_at, tap);
 }

@@ -59,7 +59,7 @@ class WidgetSettings : Activity() {
 
     private fun save() {
         HomeWidgets.setBackdrop(this, id, backdrop)
-        HomeWidgets.refresh(this)
+        HomeWidgets.redraw(this)
         setResult(RESULT_OK, result())
         finish()
     }

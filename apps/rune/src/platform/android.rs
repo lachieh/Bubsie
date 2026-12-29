@@ -250,7 +250,7 @@ fn sync_widget(inbox: &Inbox, snapshot: &str, allow_commands: bool) -> Option<St
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_bubsie_mobile_WidgetCore_tokens<'a>(
+pub extern "system" fn Java_app_bubsie_mobile_RustCore_tokens<'a>(
     env: JNIEnv<'a>,
     _: JObject<'a>,
 ) -> JString<'a> {
@@ -258,7 +258,7 @@ pub extern "system" fn Java_app_bubsie_mobile_WidgetCore_tokens<'a>(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_bubsie_mobile_WidgetCore_present<'a>(
+pub extern "system" fn Java_app_bubsie_mobile_RustCore_present<'a>(
     mut env: JNIEnv<'a>,
     _: JObject<'a>,
     facts: JString<'a>,

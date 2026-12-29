@@ -5,90 +5,136 @@ internal class Timer(val id: String, val started: Long, val pausedSeconds: Long?
 /** One log button as the app last saved it. Commands are opaque here. */
 internal class Action(
     val kind: String, val name: String, val variant: String, val running: String, val instant: Boolean,
-    val last: String?, val start: String?, val finish: String?, val undo: String?, val timer: Timer?,
+    val start: String?, val undo: String?, val timer: Timer?,
 )
 
 internal sealed interface Face {
     data object Ready : Face
-    /** [started] is null once the saved copy is too old to say the timer is still going. */
-    data class Running(val id: String, val started: Long?, val finish: String) : Face
-    data class Paused(val id: String, val seconds: Long, val finish: String) : Face
-    data class Logged(val id: String, val undo: String) : Face
+    /**
+     * [started] is null once the saved copy is too old to say the timer is still going.
+     * [failed] after a Done that was not saved, so the timer is back.
+     */
+    data class Running(val id: String, val started: Long?, val failed: Boolean = false) : Face
+    data class Paused(val id: String, val seconds: Long, val failed: Boolean = false) : Face
+    data class Logged(val id: String) : Face
+    /** Something the widget showed was not saved. Stays until it is tapped, or long out of date. */
+    data class Lost(val id: String, val op: Op, val at: Long) : Face
 }
 
-internal enum class Op { START, FINISH, UNDO }
+internal enum class Op { START, FINISH, UNDO, DISMISS }
 
-/** A tap the widget has shown but the app may not have saved yet. */
+/**
+ * A tap the widget has shown, kept until Bubsie answers it or it is too late to save.
+ * A [lasting] one was shown as final: a logged diaper, an Undo, or a timer finished before
+ * Bubsie answered its start. Those can arrive a day late. The others roll back in seconds.
+ */
 internal data class Tap(
-    val op: Op, val at: Long, val id: String, val command: String,
-    val instant: Boolean, val undo: String?, val finish: String?, val saved: Boolean = false,
-)
+    val kind: String, val scope: String, val op: Op, val at: Long, val id: String, val command: String,
+    val lasting: Boolean, val answer: Boolean? = null,
+) {
+    /** Bubsie refuses the tap after this. It is part of the command, so there is only one limit. */
+    val until get() = at + TimerTaps.limit(lasting)
+    /** The widget waits a little longer, so it never says something was not saved that then is. */
+    val givesUp get() = until + TimerTaps.MARGIN
+
+    fun failed(now: Long) = answer == false || answer == null && now >= givesUp
+    fun waiting(now: Long) = answer == null && now < givesUp
+}
 
 internal object TimerTaps {
     /** Longer than a cold start without a connection. */
-    const val WAIT = 20_000L
+    private const val SOON = 18_000L
+    private const val DAY = 24 * 3_600_000L
+    const val MARGIN = 2_000L
     const val UNDO = 8_000L
+    /** Send a lasting tap again if Android has lost its job by now, and look again this often. */
+    private const val RESEND = 20_000L
+    private const val LOOK_AGAIN = 5 * 60_000L
+    /** How long a failure stays on the card if nobody taps it. */
+    private const val SHOW_FAILURE = DAY / 2
     private const val DOUBLE_TAP = 1_000L
     private const val JUST_STARTED = 2_000L
-    /** The app treats a new entry this soon after the last one as a repeat. */
+    /** Bubsie treats a new entry this soon after the last one as a repeat. */
     private const val JUST_FINISHED = 3_000L
 
-    fun face(action: Action, tap: Tap?, now: Long, fresh: Boolean = true): Face {
-        val saved = when {
-            action.timer == null -> Face.Ready
-            action.timer.pausedSeconds != null -> Face.Paused(action.timer.id, action.timer.pausedSeconds, action.timer.finish)
-            else -> Face.Running(action.timer.id, action.timer.started.takeIf { fresh }, action.timer.finish)
+    fun limit(lasting: Boolean) = if (lasting) DAY else SOON
+
+    private fun latest(action: Action, taps: List<Tap>, scope: String?, now: Long) =
+        taps.filter { it.kind == action.kind && it.scope == scope && it.at <= now }.maxByOrNull { it.at }
+
+    fun face(action: Action, taps: List<Tap>, scope: String?, now: Long, fresh: Boolean = true): Face {
+        val tap = latest(action, taps, scope, now)
+        if (tap != null && tap.op == Op.START && tap.lasting && !tap.failed(now) && now - tap.at < UNDO) {
+            return Face.Logged(tap.id)
         }
-        if (tap == null || now - tap.at !in 0 until lifetime(tap)) return saved
-        return when (tap.op) {
-            Op.START -> when {
-                tap.instant -> if (failed(action, tap)) saved else Face.Logged(tap.id, tap.undo!!)
-                tap.saved || action.timer != null -> saved
-                else -> Face.Running(tap.id, tap.at, tap.finish!!)
-            }
-            Op.FINISH -> if (tap.saved || action.timer != null && action.timer.id != tap.id) saved else Face.Ready
-            Op.UNDO -> Face.Ready
+        val waiting = tap?.takeIf { it.waiting(now) }
+        val timer = action.timer?.takeUnless { waiting?.op == Op.FINISH && waiting.id == it.id }
+        if (timer != null) {
+            val failed = taps.any { it.op == Op.FINISH && it.id == timer.id && it.failed(now) }
+            return if (timer.pausedSeconds != null) Face.Paused(timer.id, timer.pausedSeconds, failed)
+            else Face.Running(timer.id, timer.started.takeIf { fresh }, failed)
+        }
+        if (waiting?.op == Op.START && !waiting.lasting) return Face.Running(waiting.id, waiting.at)
+        // Whoever is selected now, the parent was told this was done.
+        val lost = taps.firstOrNull { it.kind == action.kind && it.failed(now) } ?: return Face.Ready
+        return Face.Lost(lost.id, lost.op, lost.at)
+    }
+
+    /** Still needed, for what it shows, for its answer, or to stop a double tap. */
+    fun needed(action: Action?, tap: Tap, scope: String?, now: Long): Boolean = when {
+        now < tap.at -> tap.lasting
+        tap.failed(now) -> now < tap.until + SHOW_FAILURE && !settledOtherwise(action, tap, scope)
+        tap.answer == null -> true
+        else -> now - tap.at < when (tap.op) {
+            Op.START -> if (tap.lasting) UNDO else 0
+            Op.FINISH -> JUST_FINISHED
+            Op.UNDO, Op.DISMISS -> DOUBLE_TAP
         }
     }
 
-    private fun lifetime(tap: Tap) = if (tap.op == Op.START && tap.instant) UNDO else WAIT
+    /** Another timer is running after all, or the one that would not stop has. */
+    private fun settledOtherwise(action: Action?, tap: Tap, scope: String?) =
+        !tap.lasting && action != null && tap.scope == scope &&
+            if (tap.op == Op.START) action.timer != null else action.timer?.id != tap.id
 
-    /** Null once the tap no longer changes what is shown. */
-    fun expires(tap: Tap): Long? = when {
-        tap.op == Op.START && tap.instant -> tap.at + UNDO
-        tap.saved -> null
-        else -> tap.at + WAIT
-    }
+    /** When the widget has to look at this tap again. */
+    fun next(tap: Tap, now: Long): Long? = listOfNotNull(
+        (tap.at + UNDO).takeIf { tap.op == Op.START && tap.lasting },
+        tap.givesUp.takeIf { tap.answer == null },
+        (tap.at + RESEND).takeIf { tap.lasting && tap.answer == null },
+        (now + LOOK_AGAIN).takeIf { tap.lasting && tap.answer == null },
+    ).filter { it > now }.minOrNull()
 
-    /** The app has answered and the saved copy does not show what the tap asked for. */
-    fun failed(action: Action, tap: Tap) = tap.saved && when (tap.op) {
-        Op.START -> if (tap.instant) action.last != tap.id else action.timer?.id != tap.id
-        Op.FINISH -> action.timer?.id == tap.id
-        Op.UNDO -> action.last == tap.id
-    }
+    /** Long enough for its job to have run. The caller checks that Android no longer has one. */
+    fun overdue(tap: Tap, now: Long) = tap.lasting && tap.waiting(now) && now - tap.at >= RESEND
 
-    /** The tap to show and send, or null for a repeat or a button that has since changed. */
-    fun next(action: Action, tap: Tap?, op: Op, id: String?, now: Long, newId: () -> String): Tap? {
-        val face = face(action, tap, now)
-        val since = if (tap == null || now < tap.at) Long.MAX_VALUE else now - tap.at
-        fun at(command: String) = "$command?at=$now"
+    /** The tap to show and send, or null for a repeat or a button that has since changed. It replaces any with its id. */
+    fun tap(action: Action, taps: List<Tap>, scope: String, op: Op, id: String?, now: Long, newId: () -> String): Tap? {
+        val face = face(action, taps, scope, now)
+        val last = latest(action, taps, scope, now)
+        val since = if (last == null) Long.MAX_VALUE else now - last.at
+        fun tap(id: String, command: String, lasting: Boolean) =
+            Tap(action.kind, scope, op, now, id, "$command&until=${now + limit(lasting)}", lasting)
         return when {
             op == Op.START && face == Face.Ready -> {
                 val start = action.start ?: return null
-                if (tap?.op == Op.FINISH && since < JUST_FINISHED || since < DOUBLE_TAP) return null
+                if (last?.op == Op.FINISH && since < JUST_FINISHED || since < DOUBLE_TAP) return null
                 val new = newId()
-                Tap(
-                    op, now, new, "${at(start)}&id=$new", action.instant,
-                    action.undo?.replace("{id}", new), action.finish?.replace("{id}", new),
-                ).takeIf { if (action.instant) it.undo != null else it.finish != null }
+                tap(new, "$start?at=$now&id=$new", action.instant)
             }
-            op == Op.FINISH && face is Face.Running && face.id == id ->
-                if (face.started != null && now - face.started in 0 until JUST_STARTED) null
-                else Tap(op, now, id, at(face.finish), false, null, null)
-            op == Op.FINISH && face is Face.Paused && face.id == id ->
-                Tap(op, now, id, at(face.finish), false, null, null)
-            op == Op.UNDO && face is Face.Logged && face.id == id ->
-                if (since < DOUBLE_TAP) null else Tap(op, now, id, at(face.undo), true, null, null)
+            op == Op.FINISH && (face is Face.Running && face.id == id || face is Face.Paused && face.id == id) -> {
+                val started = (face as? Face.Running)?.started
+                if (started != null && now - started in 0 until JUST_STARTED) return null
+                // Bubsie has not answered the start yet, so this carries the whole timer.
+                if (action.timer == null) tap(id!!, "${last!!.command.substringBefore("&until=")}&end=$now", true)
+                else tap(id!!, "${action.timer.finish}?at=$now", false)
+            }
+            op == Op.UNDO && face is Face.Logged && face.id == id -> {
+                if (since < DOUBLE_TAP) return null
+                tap(id, "${action.undo!!.replace("{id}", id)}?at=$now", true)
+            }
+            op == Op.DISMISS && face is Face.Lost && face.id == id ->
+                Tap(action.kind, scope, op, now, id, "", lasting = false, answer = true)
             else -> null
         }
     }

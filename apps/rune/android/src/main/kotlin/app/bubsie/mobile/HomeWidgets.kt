@@ -23,6 +23,8 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.edit
 import org.json.JSONObject
+import java.util.TimeZone
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
@@ -121,10 +123,10 @@ internal abstract class HomeWidget : AppWidgetProvider() {
     abstract val usual: SizeF
     abstract fun build(frame: Frame, id: Int, backdrop: Boolean): RemoteViews
 
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = HomeWidgets.refresh(context)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = HomeWidgets.redraw(context)
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
-        HomeWidgets.refresh(context)
+        HomeWidgets.redraw(context)
 
     override fun onDeleted(context: Context, ids: IntArray) {
         HomeWidgets.forget(context, ids)
@@ -144,8 +146,11 @@ internal object HomeWidgets {
     private const val UNLOCK = 10_000L
     private val widgets = listOf(DayStatsWidget(), TimerStarterWidget())
     private val main = Handler(Looper.getMainLooper())
-    private val drawing = Executors.newSingleThreadExecutor()
+    val drawing: ExecutorService = Executors.newSingleThreadExecutor()
     private var expire: Runnable? = null
+    /** Widgets that already show no details. */
+    private var hidden = emptySet<Int>()
+    var clock: () -> Long = System::currentTimeMillis
 
     fun store(context: Context) = context.getSharedPreferences("home-widgets", Context.MODE_PRIVATE)
 
@@ -166,7 +171,7 @@ internal object HomeWidgets {
             setBackdrop(context, id, settings.first)
             setPage(context, id, settings.second)
         }
-        refresh(context)
+        redraw(context)
     }
 
     private fun ids(context: Context, widget: HomeWidget): IntArray =
@@ -180,7 +185,7 @@ internal object HomeWidgets {
     fun view(context: Context, hidden: Boolean): WidgetView {
         val saved = context.store()
         val facts = JSONObject(saved.getString("snapshot", "{}")!!).optJSONObject("home")?.toString()
-        val now = System.currentTimeMillis()
+        val now = clock()
         val observed = saved.getLong("observed", 0)
         val seen = if (WidgetPolicy.showTimer(1, observed, now)) now else min(observed, now - 1)
         return WidgetCore.view(facts, now, seen, hidden)
@@ -192,6 +197,13 @@ internal object HomeWidgets {
         drawing.execute { refresh(app) }
     }
 
+    /** For a change of size or settings, which matters even while the details are hidden. */
+    @Synchronized
+    fun redraw(context: Context) {
+        hidden = emptySet()
+        refresh(context)
+    }
+
     @Synchronized
     fun refresh(context: Context, hide: Boolean = false) {
         val placed = widgets.associateWith { ids(context, it) }.filterValues { it.isNotEmpty() }
@@ -200,9 +212,11 @@ internal object HomeWidgets {
         TimerStarterWidget.settle(context)
         val locked = hide || context.locked()
         val manager = AppWidgetManager.getInstance(context)
-        for ((widget, ids) in placed) for (id in ids) {
+        // While the phone stays locked, the same locks would only be drawn again.
+        for ((widget, ids) in placed) for (id in ids) if (!locked || id !in hidden) {
             manager.updateAppWidget(id, draw(context, widget, id, manager.getAppWidgetOptions(id), locked))
         }
+        hidden = if (locked) placed.values.flatMap { it.asList() }.toSet() else emptySet()
         val view = view(context, locked)
         if (!locked) askForUpdate(context, view)
         schedule(context, view, placed.keys, locked)
@@ -266,14 +280,18 @@ internal object HomeWidgets {
         ).filter { it.width > 0 && it.height > 0 }.distinct()
     }
 
-    /** Starts Rune in the background when the saved copy is from yesterday or too old to trust. */
+    /** The saved totals are for another day, or for this day in another time zone. */
+    private fun outdated(context: Context, view: WidgetView) =
+        !view.current || context.store().getString("zone", null) != TimeZone.getDefault().id
+
+    /** Starts Rune in the background when the saved copy is outdated or too old to trust. */
     private fun askForUpdate(context: Context, view: WidgetView) {
         val saved = context.store()
         if (saved.getString("snapshot", "{}") == "{}") return
-        val now = System.currentTimeMillis()
+        val now = clock()
         val old = now - saved.getLong("observed", 0) !in 0 until STALE
         val asked = now - store(context).getLong("asked", 0) in 0 until ASK_AGAIN
-        if (view.scope != null && view.current && !old || asked) return
+        if (view.scope != null && !outdated(context, view) && !old || asked) return
         store(context).edit { putLong("asked", now) }
         Controls.dispatch(context, "refresh")
     }
@@ -284,17 +302,17 @@ internal object HomeWidgets {
         val alarm = PendingIntent.getBroadcast(context, 1, refresh, PendingIntent.FLAG_IMMUTABLE)
         expire?.let(main::removeCallbacks)
         if (view == null) return alarms.cancel(alarm)
-        val now = System.currentTimeMillis()
-        val tap = TimerStarterWidget.expires(context)
+        val now = clock()
+        val tap = TimerStarterWidget.next(context, now)
         if (tap != null) {
             // The alarm below covers a process that Android has frozen meanwhile.
             expire = Runnable { refresh(context) }.also { main.postDelayed(it, (tap - now).coerceAtLeast(0) + 50) }
         }
         val next = listOfNotNull(
-            WidgetPolicy.approach(view.next, now), tap,
+            WidgetPolicy.approach(view.next, now), tap?.let { WidgetPolicy.approach(it, now) },
             (now + TICK).takeIf { placed.any { it is DayStatsWidget } },
-            // Ask again soon if yesterday's copy is all there is.
-            (now + ASK_AGAIN).takeIf { !view.current },
+            // Ask again soon if an outdated copy is all there is.
+            (now + ASK_AGAIN).takeIf { view.scope != null && outdated(context, view) },
             // Alarms that do not wake the device are delivered as it wakes, just before an unlock.
             (now + UNLOCK).takeIf { locked },
         ).min()

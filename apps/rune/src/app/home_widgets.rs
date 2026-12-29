@@ -1,6 +1,8 @@
 //! Android's Day stats and Timer starter widgets redraw while the app is closed.
 //! `Facts` is what the last running app knew. `present` turns it into wording for
 //! the moment of drawing, so a redraw needs no journal, account or network.
+use std::collections::HashMap;
+
 use chrono::{Datelike, Days, Local, NaiveTime, TimeDelta, TimeZone};
 use serde::{Deserialize, Serialize};
 use url::form_urlencoded;
@@ -16,13 +18,26 @@ use crate::{
 };
 
 // The widget offers Undo for eight seconds. Allow for a slow tap, never more.
-const UNDO_SECONDS: i64 = 10;
-const TAP_LIFETIME: TimeDelta = TimeDelta::seconds(60);
+const UNDO: TimeDelta = TimeDelta::seconds(10);
+/// More entries than a widget can log while Android still holds a job for an older one.
+const HANDLED_TAPS: usize = 32;
 
+/// An entry a widget logged from this device, or undid before it arrived.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct Undoable {
-    event: Id,
-    until: Instant,
+pub struct HandledTap {
+    entry: Id,
+    at: Instant,
+    undone: bool,
+}
+
+struct Tap {
+    at: Instant,
+    /// The entry this tap creates.
+    id: Option<Id>,
+    /// Set when the timer was finished before Bubsie answered its start.
+    end: Option<Instant>,
+    /// The widget has said by now that this was not saved, so it must not be.
+    expired: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -59,11 +74,8 @@ struct Action {
     variant: String,
     running: String,
     instant: bool,
-    /// The newest entry of this kind, which tells a tap whether it was saved.
-    last: Option<Id>,
     start: Option<String>,
-    /// Commands for an entry the widget has just named. `{id}` stands for it.
-    finish: Option<String>,
+    /// `{id}` stands for the entry the widget has just named.
     undo: Option<String>,
     timer: Option<Timer>,
 }
@@ -141,7 +153,6 @@ impl State {
     fn home_action(&self, kind: Kind, events: &[Event]) -> Action {
         let details = self.suggested(kind, events);
         let mut action = Action::idle(kind, &details);
-        action.last = events.iter().find(|e| e.kind() == kind).map(|e| e.id);
         let Some(prefix) = self.log_prefix(kind) else {
             return action;
         };
@@ -161,10 +172,9 @@ impl State {
         let details = serde_json::to_string(&details).unwrap_or_default();
         action.start = Some(format!(
             "{prefix}/{}/log/{}",
-            action.last.unwrap_or_default(),
+            newest(events, kind),
             form_urlencoded::byte_serialize(details.as_bytes()).collect::<String>()
         ));
-        action.finish = Some(format!("{prefix}/{{id}}/live/finish"));
         action.undo = Some(format!("{prefix}/{{id}}/undo"));
         action
     }
@@ -174,85 +184,156 @@ impl State {
         Some(format!("{}/{}", self.scope(baby)?, kind.key()))
     }
 
-    /// Runs a command at the moment it was tapped. A cold start can take
-    /// seconds, and the widget has been counting since the tap.
-    pub(super) fn tap(&mut self, command: &str, tap: &str) -> bool {
-        let (mut at, mut id) = (None, None);
-        for (key, value) in form_urlencoded::parse(tap.as_bytes()) {
-            match &*key {
-                "at" => at = value.parse().ok().and_then(Instant::from_timestamp_millis),
-                "id" => id = Id::parse_str(&value).ok(),
-                _ => {}
-            }
-        }
-        let Some(at) = at.map(|at| self.journal.corrected(at)) else {
+    /// Runs a command as of the moment it was tapped, and says whether what the widget
+    /// showed now holds. Android can deliver one late, twice, or after a later tap.
+    pub(super) fn tap(&mut self, command: &str, query: &str) -> bool {
+        let query: HashMap<_, _> = form_urlencoded::parse(query.as_bytes()).collect();
+        let now = self.now;
+        let time = |key| {
+            let millis = query.get(key)?.parse().ok()?;
+            let time = Instant::from_timestamp_millis(millis)?;
+            Some(self.journal.corrected(time))
+        };
+        let Some(at) = time("at") else {
             return false;
         };
-        let now = self.now;
-        if now - at > TAP_LIFETIME {
-            return false;
-        }
-        self.now = at.min(now);
-        let done = self.log_once(command, id) || self.undo_logged(command) || self.control(command);
+        let tap = Tap {
+            at: at.min(now),
+            id: query.get("id").and_then(|id| Id::parse_str(id).ok()),
+            end: time("end").map(|end| end.min(now)),
+            expired: time("until").is_some_and(|until| now > until),
+        };
+        self.now = tap.at;
+        let done = match command.split('/').collect::<Vec<_>>()[..] {
+            [scope, kind, last, "log", details] => {
+                self.log_tap(&format!("{scope}/{kind}"), last, details, &tap)
+            }
+            [scope, kind, id, "undo"] => self.undo_tap(scope, kind, id, tap.expired),
+            [_, _, id, _, "finish"] => self.finish_tap(command, id, &tap),
+            _ => false,
+        };
         self.now = self.now.max(now);
         done
     }
 
-    fn log_once(&mut self, command: &str, id: Option<Id>) -> bool {
-        let events = self.events();
-        let Some((kind, details)) = Kind::HOME.into_iter().find_map(|kind| {
-            let last = events.iter().find(|e| e.kind() == kind).map(|e| e.id);
-            let start = format!(
-                "{}/{}/log/",
-                self.log_prefix(kind)?,
-                last.unwrap_or_default()
-            );
-            let details = form_urlencoded::parse(command.strip_prefix(&start)?.as_bytes())
-                .next()?
-                .0;
-            let details: Details = serde_json::from_str(&details).ok()?;
-            (details.kind() == kind).then_some((kind, details))
-        }) else {
+    fn log_tap(&mut self, prefix: &str, last: &str, details: &str, tap: &Tap) -> bool {
+        let Some(id) = tap.id else {
             return false;
         };
-        let Some(id) = id.filter(|id| self.event(*id).is_none()) else {
-            return false;
-        };
-        if self.timer(&events, kind).is_some() || self.just_ended(&events, kind) {
+        let handled = self.handled_tap(id);
+        if handled.is_some_and(|tap| tap.undone) {
             return false;
         }
-        let previous = self.journal.undoable;
-        self.journal.undoable = details.instant().then_some(Undoable {
-            event: id,
-            until: self.now + TimeDelta::seconds(UNDO_SECONDS),
-        });
-        let logged = self.start_segment(id, details);
+        if let Some(event) = self.entry_anywhere(id) {
+            let Some(end) = tap.end.filter(|_| event.running()) else {
+                return true;
+            };
+            // Its start arrived first.
+            self.now = end;
+            return !tap.expired && self.control(&format!("{prefix}/{id}/live/finish"));
+        }
+        if handled.is_some() {
+            return true;
+        }
+        let details = form_urlencoded::parse(details.as_bytes()).next();
+        let Some(details) = details.and_then(|(d, _)| serde_json::from_str::<Details>(&d).ok())
+        else {
+            return false;
+        };
+        let kind = details.kind();
+        if self.log_prefix(kind).as_deref() != Some(prefix) {
+            return false;
+        }
+        let events = self.events();
+        let end = tap.end.or(details.instant().then_some(tap.at));
+        let refused = tap.expired
+            || if end.is_some() {
+                // Already over, so newer entries do not matter. One at the same moment is a repeat.
+                events.iter().any(|e| {
+                    e.kind() == kind && (e.started_at - tap.at).abs() < TimeDelta::seconds(3)
+                })
+            } else {
+                last != newest(&events, kind).to_string()
+                    || self.timer(&events, kind).is_some()
+                    || self.just_ended(&events, kind)
+            };
+        if refused {
+            return false;
+        }
+        self.remember_tap(id, false);
+        let logged = self.start_segment(id, details, end);
         if !logged {
-            self.journal.undoable = previous;
+            self.journal.handled_taps.pop();
         }
         logged
     }
 
-    fn undo_logged(&mut self, command: &str) -> bool {
-        let Some(undoable) = self.journal.undoable.filter(|u| self.now <= u.until) else {
+    fn undo_tap(&mut self, scope: &str, kind: &str, id: &str, expired: bool) -> bool {
+        let Ok(id) = Id::parse_str(id) else {
             return false;
         };
-        let Some(event) = self.events().into_iter().find(|e| e.id == undoable.event) else {
-            return false;
-        };
-        let expected = self
-            .log_prefix(event.kind())
-            .map(|prefix| format!("{prefix}/{}/undo", event.id));
-        if expected.as_deref() != Some(command) || self.journal.blocked(event.id) {
+        let babies = self.journal.profile.iter().flat_map(|p| &p.my_babies);
+        if !babies
+            .into_iter()
+            .any(|baby| self.scope(baby).as_deref() == Some(scope))
+        {
             return false;
         }
-        self.journal.undoable = None;
-        self.journal
-            .queue(crate::journal::Change::Delete(event), self.now);
+        let event = self.entry_anywhere(id);
+        match self.handled_tap(id) {
+            Some(tap) if tap.undone => return true,
+            _ if expired => return false,
+            Some(tap) if self.now - tap.at > UNDO => return false,
+            // Not an entry that a widget on this device logged.
+            None if event.is_some() => return false,
+            _ => {}
+        }
+        if let Some(event) = event {
+            if self.control_scope(event.baby_id).as_deref() != Some(scope)
+                || event.kind().key() != kind
+                || !event.details.instant()
+                || self.journal.blocked(id)
+            {
+                return false;
+            }
+            self.journal
+                .queue(crate::journal::Change::Delete(event), self.now);
+        }
+        // Kept even when there is nothing to delete yet. The entry can still arrive.
+        self.remember_tap(id, true);
         self.toast = None;
         self.persist();
         true
     }
+
+    fn finish_tap(&mut self, command: &str, id: &str, tap: &Tap) -> bool {
+        if !tap.expired && self.control(command) {
+            return true;
+        }
+        let event = Id::parse_str(id)
+            .ok()
+            .and_then(|id| self.entry_anywhere(id));
+        event.is_some_and(|e| !e.running() && !self.journal.paused.contains(&e.id))
+    }
+
+    fn handled_tap(&self, entry: Id) -> Option<HandledTap> {
+        let taps = &self.journal.handled_taps;
+        taps.iter().find(|tap| tap.entry == entry).copied()
+    }
+
+    fn remember_tap(&mut self, entry: Id, undone: bool) {
+        let at = self.now;
+        let taps = &mut self.journal.handled_taps;
+        taps.retain(|tap| tap.entry != entry);
+        taps.push(HandledTap { entry, at, undone });
+        let extra = taps.len().saturating_sub(HANDLED_TAPS);
+        taps.drain(..extra);
+    }
+}
+
+fn newest(events: &[Event], kind: Kind) -> Id {
+    let newest = events.iter().find(|e| e.kind() == kind);
+    newest.map(|e| e.id).unwrap_or_default()
 }
 
 impl Action {
@@ -263,9 +344,7 @@ impl Action {
             variant: concise(details),
             running: running_name(kind).into(),
             instant: details.instant(),
-            last: None,
             start: None,
-            finish: None,
             undo: None,
             timer: None,
         }

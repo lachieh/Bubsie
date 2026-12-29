@@ -196,12 +196,25 @@ syncs they work from the copy the app last saved.
   The launcher lays out everything else, because it can give a widget less
   room than it reports.
 - A tap shows its result at once, then runs through the same job as the
-  tiles and notifications. If Bubsie refuses it, or a timer gets no reply
-  within 20 seconds, the widget goes back and says so.
+  tiles and notifications. Bubsie answers each tap by its ID, and the widget
+  shows any failure on the button itself. It never uses a toast, because
+  Android hides those when notifications are off.
+- A logged diaper, an Undo, or a timer finished before Bubsie answered has
+  been shown as done, so it holds however late, often or out of order it
+  arrives, for up to a day. The widget sends it again if Android loses the
+  job. A diaper is saved with the time of its tap, and an undone one never
+  comes back.
+- A timer start or a Done rolls back after 20 seconds without an answer.
+  Bubsie refuses it from 18 seconds, a limit the tap itself carries, so
+  "Not saved" stays true.
 - An alarm that never wakes the phone redraws Day stats about every five
   minutes. It also catches midnight and the evening theme change. A copy
-  that is 25 minutes old, or from yesterday, starts Bubsie in the background
-  to save a new one.
+  that is 25 minutes old, from yesterday or from another time zone starts
+  Bubsie in the background to save a new one.
+
+[WidgetPathTest.kt](android/src/test/kotlin/app/bubsie/mobile/WidgetPathTest.kt)
+sends taps as a launcher does and answers as Bubsie does, then reads what the
+widget shows. Add a case there for any new way a tap can fail.
 
 The layout tests compare every size with
 [widget-mockup.txt](android/src/test/resources/widget-mockup.txt), which

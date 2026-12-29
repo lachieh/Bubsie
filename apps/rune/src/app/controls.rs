@@ -1,6 +1,8 @@
 use super::State;
 #[cfg(any(target_os = "android", test))]
 use crate::journal::Change;
+#[cfg(any(target_os = "android", test))]
+use crate::model::Instant;
 use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
 #[cfg(any(target_os = "android", test))]
 use chrono::TimeDelta;
@@ -150,7 +152,7 @@ impl State {
                     ),
                     _ => Details::inferred(kind, &events),
                 };
-                return self.start_segment(Id::new_v4(), details);
+                return self.start_segment(Id::new_v4(), details, None);
             }
         }
         let Some(timers) = data["timers"].as_object() else {
@@ -170,12 +172,7 @@ impl State {
             else {
                 return false;
             };
-            let Some(event) = self.journal.recent.iter().find_map(|(baby, recent)| {
-                self.journal
-                    .visible(*baby, recent)
-                    .into_iter()
-                    .find(|e| e.id == id)
-            }) else {
+            let Some(event) = self.entry_anywhere(id) else {
                 return false;
             };
             if self.journal.blocked(id) {
@@ -243,6 +240,15 @@ impl State {
         false
     }
 
+    /// Any baby's entry. The selection can change while a command waits.
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn entry_anywhere(&self, id: Id) -> Option<Event> {
+        self.journal.recent.iter().find_map(|(baby, recent)| {
+            let events = self.journal.visible(*baby, recent);
+            events.into_iter().find(|e| e.id == id)
+        })
+    }
+
     /// Two quick taps are one entry.
     #[cfg(any(target_os = "android", test))]
     pub(super) fn just_ended(&self, events: &[Event], kind: Kind) -> bool {
@@ -252,7 +258,12 @@ impl State {
     }
 
     #[cfg(any(target_os = "android", test))]
-    pub(super) fn start_segment(&mut self, id: Id, details: Details) -> bool {
+    pub(super) fn start_segment(
+        &mut self,
+        id: Id,
+        details: Details,
+        ended: Option<Instant>,
+    ) -> bool {
         self.log(Event {
             version: None,
             logged_by_id: None,
@@ -260,7 +271,7 @@ impl State {
             id,
             baby_id: self.journal.selected.unwrap(),
             started_at: self.now,
-            ended_at: details.instant().then_some(self.now),
+            ended_at: ended.or(details.instant().then_some(self.now)),
             details,
         })
     }

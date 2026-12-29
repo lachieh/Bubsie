@@ -78,6 +78,9 @@ class HomeWidgetsTest {
             ))).toString()
     }
 
+    /** A diaper this widget logged. Bubsie saved it, or could not. */
+    private fun logged(saved: Boolean) = Tap("diaper", "secret-scope", Op.START, now, "tapped", "x", lasting = true, answer = saved)
+
     private fun themed(dark: Boolean, dpi: Int = context.resources.configuration.densityDpi): Context = context.createConfigurationContext(
         Configuration(context.resources.configuration).apply {
             densityDpi = dpi
@@ -88,7 +91,7 @@ class HomeWidgetsTest {
 
     private fun build(
         widget: HomeWidget, facts: String?, size: Pair<Int, Int>, category: Int = WIDGET_CATEGORY_HOME_SCREEN,
-        locked: Boolean = false, backdrop: Boolean = false, taps: Map<String, Tap> = emptyMap(), on: Context = context, now: Long = this.now,
+        locked: Boolean = false, backdrop: Boolean = false, taps: List<Tap> = emptyList(), on: Context = context, now: Long = this.now,
     ): RemoteViews {
         val hidden = !WidgetPolicy.showDetails(category, locked)
         val view = WidgetCore.view(facts, now, now, hidden)
@@ -126,9 +129,9 @@ class HomeWidgetsTest {
 
     @Test fun nothingPrivateReachesALockedKeyguardOrUnknownHost() = onMain {
         val saved = facts(baby = "River", asleep = true, pausedFeed = true)
-        val tap = Tap(Op.START, now, "tapped", "secret-scope/x", true, "secret-scope/undo", null)
-        for (widget in listOf(stats, starter)) for (size in listOf(349 to 124, 130 to 102)) {
-            val home = build(widget, saved, size, taps = mapOf("diaper" to tap))
+        val taps = listOf(true, false).map { answer -> listOf(logged(answer)) }
+        for (widget in listOf(stats, starter)) for (size in listOf(349 to 124, 130 to 102)) for (tap in taps) {
+            val home = build(widget, saved, size, taps = tap)
             val panel = lay(home, size)
             val descriptions = panel.all().mapNotNull { it.contentDescription?.toString() }.joinToString()
             assertTrue(descriptions, descriptions.contains("River"))
@@ -138,12 +141,12 @@ class HomeWidgetsTest {
             )) {
                 // A host may reuse the views that were showing details.
                 home.reapply(context, panel)
-                build(widget, saved, size, category, locked, taps = mapOf("diaper" to tap)).reapply(context, panel)
+                build(widget, saved, size, category, locked, taps = tap).reapply(context, panel)
                 lay(panel, size)
                 for (view in panel.all()) {
                     assertFalse(view is Chronometer)
                     val text = "${view.contentDescription} ${(view as? TextView)?.text}"
-                    for (secret in listOf("River", "18", "5h", "ago", "asleep", "Wet", "Bottle", "Breast", "Crib", "Logged", "Paused")) {
+                    for (secret in listOf("River", "18", "5h", "ago", "asleep", "Wet", "Bottle", "Breast", "Crib", "Logged", "Paused", "Not saved", "Still on")) {
                         assertFalse("$secret in $text", text.contains(secret))
                     }
                 }
@@ -224,11 +227,12 @@ class HomeWidgetsTest {
 
     @Test fun everyButtonIsAtLeast44dpWhereItsCardIs() = onMain {
         val touch = (44 * density).toInt()
-        for (size in starterSizes) {
-            val panel = lay(build(starter, facts(asleep = true, pausedFeed = true), size), size)
+        for (size in starterSizes) for (taps in listOf(emptyList(), listOf(logged(true)), listOf(logged(false)))) {
+            val panel = lay(build(starter, facts(asleep = true, pausedFeed = true), size, taps = taps), size)
             val card = panel.shown().first { it.id == R.id.card }
             val targets = panel.shown().filter { it.hasOnClickListeners() && it.id != android.R.id.background }.toList()
-            assertEquals("$size", 3, targets.size)
+            // Tapping anywhere on a failure clears it, as well as its button.
+            assertEquals("$size", if (taps.any { it.answer == false }) 4 else 3, targets.size)
             for (target in targets) {
                 assertTrue("$size ${target.width}", target.width >= minOf(touch, card.width) - 1)
                 assertTrue("$size ${target.height}", target.height >= minOf(touch, card.height) - 1)
@@ -249,7 +253,7 @@ class HomeWidgetsTest {
         fun clock(seen: Long): String {
             val view = WidgetCore.view(facts(asleep = true), now, seen, false)
             val frame = HomeWidgets.frame(context, view, SizeF(349f, 102f), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
-            return lay(starter.build(frame, false, emptyMap()), size).all().filterIsInstance<Chronometer>().single().text.toString()
+            return lay(starter.build(frame, false, emptyList()), size).all().filterIsInstance<Chronometer>().single().text.toString()
         }
         assertTrue(clock(now), clock(now).startsWith("1:24:0"))
         assertEquals("—", clock(now - 31 * 60_000L))
@@ -330,13 +334,13 @@ class HomeWidgetsTest {
             val on = themed(dark)
             val saved = facts(asleep = true, pausedFeed = true, dark = dark)
             val usual = facts(dark = dark)
-            val log = Tap(Op.START, now, "tapped", "x", true, "undo", null)
             val panels = statSizes.map { lay(build(stats, usual, it), it, on) } +
                 statSizes.take(5).map { lay(build(stats, saved, it, backdrop = true), it, on) } +
-                starterSizes.map { lay(build(starter, saved, it, taps = mapOf("diaper" to log)), it, on) } +
+                starterSizes.map { lay(build(starter, saved, it, taps = listOf(logged(true))), it, on) } +
+                starterSizes.map { lay(build(starter, usual, it, taps = listOf(logged(false))), it, on) } +
                 starterSizes.take(5).map { lay(build(starter, usual, it, backdrop = true), it, on) } +
                 listOf(lay(build(stats, usual, 276 to 102, locked = true), 276 to 102, on), lay(build(starter, usual, 276 to 102, locked = true), 276 to 102, on))
-            val sheet = createBitmap((1500 * density).toInt(), (1500 * density).toInt())
+            val sheet = createBitmap((1500 * density).toInt(), (2100 * density).toInt())
             val canvas = Canvas(sheet).apply { drawColor(if (dark) Color.rgb(74, 82, 76) else Color.rgb(163, 171, 155)) }
             var x = 0f
             var y = 0f
@@ -354,6 +358,28 @@ class HomeWidgetsTest {
             context.openFileOutput("widgets-${if (dark) "dark" else "light"}.png", Context.MODE_PRIVATE)
                 .use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+    }
+
+    /** Not an assertion. Saves a diaper and a timer that were not saved, at 4 by 1 and the narrowest sizes. */
+    @Test fun failureSheet() = onMain {
+        val sizes = listOf(349 to 102, 203 to 102, 130 to 102, 130 to 64, 203 to 220)
+        val sheet = createBitmap((1060 * density).toInt(), (480 * density).toInt())
+        val canvas = Canvas(sheet)
+        for ((row, dark) in listOf(false, true).withIndex()) {
+            canvas.save()
+            canvas.translate(0f, row * 240 * density)
+            canvas.clipRect(0f, 0f, sheet.width.toFloat(), 240 * density)
+            canvas.drawColor(if (dark) Color.rgb(28, 32, 30) else Color.rgb(163, 171, 155))
+            var x = 10 * density
+            val timer = Tap("sleep", "secret-scope", Op.FINISH, now - 60_000, ID, "x", lasting = false, answer = false)
+            for (size in sizes) {
+                val panel = lay(build(starter, facts(asleep = true, dark = dark), size, taps = listOf(logged(false), timer)), size, themed(dark))
+                canvas.drawBitmap(draw(panel), x, 10 * density, null)
+                x += panel.width + 10 * density
+            }
+            canvas.restore()
+        }
+        context.openFileOutput("widgets-failed.png", Context.MODE_PRIVATE).use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private companion object {

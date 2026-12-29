@@ -584,25 +584,33 @@ fn home_widget_taps_reach_the_server_once_and_undo_removes_only_their_entry() {
     let (kept, undone, nap) = (Id::new_v4(), Id::new_v4(), Id::new_v4());
     let first = tap(&state, 2, "start", kept);
     assert!(state.control(&first));
-    assert!(!state.control(&first));
+    assert!(state.control(&first));
     assert_eq!(sync(&mut state).len(), 1);
-    state.now += TimeDelta::seconds(10);
+    // Past the time an Undo is offered for the first one.
+    state.now += TimeDelta::seconds(11);
     let second = tap(&state, 2, "start", undone);
     let undo = tap(&state, 2, "undo", undone);
-    let old = tap(&state, 2, "undo", kept);
     assert!(state.control(&second));
     assert_eq!(sync(&mut state).len(), 2);
-    assert!(!state.control(&old));
+    assert!(!state.control(&tap(&state, 2, "undo", kept)));
     assert!(state.control(&undo));
-    assert!(!state.control(&undo));
-    let finish = tap(&state, 1, "finish", nap);
+    assert_eq!(sync(&mut state).len(), 1);
+    // Android runs the first job again, after the server has deleted its entry.
+    assert!(!state.control(&second));
+    assert_eq!(sync(&mut state).len(), 1);
+    // Undone before it ever arrived.
+    let early = Id::new_v4();
+    let third = tap(&state, 2, "start", early);
+    assert!(state.control(&tap(&state, 2, "undo", early)));
+    state.now += TimeDelta::seconds(3);
+    assert!(!state.control(&third));
+    assert_eq!(sync(&mut state).len(), 1);
+    // Finished before it ever arrived, and held back until now.
     let start = tap(&state, 1, "start", nap);
+    let end = (state.now + TimeDelta::seconds(5)).timestamp_millis();
+    state.now += TimeDelta::seconds(12);
+    assert!(state.control(&format!("{start}&end={end}")));
     assert!(state.control(&start));
-    state.now += TimeDelta::seconds(5);
-    assert!(state.control(&finish.replace(
-        &format!("at={}", state.now.timestamp_millis() - 5000),
-        &format!("at={}", state.now.timestamp_millis()),
-    )));
     let events = sync(&mut state);
     let ids: Vec<_> = events.iter().map(|e| e.id).collect();
     assert_eq!(ids, [nap, kept]);

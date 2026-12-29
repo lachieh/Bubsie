@@ -543,15 +543,22 @@ impl State {
             self.cancel_station_note();
             if !family {
                 self.root(Page::Family);
+            } else if self.journal.prefs.station {
+                self.root(Page::Station);
             } else if self.journal.selected.is_none() {
-                self.root(Page::Family);
-                self.baby_form(None);
-            } else {
-                self.root(if self.journal.prefs.station {
-                    Page::Station
+                if self
+                    .journal
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| !p.archived_babies.is_empty())
+                {
+                    self.root(Page::Settings);
                 } else {
-                    Page::Home
-                });
+                    self.root(Page::Family);
+                    self.baby_form(None);
+                }
+            } else {
+                self.root(Page::Home);
             }
             if let Some(code) = self.join.take()
                 && !family
@@ -879,6 +886,10 @@ impl State {
                 } else {
                     self.toast("Another link is on its way", None);
                 }
+            }
+            Archive(..) => {
+                self.root(Page::Loading);
+                self.enqueue(Profile);
             }
             CreateHousehold | Join(_) => {
                 self.join = None;

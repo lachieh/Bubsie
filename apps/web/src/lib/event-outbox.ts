@@ -16,6 +16,7 @@
 export type SyncState = "pending" | "failed";
 
 export interface BabyEvent {
+  babyId?: string;
   id: string;
   type: string;
   startedAt: string;

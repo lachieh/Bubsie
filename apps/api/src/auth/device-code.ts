@@ -202,6 +202,6 @@ export const pollDeviceCode = async (
 
   if (!user) return { status: "expired" };
 
-  const tokens = await issueAuthTokens(user);
+  const tokens = await issueAuthTokens(user, db, false);
   return { status: "approved", ...tokens, user };
 };

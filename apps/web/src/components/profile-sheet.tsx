@@ -12,6 +12,7 @@ import { useMeasurementUnit } from "@/lib/use-measurement-unit";
 import { useVolumeUnit } from "@/lib/use-volume-unit";
 
 import { AddDeviceSheet } from "./add-device-sheet";
+import { ChildArchive } from "./child-archive";
 import { EditBabySheet } from "./edit-baby-sheet";
 import { PasskeysSheet } from "./passkeys-sheet";
 import { Sheet } from "./sheet";
@@ -82,6 +83,7 @@ const PROFILE_QUERY = `
   query ProfileData {
     me { id email name }
     myHousehold { id inviteCode }
+    archivedBabies { id name } canManageBabies
     myBabies { id name birthDate birthWeightG gender }
     householdMembers { id email name }
   }
@@ -732,6 +734,9 @@ export const ProfileSheet = ({
   >({});
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [removed, setRemoved] = useState<{ id: string; name: string }[] | null>(
+    null
+  );
   const [editingBaby, setEditingBaby] = useState<BabyInfo | null>(null);
   const [editBabyOpen, setEditBabyOpen] = useState(false);
   const [addDeviceOpen, setAddDeviceOpen] = useState(false);
@@ -747,6 +752,8 @@ export const ProfileSheet = ({
         const data = await gqlRequest<{
           householdMembers: UserInfo[];
           me: UserInfo;
+          archivedBabies: { id: string; name: string }[];
+          canManageBabies: boolean;
           myBabies: BabyInfo[];
           myHousehold: HouseholdInfo;
         }>(PROFILE_QUERY);
@@ -754,6 +761,7 @@ export const ProfileSheet = ({
         setMe(data.me);
         setHousehold(data.myHousehold);
         setBabies(data.myBabies);
+        setRemoved(data.canManageBabies ? data.archivedBabies : null);
         setMembers(data.householdMembers);
 
         // Fetch latest measurement for each baby
@@ -853,20 +861,23 @@ export const ProfileSheet = ({
             <div className="h-8 w-8 animate-breathe rounded-full bg-primary-200" />
           </div>
         ) : (
-          <ProfileContent
-            me={me}
-            household={household}
-            babies={babies}
-            members={members}
-            latestWeights={latestWeights}
-            copied={copied}
-            onAddDevice={handleAddDeviceOpen}
-            onEditBaby={handleEditBaby}
-            onManagePasskeys={handlePasskeysOpen}
-            onShare={handleShareLink}
-            onSignOut={handleSignOut}
-            onUseAsStation={handleUseAsStation}
-          />
+          <>
+            <ProfileContent
+              me={me}
+              household={household}
+              babies={babies}
+              members={members}
+              latestWeights={latestWeights}
+              copied={copied}
+              onAddDevice={handleAddDeviceOpen}
+              onEditBaby={handleEditBaby}
+              onManagePasskeys={handlePasskeysOpen}
+              onShare={handleShareLink}
+              onSignOut={handleSignOut}
+              onUseAsStation={handleUseAsStation}
+            />
+            {removed && <ChildArchive active={babies} removed={removed} />}
+          </>
         )}
       </Sheet>
 

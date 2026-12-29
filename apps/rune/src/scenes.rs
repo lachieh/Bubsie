@@ -258,6 +258,8 @@ pub fn today(s: &mut State) {
             id: Id::from_u128(1),
             invite_code: "sunnyday".into(),
         }),
+        archived_babies: vec![],
+        can_manage_babies: true,
         my_babies: vec![Baby {
             id: baby_id,
             name: "Olive".into(),

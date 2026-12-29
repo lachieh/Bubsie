@@ -36,6 +36,7 @@ pub enum History {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirm {
     Account,
+    Archive(Id),
     Passkey(Id),
     SignOut,
 }
@@ -727,6 +728,16 @@ impl State {
                     self.submit(Request::DeleteAccount(
                         self.fields.get("deletion").to_owned(),
                     ));
+                }
+            }
+            Confirm::Archive(id) => {
+                if let Some(baby) = self
+                    .journal
+                    .profile
+                    .as_ref()
+                    .and_then(|p| p.my_babies.iter().find(|b| b.id == id))
+                {
+                    self.submit(Request::Archive(id, baby.name.clone(), true));
                 }
             }
             Confirm::Passkey(id) => self.submit(Request::Revoke(id)),

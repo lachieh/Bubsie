@@ -21,6 +21,8 @@ const REDIRECT_STATE: &str = "query($code:String!){deviceCodeRedirect(code:$code
 const PROFILE: &str = "query {
     me {id email name}
     myHousehold {id inviteCode}
+    canManageBabies
+    archivedBabies {id name birthDate birthWeightG gender}
     myBabies {id name birthDate birthWeightG gender}
     householdMembers {id name email}
 }";

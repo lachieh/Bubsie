@@ -100,6 +100,7 @@ pub enum Request {
     CreateHousehold,
     Join(String),
     Invite(String),
+    Archive(Id, String, bool),
     SaveBaby {
         id: Option<Id>,
         fields: Value,
@@ -768,6 +769,13 @@ impl Api {
                     result = self.authorized(LEGACY_INVITE, vars).await;
                 }
                 if result?["invitePartner"] != true {
+                    return Err(BAD_REPLY);
+                }
+                Ok(Reply::Ok)
+            }
+            Archive(id, name, archived) => {
+                let result = self.authorized("mutation($id:String!,$name:String!,$archived:Boolean!){setBabyArchived(id:$id,name:$name,archived:$archived)}",json!({"id":id,"name":name,"archived":archived})).await?;
+                if result["setBabyArchived"] != true {
                     return Err(BAD_REPLY);
                 }
                 Ok(Reply::Ok)

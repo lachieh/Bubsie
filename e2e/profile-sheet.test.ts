@@ -142,3 +142,35 @@ test.describe("Profile sheet — overflow handling", () => {
     await expect(sheet).toBeInViewport({ ratio: 1 });
   });
 });
+
+test("remove and restore the last child from Settings", async ({
+  page,
+  signInWithMagicLink,
+  testEmail,
+}, testInfo) => {
+  await signInWithMagicLink(testEmail);
+  const token = await page.evaluate(() => localStorage.getItem("bubsie_token"));
+  if (!token) throw new Error("No token after sign-in");
+  await provisionBaby(token);
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const remove = page.getByRole("button", { name: "Remove Test Baby" });
+  await remove.click();
+  const dialog = page.getByRole("alertdialog", { name: "Remove Test Baby?" });
+  await expect(dialog).toContainText("History and measurements are saved");
+  await dialog.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("confirm.png") });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await remove.click();
+  await dialog.getByRole("button", { name: "Remove Test Baby" }).click();
+  const restore = page.getByRole("button", { name: "Restore Test Baby" });
+  await expect(restore).toBeVisible({ timeout: 15000 });
+  await page.screenshot({ path: testInfo.outputPath("removed.png") });
+  await restore.click();
+  await expect(
+    page.getByRole("heading", { name: "Log Activity" })
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(remove).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("restored.png") });
+});

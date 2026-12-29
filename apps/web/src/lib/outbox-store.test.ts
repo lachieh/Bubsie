@@ -156,6 +156,25 @@ describe("outbox store", () => {
     api.answer = null;
   });
 
+  it("keeps removed child creates separate while another child syncs", async () => {
+    sent.length = 0;
+    const store = await loadStore({ local: fakeStorage() });
+    for (const babyId of ["removed", "active"]) {
+      store.dispatchOutbox({
+        type: "create",
+        event: { ...pendingEntry(babyId).event, babyId },
+      });
+    }
+    store.setOutboxBaby("active");
+    await settle();
+    expect(sent.map((v) => v.babyId)).toStrictEqual(["active"]);
+    expect(store.getOutboxState().outbox.removed.event.babyId).toBe("removed");
+    store.setOutboxBaby("removed");
+    await settle();
+    expect(sent.map((v) => v.babyId)).toStrictEqual(["active", "removed"]);
+    sent.length = 0;
+  });
+
   describe("adopting a closed tab's outbox", () => {
     it("keeps the closed tab's copy when this tab cannot store it", async () => {
       const local = fakeStorage((key) => !key.endsWith(":dead"));

@@ -26,6 +26,10 @@ pub struct Household {
 pub struct Profile {
     pub me: User,
     pub my_household: Option<Household>,
+    #[serde(default)]
+    pub archived_babies: Vec<Baby>,
+    #[serde(default)]
+    pub can_manage_babies: bool,
     pub my_babies: Vec<Baby>,
     pub household_members: Vec<User>,
 }

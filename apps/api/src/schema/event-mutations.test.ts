@@ -94,7 +94,13 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
     const yoga = createApiYoga(({ request }) => {
       const sub = request.headers.get("x-user");
       return Promise.resolve({
-        currentUser: sub ? { email: "", sub } : null,
+        currentUser: sub
+          ? {
+              caregiver: !sub.startsWith("station-"),
+              email: "",
+              sub: sub.replace("station-", ""),
+            }
+          : null,
         db,
       });
     });
@@ -301,5 +307,46 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       expect(errors[0]?.message).toBe("Unexpected error.");
       expect(errors[0]?.extensions?.code).toBe("INTERNAL_SERVER_ERROR");
     });
+  });
+
+  it("archives for both caregivers, stops timers and protects history until restored", async () => {
+    const family = await createFamily(randomUUID().slice(0, 8));
+    const { babyId: id, parent, partner } = family;
+    const mutation =
+      'mutation($id:String!,$archived:Boolean!){setBabyArchived(id:$id,name:"Test",archived:$archived)}';
+    const variables = { id, archived: true };
+    const timer = await logFeed({ babyId: id, user: parent });
+    for (const user of [null, neighbours.parent, `station-${parent}`]) {
+      const denied = await errorsOf(mutation, variables, user);
+      expect(denied.errors).toHaveLength(1);
+    }
+    await Promise.allSettled([
+      logFeed({ babyId: id, user: parent }),
+      run(mutation, variables, partner),
+    ]);
+    const list = "query {myBabies{id} archivedBabies{id}}";
+    await expect(run(list, {}, parent)).resolves.toStrictEqual({
+      myBabies: [],
+      archivedBabies: [{ id }],
+    });
+    const logs = await db.select().from(events).where(eq(events.babyId, id));
+    expect(logs.every((e) => e.endedAt !== null)).toBeTruthy();
+    for (const query of [UPDATE_EVENT, DELETE_EVENT]) {
+      const blocked = await errorsOf(query, { id: timer.id }, parent);
+      expect(blocked.errors[0]?.extensions?.code).toBe("REFUSED");
+    }
+    await expect(logFeed({ babyId: id, user: parent })).rejects.toThrow(
+      "Baby not found in household"
+    );
+    await run(mutation, { id, archived: false }, parent);
+    await expect(run(list, {}, partner)).resolves.toStrictEqual({
+      myBabies: [{ id }],
+      archivedBabies: [],
+    });
+    const [restored] = await db
+      .select()
+      .from(events)
+      .where(eq(events.id, timer.id));
+    expect(restored.endedAt).toBeTruthy();
   });
 });

@@ -216,3 +216,30 @@ again after changing the shared app.
 ## License
 
 [MIT](LICENSE)
+
+### Removing and restoring a child
+
+In Settings, choose **Remove** beside the child's name. Confirm the name to
+stop running timers and hide the child for both caregivers. Restore from
+**Removed children** in Settings or from setup after removing the last child.
+Restoration keeps the original ID, logs and measurements. Stopped timers stay
+stopped. Account deletion still follows its separate retention rules.
+
+Deploy the database migration and API before the clients. Both household
+members have equal rights. Magic-link and passkey sign-ins grant management
+access. Device-code sessions and sessions issued before the migration lack
+that grant even after refresh. Sign in again as a caregiver to enable it.
+Switching a signed-in caregiver's display to station mode hides controls but
+does not change their credential. Pair shared devices with a device code.
+
+Clients refresh household membership on foreground and periodic refresh.
+Offline devices may show stale data until reconnecting. Child-bound queued
+writes stay on the device while a child is absent. Review failed entries after
+restoring. Sync before signing out or clearing app data. Pre-upgrade web creates
+without a child ID should be synced before upgrading.
+
+MCP summaries and assistant tools use the active child list and the same
+server-side access checks. Widgets, notifications, Live Activities and voice
+shortcuts must reconcile against that list on refresh, clear removed IDs and
+stop displaying timers. Never redirect a saved action to another child.
+There is no push invalidation for disconnected devices in this release.

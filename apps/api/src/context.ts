@@ -27,7 +27,9 @@ export const createContext = async (
         .from(users)
         .where(eq(users.id, verified.sub))
         .limit(1);
-      currentUser = active ?? null;
+      currentUser = active
+        ? { ...active, caregiver: verified.caregiver }
+        : null;
     }
   }
 

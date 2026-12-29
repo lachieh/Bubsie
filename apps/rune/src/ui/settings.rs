@@ -342,6 +342,28 @@ fn profile(s: &State, p: Paint) -> El {
     );
     for baby in &profile.my_babies {
         babies = babies.child(baby_row(s, p, baby, multiple));
+        if profile.can_manage_babies && !s.journal.prefs.station {
+            let id = baby.id;
+            babies = babies.child(
+                p.link(&format!("remove-{id}"), &format!("Remove {}", baby.name))
+                    .on_press(move |s: &mut State| s.open(Page::Confirm(Confirm::Archive(id)))),
+            );
+        }
+    }
+    if profile.can_manage_babies && !s.journal.prefs.station && !profile.archived_babies.is_empty()
+    {
+        babies = babies.child(heading(p, "Removed children"));
+        for baby in &profile.archived_babies {
+            let id = baby.id;
+            let name = baby.name.clone();
+            babies = babies.child(
+                p.link(&format!("restore-{id}"), &format!("Restore {name}"))
+                    .disable_if(s.busy())
+                    .on_press(move |s: &mut State| {
+                        s.submit(crate::api::Request::Archive(id, name.clone(), false))
+                    }),
+            );
+        }
     }
     let mut page = stack()
         .gap(20.)
@@ -778,6 +800,21 @@ fn confirm(s: &State, p: Paint, action: Confirm) -> El {
             "Your family’s saved logs will be here when you sign back in.",
             "Sign out",
         ),
+        Confirm::Archive(id) => {
+            let Some(baby) = s
+                .journal
+                .profile
+                .as_ref()
+                .and_then(|p| p.my_babies.iter().find(|b| b.id == id))
+            else {
+                return p.help("This child is no longer active.");
+            };
+            account_detail = format!(
+                "Remove {} for everyone in your family? Running timers will stop. History and measurements are saved. You can restore this child in Settings.",
+                baby.name
+            );
+            ("Remove child?", account_detail.as_str(), "Remove child")
+        }
         Confirm::Passkey(_) => (
             "Remove this passkey?",
             "You’ll still be able to sign in by email.",

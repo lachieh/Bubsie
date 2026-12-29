@@ -630,3 +630,20 @@ fn newly_added_baby_receives_pending_history_link_after_onboarding() {
     assert_eq!(s.page, Page::History);
     assert_eq!(s.day, Some("2026-10-01".parse().unwrap()));
 }
+
+#[test]
+fn removing_the_last_child_opens_restore_and_restoring_reselects_it() {
+    let mut s = signed_in();
+    let mut profile = s.journal.profile.clone().unwrap();
+    let baby = profile.my_babies.remove(0);
+    profile.archived_babies.push(baby.clone());
+    reply(&mut s, Request::Profile, Reply::Profile(profile.clone()));
+    assert_eq!(s.journal.selected, None);
+    assert_eq!(s.page, Page::Settings);
+    assert!(!s.journal.recent.contains_key(&baby.id));
+    profile.archived_babies.clear();
+    profile.my_babies.push(baby.clone());
+    reply(&mut s, Request::Profile, Reply::Profile(profile));
+    assert_eq!(s.page, Page::Home);
+    assert_eq!(s.journal.selected, Some(baby.id));
+}

@@ -16,7 +16,9 @@ stays put, and Save and Delete remain visible while you type.
 
 Running timers stay visible even after 100 newer entries. Self-hosted
 installations should update the API before the web and mobile apps so
-the new clients can request older timers with `includeRunning`.
+the new clients can request older timers with `includeRunning`. An
+app that reaches an older API keeps new logs on the device until the
+server is updated.
 
 Add a shared privacy policy and email-confirmed account deletion in the
 apps and at `/privacy` and `/account/delete`. Deleting a caregiver removes

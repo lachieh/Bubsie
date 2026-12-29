@@ -503,6 +503,40 @@ fn quick_log_waits_for_the_correct_baby_and_recovers_offline() {
 }
 
 #[test]
+fn an_older_server_holds_new_logs_until_it_is_updated() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    s.quick(Kind::Diaper);
+    let op = s.journal.outbox[0].clone();
+    let diaper = op.change.event().clone();
+    for request in [
+        Request::Write(Box::new(op.clone()), s.now),
+        Request::Recent(baby),
+        Request::Profile,
+    ] {
+        s.failed(request, Error::Outdated);
+    }
+    assert!(s.outdated && s.ready());
+    assert_eq!(s.error, None);
+    assert!(s.replay_pending());
+    assert!(s.events().contains(&diaper));
+    let held = &s.journal.outbox[0];
+    assert!(held.id == op.id && held.error.is_none() && held.due > s.now);
+
+    // Retry sends the same operation once the server knows it.
+    s.retry(None);
+    let sent = s.journal.ready(s.now).unwrap().clone();
+    assert_eq!(sent.id, op.id);
+    let saved = crate::model::Event {
+        version: Some(1),
+        ..diaper
+    };
+    let request = Request::Write(Box::new(sent), s.now);
+    reply(&mut s, request, Reply::Written(Some(saved)));
+    assert!(s.journal.outbox.is_empty());
+}
+
+#[test]
 fn a_late_save_after_expiry_keeps_work_private_until_the_newest_revision_is_safe() {
     let mut s = signed_in();
     s.quick(Kind::Diaper);

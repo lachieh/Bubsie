@@ -301,6 +301,8 @@ without these associations.
 ## Offline storage and testing
 
 Apply the event sync migration and deploy the API before upgrading the apps.
+An app that is newer than its server keeps new logs on the device and says
+the server needs an update. They sync once the API is deployed.
 The iOS app and widget profiles both need the `group.app.bubsie.mobile`
 App Group. Extensions pass scoped actions to the host. Only the host holds
 the journal and credentials. Android jobs and iOS background refresh request

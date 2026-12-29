@@ -1,7 +1,14 @@
 use chrono::TimeDelta;
 use rune::{BackGestureEvent, Env, Key, Runtime, TouchPhase, a11y::Action};
 
-use crate::{State, app::Page, model::Kind, scenes, ui};
+use crate::{
+    State,
+    app::Page,
+    model::Kind,
+    scenes,
+    storage::{Owner, Server},
+    ui,
+};
 
 fn screen(width: f32, height: f32, scene: fn(&mut State)) -> Runtime<State> {
     let mut state = State::default();
@@ -945,6 +952,31 @@ fn sync_status_fits_between_the_edit_title_and_close_button() {
     check(&mut rt, "Not saved");
     rt.update(|s, _| s.journal.reject(id, "SYNC_CONFLICT"));
     check(&mut rt, "Sync conflict");
+}
+
+#[test]
+fn an_outdated_server_is_explained_beside_retry_on_a_small_phone() {
+    let mut rt = screen(320., 568., |s| {
+        scenes::today(s);
+        s.owner = Some(Owner {
+            server: Server {
+                web: s.web.clone(),
+                api: s.web.clone(),
+            },
+            user: s.journal.profile.as_ref().unwrap().me.id,
+        });
+        s.outdated = true;
+    });
+    let retry = rt.find_by_role("button", "Retry").unwrap().rect;
+    let status = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("Server needs an update · Logs will sync after."))
+        .unwrap();
+    assert!(!status.text_cut && status.rect[0] + status.rect[2] <= retry[0]);
+    rt.update(|s, _| s.outdated = false);
+    rt.frame(0.1);
+    assert!(rt.find_by_role("button", "Retry").is_err());
 }
 
 #[test]

@@ -14,19 +14,19 @@ const LOG_EVENT = `
   mutation LogEvent(
     $id: String
     $babyId: String!
-    $createdAt: String
+    $queuedMs: Float
     $startedAt: String
     $feedMeta: FeedMetadataInput
   ) {
     logEvent(
       id: $id
       babyId: $babyId
-      createdAt: $createdAt
+      queuedMs: $queuedMs
       type: feed
       startedAt: $startedAt
       feedMeta: $feedMeta
     ) {
-      id createdAt endedAt metadata
+      id createdAt startedAt endedAt metadata
     }
   }
 `;
@@ -187,21 +187,43 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
   const rowsWithId = (id: string) =>
     db.select().from(events).where(eq(events.id, id));
 
-  it("keeps the original offline creation time through a retry", async () => {
-    const createdAt = "2025-01-01T02:00:00.000Z";
+  it("dates a quick log from the server clock minus its time offline", async () => {
+    const queuedMs = 4 * 60 * 60 * 1000;
     const variables = {
       babyId: home.babyId,
-      createdAt,
       feedMeta: { method: "breast", side: "left" },
       id: randomUUID(),
-      startedAt: "2025-01-01T01:00:00.000Z",
+      queuedMs,
+    };
+    const earliest = Date.now() - queuedMs;
+    const first = await run(LOG_EVENT, variables);
+    const latest = Date.now() - queuedMs;
+    const [row] = await rowsWithId(variables.id);
+    expect(row.createdAt.getTime()).toBeGreaterThanOrEqual(earliest);
+    expect(row.createdAt.getTime()).toBeLessThanOrEqual(latest);
+    expect(row.startedAt).toStrictEqual(row.createdAt);
+    await expect(
+      run(LOG_EVENT, { ...variables, queuedMs: 0 })
+    ).resolves.toStrictEqual(first);
+  });
+
+  it("keeps an explicit feed time separate from when it was logged", async () => {
+    const startedAt = "2025-01-01T01:00:00.000Z";
+    const variables = {
+      babyId: home.babyId,
+      feedMeta: { method: "breast", side: "left" },
+      id: randomUUID(),
+      queuedMs: 0,
+      startedAt,
     };
     await expect(run(LOG_EVENT, variables)).resolves.toMatchObject({
-      logEvent: { createdAt },
+      logEvent: { startedAt },
     });
-    await expect(
-      run(LOG_EVENT, { ...variables, createdAt: "2025-01-01T06:00:00.000Z" })
-    ).resolves.toMatchObject({ logEvent: { createdAt } });
+    const { errors } = await errorsOf(LOG_EVENT, {
+      ...variables,
+      queuedMs: -1,
+    });
+    expect(errors).toHaveLength(1);
   });
 
   it("stores a create under the id the client chose", async () => {

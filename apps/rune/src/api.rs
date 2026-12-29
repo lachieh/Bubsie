@@ -796,16 +796,19 @@ impl Api {
                     Change::Edit { .. } => (EDIT, "updateEvent"),
                     Change::Delete(_) => (DELETE, "deleteEvent"),
                 };
-                let mut value = match self.authorized(query, pending.change.variables()).await {
+                let mut value = match self
+                    .authorized(query, pending.change.sync_variables(chrono::Utc::now()))
+                    .await
+                {
                     Err(Error::Validation(message))
                         if key == "logEvent"
                             && message.starts_with(
-                                "Unknown argument \"createdAt\" on field \"Mutation.logEvent\"",
+                                "Unknown argument \"queuedMs\" on field \"Mutation.logEvent\"",
                             ) =>
                     {
                         let legacy = CREATE
-                            .replace("$createdAt:String,", "")
-                            .replace("createdAt:$createdAt,", "");
+                            .replace("$queuedMs:Float,", "")
+                            .replace("queuedMs:$queuedMs,", "");
                         self.authorized(&legacy, pending.change.variables()).await?
                     }
                     result => result?,

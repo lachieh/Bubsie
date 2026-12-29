@@ -457,6 +457,22 @@ fn server_clock_skew_never_redirects_undo_to_an_older_entry() {
         .total,
         1
     );
-    let vars = crate::journal::Change::Create(entries[1].clone()).variables();
-    assert_eq!(vars["createdAt"], json!(entries[1].created_at));
+}
+
+#[test]
+fn quick_logs_send_elapsed_queue_time_and_preserve_explicit_start_times() {
+    use crate::journal::Change;
+    for time in ["2026-03-08T11:55:00Z", "2026-03-08T12:02:00Z"] {
+        let mut quick = event(7, time, MIXED);
+        quick.ended_at = Some(at(time));
+        let send = at(time) + TimeDelta::hours(4);
+        let change = Change::Create(quick.clone());
+        let vars = change.sync_variables(send);
+        assert_eq!(vars["queuedMs"], 14_400_000);
+        assert!(vars["startedAt"].is_null());
+        assert_eq!(change.variables()["startedAt"], json!(at(time)));
+        quick.started_at -= TimeDelta::hours(1);
+        let explicit = Change::Create(quick.clone()).sync_variables(send);
+        assert_eq!(explicit["startedAt"], json!(quick.started_at));
+    }
 }

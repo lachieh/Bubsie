@@ -1,5 +1,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/day_stats"
+    android:previewLayout="@layout/day_stats_preview"
+    android:previewImage="@drawable/day_stats_preview"
     android:configure="app.bubsie.mobile.WidgetSettings"
     android:widgetFeatures="reconfigurable|configuration_optional"
     android:description="@string/stats_description"

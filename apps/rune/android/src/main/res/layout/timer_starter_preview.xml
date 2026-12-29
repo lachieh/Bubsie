@@ -1,0 +1,4 @@
+<!-- HomeWidgetsTest draws this picture with the widget itself and checks that it is current. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:src="@drawable/timer_starter_preview" android:scaleType="fitCenter" android:importantForAccessibility="no"/>

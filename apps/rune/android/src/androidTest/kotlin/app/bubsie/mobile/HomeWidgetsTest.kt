@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
 import android.util.SizeF
 import android.view.View
 import android.view.View.MeasureSpec
@@ -30,7 +31,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.Instant
-import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Applies the same RemoteViews a launcher gets, at the approved mockup's sizes. */
@@ -45,9 +48,10 @@ class HomeWidgetsTest {
     private val statSizes = listOf(349 to 140, 349 to 102, 276 to 102, 203 to 102, 130 to 102, 130 to 338, 130 to 220, 130 to 160, 90 to 64)
     private val starterSizes = listOf(349 to 102, 276 to 102, 203 to 102, 130 to 102, 130 to 338, 130 to 220, 203 to 220, 203 to 64, 130 to 64)
 
-    private fun minutesAgo(minutes: Int) = now - minutes * 60_000L
-
-    private fun facts(baby: String? = null, asleep: Boolean = false, pausedFeed: Boolean = false): String {
+    private fun facts(
+        baby: String? = null, asleep: Boolean = false, pausedFeed: Boolean = false, dark: Boolean = false, now: Long = this.now,
+    ): String {
+        fun minutesAgo(minutes: Int) = now - minutes * 60_000L
         fun time(minutes: Int) = Instant.ofEpochMilli(minutesAgo(minutes)).toString()
         fun stat(kind: String, title: String, value: String, started: Int, ended: Int?, detail: String) = JSONObject()
             .put("kind", kind).put("title", title).put("value", value).put("finished_sleep_ms", 20_400_000L)
@@ -60,8 +64,8 @@ class HomeWidgetsTest {
             .put("timer", timer ?: JSONObject.NULL)
         fun timer(minutes: Int, seconds: Long?) = JSONObject().put("id", ID).put("started", minutesAgo(minutes))
             .put("elapsed_seconds", seconds ?: JSONObject.NULL).put("finish", "secret-scope/finish")
-        return JSONObject().put("scope", "secret-scope").put("clock_offset_ms", 0).put("day", LocalDate.now().toString())
-            .put("theme", "Light").put("baby", baby ?: JSONObject.NULL)
+        return JSONObject().put("scope", "secret-scope").put("clock_offset_ms", 0).put("day", Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString())
+            .put("theme", if (dark) "Dark" else "Light").put("baby", baby ?: JSONObject.NULL)
             .put("stats", JSONArray(listOf(
                 stat("feed", "Fed", "18 oz", 80, 62, "4 oz · Bottle"),
                 stat("sleep", "Sleep", "5h 40m", 135, if (asleep) null else 85, if (asleep) "" else "slept 50m"),
@@ -74,8 +78,9 @@ class HomeWidgetsTest {
             ))).toString()
     }
 
-    private fun themed(dark: Boolean): Context = context.createConfigurationContext(
+    private fun themed(dark: Boolean, dpi: Int = context.resources.configuration.densityDpi): Context = context.createConfigurationContext(
         Configuration(context.resources.configuration).apply {
+            densityDpi = dpi
             uiMode = uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or
                 if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         }
@@ -83,21 +88,21 @@ class HomeWidgetsTest {
 
     private fun build(
         widget: HomeWidget, facts: String?, size: Pair<Int, Int>, category: Int = WIDGET_CATEGORY_HOME_SCREEN,
-        locked: Boolean = false, backdrop: Boolean = false, taps: Map<String, Tap> = emptyMap(),
+        locked: Boolean = false, backdrop: Boolean = false, taps: Map<String, Tap> = emptyMap(), on: Context = context, now: Long = this.now,
     ): RemoteViews {
         val hidden = !WidgetPolicy.showDetails(category, locked)
         val view = WidgetCore.view(facts, now, now, hidden)
-        val frame = HomeWidgets.frame(context, view, SizeF(size.first.toFloat(), size.second.toFloat()), locked, category, 1)
+        val frame = HomeWidgets.frame(on, view, SizeF(size.first.toFloat(), size.second.toFloat()), locked, category, 1)
         return if (widget is DayStatsWidget) widget.build(frame, 1, backdrop, 0, 0) else starter.build(frame, backdrop, taps)
     }
 
     private fun lay(views: RemoteViews, size: Pair<Int, Int>, on: Context = context): View {
         val panel = views.apply(on, FrameLayout(on))
-        lay(panel, size)
+        lay(panel, size, on.resources.displayMetrics.density)
         return panel
     }
 
-    private fun lay(panel: View, size: Pair<Int, Int>) {
+    private fun lay(panel: View, size: Pair<Int, Int>, density: Float = this.density) {
         val width = (size.first * density).roundToInt()
         val height = (size.second * density).roundToInt()
         panel.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
@@ -272,12 +277,45 @@ class HomeWidgetsTest {
         assertTrue(HomeWidgets.store(context).all.keys.none { it.endsWith("-9002") || it.endsWith("-9003") })
     }
 
+    /**
+     * The widget picker cannot run the widget, so it shows a saved picture of one with made-up data.
+     * When a design change fails this, copy the new pictures from the app's files directory.
+     */
+    @Test fun pickerPreviewsShowTheWidgetsAsTheyAreNow() = onMain {
+        val size = 349 to 102
+        // The blobs take turns at each shape, so draw the same day every time.
+        val now = LocalDateTime.of(2026, 12, 29, 15, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val stale = mutableListOf<String>()
+        for (dark in listOf(false, true)) for (widget in listOf(stats, starter)) {
+            val name = if (widget is DayStatsWidget) "day_stats_preview" else "timer_starter_preview"
+            val on = themed(dark, dpi = 320)
+            val saved = facts(asleep = widget is TimerStarterWidget, dark = dark, now = now)
+            val panel = lay(build(widget, saved, size, on = on, now = now), size, on)
+            panel.all().filterIsInstance<Chronometer>().forEach { it.stop(); it.text = "24:18" }
+            lay(panel, size, 2f)
+            val drawn = draw(panel)
+            context.openFileOutput("$name-${if (dark) "night" else "day"}.webp", Context.MODE_PRIVATE)
+                .use { drawn.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }
+            val id = if (widget is DayStatsWidget) R.drawable.day_stats_preview else R.drawable.timer_starter_preview
+            val kept = (on.getDrawable(id) as BitmapDrawable).bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            assertEquals(drawn.width to drawn.height, kept.width to kept.height)
+            var difference = 0L
+            for (x in 0 until drawn.width step 3) for (y in 0 until drawn.height step 3) {
+                val (a, b) = drawn.getPixel(x, y) to kept.getPixel(x, y)
+                difference += abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b)) + abs(Color.alpha(a) - Color.alpha(b))
+            }
+            val average = difference.toFloat() / (drawn.width / 3 * (drawn.height / 3) * 4)
+            if (average >= 2) stale += "$name ${if (dark) "night" else "day"} differs by $average"
+        }
+        assertEquals(emptyList<String>(), stale)
+    }
+
     /** Not an assertion. Saves every size for comparing with the mockup by eye. */
     @Test fun contactSheet() = onMain {
         for (dark in listOf(false, true)) {
             val on = themed(dark)
-            val saved = facts(asleep = true, pausedFeed = true).let { if (dark) it.replace("\"Light\"", "\"Dark\"") else it }
-            val usual = facts().let { if (dark) it.replace("\"Light\"", "\"Dark\"") else it }
+            val saved = facts(asleep = true, pausedFeed = true, dark = dark)
+            val usual = facts(dark = dark)
             val log = Tap(Op.START, now, "tapped", "x", true, "undo", null)
             val panels = statSizes.map { lay(build(stats, usual, it), it, on) } +
                 statSizes.take(5).map { lay(build(stats, saved, it, backdrop = true), it, on) } +

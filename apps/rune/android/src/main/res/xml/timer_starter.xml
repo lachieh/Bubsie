@@ -1,5 +1,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/timer_starter"
+    android:previewLayout="@layout/timer_starter_preview"
+    android:previewImage="@drawable/timer_starter_preview"
     android:configure="app.bubsie.mobile.WidgetSettings"
     android:widgetFeatures="reconfigurable|configuration_optional"
     android:description="@string/starter_description"

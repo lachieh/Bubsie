@@ -3,7 +3,9 @@
 
 vi.mock(import("./runtime-config"), () => ({
   getApiUrl: () => "https://api.test/graphql",
-  getRuntimeConfig: () => ({ apiUrl: "https://api.test/graphql" }) as never,
+  getRuntimeConfig: vi.fn(
+    () => ({ apiUrl: "https://api.test/graphql" }) as never
+  ),
   loadRuntimeConfig: () => Promise.resolve() as never,
 }));
 
@@ -314,6 +316,17 @@ describe("gqlRequest", () => {
   describe("which session a request belongs to", () => {
     afterEach(() => {
       vi.useRealTimers();
+    });
+
+    it("does not send a queued mutation as a new user while loading the API URL", async () => {
+      const { gqlRequest, storeSession } = await load();
+      const { getRuntimeConfig } = await import("./runtime-config");
+      vi.mocked(getRuntimeConfig).mockReturnValueOnce(null);
+      const calls = answers(json({ data: { deleteEvent: true } }));
+      const request = gqlRequest(QUERY);
+      storeSession("next-token", "next-refresh");
+      await expect(request).rejects.toThrow("Signed out");
+      expect(calls).toHaveLength(0);
     });
 
     it("never retries an old request as the next person, even if the clock went back", async () => {

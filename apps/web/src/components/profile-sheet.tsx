@@ -17,6 +17,7 @@ import { EditBabySheet } from "./edit-baby-sheet";
 import { PasskeysSheet } from "./passkeys-sheet";
 import { Sheet } from "./sheet";
 import { SignOutButton } from "./sign-out-button";
+import { UnassignedEntries } from "./unassigned-entries";
 
 const InstallAppSection = () => {
   const { canInstall, install, isInstalled } = useInstallPrompt();
@@ -454,6 +455,8 @@ const ProfileContent = ({
         </div>
       </section>
 
+      {me && <UnassignedEntries active={babies} userId={me.id} />}
+
       {/* Baby */}
       {babies.length > 0 && (
         <section>
@@ -754,7 +757,7 @@ export const ProfileSheet = ({
       try {
         const data = await gqlRequest<{
           householdMembers: UserInfo[];
-          me: UserInfo;
+          me: UserInfo | null;
           archivedBabies: { id: string; name: string }[];
           canManageBabies: boolean;
           myBabies: BabyInfo[];

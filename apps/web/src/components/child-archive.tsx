@@ -1,85 +1,13 @@
 "use client";
 
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useState } from "react";
 import type { MouseEvent, ChangeEvent } from "react";
 
 import { gqlRequest } from "@/lib/gql-request";
-import {
-  dispatchOutbox,
-  getOutboxState,
-  getServerOutboxState,
-  subscribeOutbox,
-} from "@/lib/outbox-store";
 
 interface Child {
   id: string;
   name: string;
-}
-
-function UnassignedEntries({ active }: { active: Child[] }) {
-  const { outbox } = useSyncExternalStore(
-    subscribeOutbox,
-    getOutboxState,
-    getServerOutboxState
-  );
-  const entries = Object.values(outbox).filter(
-    (entry) => entry.op === "create" && !entry.event.babyId
-  );
-  const [message, setMessage] = useState("");
-  const assign = useCallback(
-    async (event: MouseEvent<HTMLButtonElement>) => {
-      const { value, dataset } = event.currentTarget;
-      const id = dataset.entry;
-      const child = active.find((item) => item.id === value);
-      if (!id || !child) return;
-      try {
-        const current = await gqlRequest<{ myBabies: Child[] }>(
-          "query { myBabies { id name } }"
-        );
-        if (
-          !current.myBabies.some(
-            (item) => item.id === value && item.name === child.name
-          )
-        ) {
-          setMessage(
-            "This child is no longer available. The entry is still on this device."
-          );
-          return;
-        }
-        dispatchOutbox({ type: "assign", id, babyId: value });
-        setMessage("");
-      } catch {
-        setMessage("Reconnect to check the child before saving.");
-      }
-    },
-    [active]
-  );
-  if (!entries.length || !active.length) return null;
-  return (
-    <section className="space-y-3">
-      <h3 className="font-semibold">Offline entries without a child</h3>
-      {message && <p role="alert">{message}</p>}
-      {entries.map(({ event }) => (
-        <div key={event.id}>
-          <p>
-            {event.type} · {new Date(event.startedAt).toLocaleString()}
-          </p>
-          {active.map((child) => (
-            <button
-              type="button"
-              key={child.id}
-              className="block min-h-11 font-semibold text-primary-700"
-              data-entry={event.id}
-              value={child.id}
-              onClick={assign}
-            >
-              Save for {child.name}
-            </button>
-          ))}
-        </div>
-      ))}
-    </section>
-  );
 }
 
 export function ChildArchive({
@@ -196,7 +124,6 @@ export function ChildArchive({
         </div>
       ) : (
         <>
-          <UnassignedEntries active={active} />
           {active.map((child) => (
             <button
               type="button"

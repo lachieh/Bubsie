@@ -108,7 +108,8 @@ export default function SetupPage() {
   }, []);
 
   useEffect(() => {
-    if (step !== "baby" || !removed.length) return;
+    // Older sessions can see active children but never the archive.
+    if (step !== "baby" || loading) return;
     let disposed = false;
     const refresh = async () => {
       try {
@@ -133,7 +134,7 @@ export default function SetupPage() {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [step, removed.length, router]);
+  }, [step, loading, router]);
 
   const handleCreateHousehold = useCallback(async () => {
     setLoading(true);

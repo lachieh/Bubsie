@@ -45,7 +45,7 @@ import {
   toPersisted,
   unsavedTotal,
 } from "./event-outbox";
-import { RequestRefusedError, gqlRequest } from "./gql-request";
+import { currentUserId, RequestRefusedError, gqlRequest } from "./gql-request";
 import { randomUUID } from "./random-uuid";
 
 const KEY_PREFIX = "bubsie_outbox:";
@@ -271,6 +271,11 @@ export const dispatchOutbox = (action: EventsAction) => {
 
 export const getOutboxState = () => state;
 
+/** A different account can sign in through another tab while this one
+ * still holds the previous user's outbox. */
+export const currentUserOwnsOutbox = (profileId: string | null = owner) =>
+  owner !== null && owner === profileId && owner === currentUserId();
+
 export const isOutboxDurable = () => durable;
 
 export const getServerOutboxState = () => initialEventsState;
@@ -309,7 +314,7 @@ const send = async (id: string, requestId: string, forBaby: string | null) => {
 /** Claims each ready entry synchronously (it becomes `sending` before this
  * returns), so a second caller can never pick up the same entry. */
 const flush = () => {
-  if (!sendingAllowed) return;
+  if (!sendingAllowed || !currentUserOwnsOutbox()) return;
 
   for (const entry of Object.values(state.outbox)) {
     if (entry.status !== "ready") continue;

@@ -78,6 +78,7 @@ interface BabyContextValue {
   baby: Baby | null;
   events: BabyEvent[];
   activeEvents: BabyEvent[];
+  unassignedEntries: BabyEvent[];
   loading: boolean;
   eventsLoading: boolean;
   /** Logging may start: the server has said what is running, or it could
@@ -215,6 +216,13 @@ export const BabyContextProvider = ({
         ? deriveEvents(state).filter((event) => event.babyId === baby.id)
         : [],
     [state, baby]
+  );
+  const unassignedEntries = useMemo(
+    () =>
+      Object.values(state.outbox)
+        .filter((entry) => entry.op === "create" && !entry.event.babyId)
+        .map((entry) => entry.event),
+    [state.outbox]
   );
   const eventsRef = useRef(events);
   useEffect(() => {
@@ -566,6 +574,7 @@ export const BabyContextProvider = ({
       retryFailed,
       stopEvent,
       sync,
+      unassignedEntries,
       undo,
       undoableAction,
       updateEventMeta,
@@ -588,6 +597,7 @@ export const BabyContextProvider = ({
       retryFailed,
       stopEvent,
       sync,
+      unassignedEntries,
       undo,
       undoableAction,
       updateEventMeta,

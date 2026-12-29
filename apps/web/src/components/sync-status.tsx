@@ -3,7 +3,9 @@
 import { usePathname } from "next/navigation";
 
 import { useBabyContext } from "@/lib/baby-context";
+import { currentUserOwnsOutbox } from "@/lib/outbox-store";
 import { syncMessage } from "@/lib/sync-copy";
+import { isDeviceMode } from "@/lib/use-device-mode";
 
 const NAV_CLEARANCE = "calc(max(1.5rem, var(--safe-bottom)) + 5.375rem)";
 const BARE_CLEARANCE = "calc(max(0.5rem, var(--safe-bottom)) + 0.75rem)";
@@ -22,12 +24,23 @@ const TOAST_LIFT = "4.5rem";
 
 export const SyncStatus = () => {
   const pathname = usePathname();
-  const { sync, retryFailed, undoableAction } = useBabyContext();
+  const { baby, sync, retryFailed, undoableAction, unassignedEntries } =
+    useBabyContext();
   const onboarding =
     pathname.startsWith("/dashboard/setup") ||
     pathname.startsWith("/dashboard/join");
 
-  const status = onboarding ? null : syncMessage(sync);
+  const status =
+    onboarding || (unassignedEntries.length > 0 && !currentUserOwnsOutbox())
+      ? null
+      : syncMessage(sync, {
+          canChoose:
+            unassignedEntries.length > 0 &&
+            baby !== null &&
+            hasBottomNav(pathname) &&
+            !isDeviceMode(),
+          count: unassignedEntries.length,
+        });
   const message = status?.text ?? null;
   const canRetry = status?.canRetry ?? false;
 

@@ -514,16 +514,15 @@ fn an_older_server_holds_new_logs_until_it_is_updated() {
         Request::Recent(baby),
         Request::Profile,
     ] {
-        s.failed(request, Error::Outdated);
+        s.failed(request, Error::ServerOutdated);
     }
-    assert!(s.outdated && s.ready());
+    assert!(s.server_outdated && s.ready());
     assert_eq!(s.error, None);
     assert!(s.replay_pending());
     assert!(s.events().contains(&diaper));
     let held = &s.journal.outbox[0];
     assert!(held.id == op.id && held.error.is_none() && held.due > s.now);
 
-    // Retry sends the same operation once the server knows it.
     s.retry(None);
     let sent = s.journal.ready(s.now).unwrap().clone();
     assert_eq!(sent.id, op.id);
@@ -1146,6 +1145,26 @@ fn widget_waits_for_recent_and_dates_cached_totals() {
 }
 
 #[test]
+fn a_paused_feed_changed_to_solid_is_no_longer_a_timer_to_resume() {
+    let mut s = signed_in();
+    s.journal.recent.values_mut().for_each(Vec::clear);
+    let initial = s.widget().unwrap().scope;
+    assert!(s.widget_action(&initial, "feed"));
+    s.now += TimeDelta::minutes(1);
+    let controls = s.controls();
+    assert!(s.control(controls["feed"]["toggle"].as_str().unwrap()));
+    let paused = s.controls();
+    assert_eq!(paused["timers"].as_object().unwrap().len(), 1);
+    s.edit(s.events()[0].id);
+    s.set_feed(crate::model::Feed::Solid { food_desc: None });
+    s.save_entry();
+    let controls = s.controls();
+    assert!(controls["timers"].as_object().unwrap().is_empty());
+    assert!(!s.control(paused["feed"]["toggle"].as_str().unwrap()));
+    assert!(controls["feed"]["create"].is_string());
+}
+
+#[test]
 fn widget_resumes_the_paused_feed_and_rejects_stale_starts() {
     let mut s = signed_in();
     s.journal.recent.values_mut().for_each(Vec::clear);
@@ -1411,6 +1430,18 @@ mod ios_bridge {
         }
         assert!(reply(9).unwrap().contains("feed timer"));
         assert_eq!(s.journal.outbox.len(), pending + 1);
+    }
+
+    #[test]
+    fn an_outdated_server_keeps_a_scoped_diaper_like_an_outage() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let scope = s.control_scope(s.journal.selected.unwrap()).unwrap();
+        start(&mut s, 1, &format!("{scope}/diaper"), "wet");
+        finish(&mut s, Error::ServerOutdated, Error::ServerOutdated);
+        assert!(reply(1).unwrap().contains("logged"));
+        assert_eq!(s.journal.outbox.len(), 1);
+        assert!(s.replay_pending());
     }
 
     #[test]

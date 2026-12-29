@@ -44,10 +44,11 @@ impl State {
             .iter()
             .find(|e| e.kind() == kind && e.running())
             .or_else(|| {
-                events
-                    .iter()
-                    .find(|e| e.kind() == kind)
-                    .filter(|e| self.journal.paused.contains(&e.id) && !self.journal.blocked(e.id))
+                events.iter().find(|e| e.kind() == kind).filter(|e| {
+                    !e.details.instant()
+                        && self.journal.paused.contains(&e.id)
+                        && !self.journal.blocked(e.id)
+                })
             })
             .cloned()
     }

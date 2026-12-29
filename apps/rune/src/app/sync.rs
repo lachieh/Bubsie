@@ -271,9 +271,9 @@ impl State {
                     if let Some(request) = self.current.take() {
                         match *result {
                             Ok(reply) => {
-                                changed |= self.offline || self.outdated;
+                                changed |= self.offline || self.server_outdated;
                                 self.offline = false;
-                                self.outdated = false;
+                                self.server_outdated = false;
                                 changed |= self.respond(request, reply, tx);
                             }
                             Err(error) => {
@@ -1169,12 +1169,9 @@ impl State {
             return;
         }
         self.offline = error == Error::Unavailable;
-        self.outdated = error == Error::Outdated;
+        self.server_outdated = error == Error::ServerOutdated;
         if let Request::Write(op, _) = request {
-            if matches!(
-                error,
-                Error::Unavailable | Error::Unauthorized | Error::Outdated
-            ) {
+            if error.is_outage() || error == Error::Unauthorized {
                 if let Some(p) = self.journal.outbox.iter_mut().find(|p| p.id == op.id) {
                     let delay = p.backoff_ms(Id::new_v4().as_u128() as u32);
                     p.due = self.now + TimeDelta::milliseconds(delay);
@@ -1244,7 +1241,7 @@ impl State {
                 return;
             }
             Request::Recent(_) | Request::Profile
-                if self.page != Page::Loading && (self.offline || self.outdated) =>
+                if self.page != Page::Loading && (self.offline || self.server_outdated) =>
             {
                 return;
             }

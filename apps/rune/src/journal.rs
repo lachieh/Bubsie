@@ -140,6 +140,12 @@ struct TimerTransitions {
     closing: HashMap<(Id, Kind), Option<Id>>,
 }
 
+impl TimerTransitions {
+    fn hold_for_review(&mut self, event: Id) {
+        self.conflicts.entry(event).or_insert(event);
+    }
+}
+
 fn conflict(p: &Pending) -> bool {
     p.error.as_deref().is_some_and(|e| e.starts_with("SYNC_"))
 }
@@ -175,17 +181,15 @@ impl Journal {
             let key = (e.baby_id, e.kind());
             if conflict(op) {
                 failed.insert(e.id);
-                // Keep rejected starts and edits for review. Only the server
-                // snapshot can supply a live timer for this event now.
                 if e.running() {
-                    timers.conflicts.entry(e.id).or_insert(e.id);
+                    timers.hold_for_review(e.id);
                 }
             }
             if op.change.closes_timer() {
                 let stop = timers.closing.entry(key).or_default();
                 if failed.contains(&e.id) {
-                    timers.conflicts.entry(e.id).or_insert(e.id);
                     stop.get_or_insert(e.id);
+                    timers.hold_for_review(e.id);
                 } else if op.error.is_some() && matches!(op.change, Change::Delete(_)) {
                     // A refused discard restores the old timer. Keep Retry
                     // available, but never show two live timers meanwhile.
@@ -196,7 +200,7 @@ impl Journal {
             {
                 timers.waiting.insert(e.id);
                 if let Some(id) = *stop {
-                    timers.conflicts.entry(id).or_insert(id);
+                    timers.hold_for_review(id);
                     timers.conflicts.insert(e.id, id);
                 }
             }
@@ -391,6 +395,13 @@ impl Journal {
     pub fn blocked(&self, id: Id) -> bool {
         self.pending(id)
             .is_some_and(|p| conflict(p) || self.timer_transitions().conflicts.contains_key(&id))
+    }
+
+    pub fn only_on_this_device(&self, event: Id) -> bool {
+        self.outbox
+            .iter()
+            .find(|p| p.change.event().id == event)
+            .is_some_and(|p| matches!(p.change, Change::Create(_)))
     }
 
     pub fn conflict_entries(&self, operation: Id) -> Vec<&Event> {

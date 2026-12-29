@@ -28,19 +28,25 @@ pub enum Error {
     Expired,
     Refused(String),
     LegacyMail,
-    Outdated,
+    ServerOutdated,
     Validation(String),
     Invalid(&'static str),
 }
 
 impl Error {
+    pub fn is_outage(&self) -> bool {
+        matches!(self, Self::Unavailable | Self::ServerOutdated)
+    }
+
     pub fn message(&self) -> &str {
         match self {
             Self::Unavailable => "Couldn’t reach Bubsie. Check your connection and try again.",
             Self::Unauthorized => "Couldn’t verify your session. Please try again.",
             Self::Expired => "Your session has ended. Sign in again to continue.",
             Self::LegacyMail => "This server doesn't support Rune sign-in links yet.",
-            Self::Outdated => "This server needs an update to work with this version of Bubsie.",
+            Self::ServerOutdated => {
+                "This server needs an update to work with this version of Bubsie."
+            }
             Self::Refused(message) | Self::Validation(message) => message,
             Self::Invalid(message) => message,
         }
@@ -234,9 +240,9 @@ pub(crate) fn decode(status: u16, mut envelope: Value) -> Result<Value> {
         {
             return Err(Error::LegacyMail);
         }
-        // Operations are fixed at build time, so this server predates one.
-        // Rejected values never carry this code.
-        Some("GRAPHQL_VALIDATION_FAILED") => return Err(Error::Outdated),
+        // GraphQL servers use this code for operations missing from their
+        // schema, never for rejected variable values.
+        Some("GRAPHQL_VALIDATION_FAILED") => return Err(Error::ServerOutdated),
         Some("GRAPHQL_PARSE_FAILED" | "BAD_USER_INPUT" | "CODE_TAKEN") => {
             return Err(Error::Validation(message()));
         }
@@ -464,7 +470,7 @@ impl Api {
                 self.vault.clear_session().map_err(Error::Invalid)?;
                 return Err(Error::Expired);
             }
-            Err(Error::Outdated | Error::Validation(_)) => return Err(Error::Unavailable),
+            Err(Error::ServerOutdated | Error::Validation(_)) => return Err(Error::Unavailable),
             Err(error) => return Err(error),
         };
         if tokens.user.id != session.tokens.user.id {
@@ -585,7 +591,7 @@ impl Api {
             Some(code) => (DELETE_ACCOUNT, json!({"email": email, "code": code})),
         };
         let data = match self.authorized(query, variables).await {
-            Err(Error::Outdated) => {
+            Err(Error::ServerOutdated) => {
                 return Err(Error::Invalid(
                     "This server doesn’t support account deletion yet. Ask the server operator to update Bubsie.",
                 ));
@@ -947,7 +953,7 @@ mod tests {
         ] {
             assert_eq!(
                 reply(message, "GRAPHQL_VALIDATION_FAILED"),
-                Err(Error::Outdated)
+                Err(Error::ServerOutdated)
             );
         }
         assert_eq!(

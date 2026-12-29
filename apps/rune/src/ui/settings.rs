@@ -776,7 +776,7 @@ fn passkeys(s: &State, p: Paint) -> El {
 
 fn conflict_detail(s: &State, id: Id) -> String {
     let entries = s.journal.conflict_entries(id);
-    let [first, _, ..] = entries.as_slice() else {
+    let Some(first) = entries.first() else {
         return "This removes all unsynced changes to this entry on this device. The server copy will be kept.".into();
     };
     let child = s
@@ -791,11 +791,20 @@ fn conflict_detail(s: &State, id: Id) -> String {
         })
         .map(|baby| format!(" for {}", baby.name))
         .unwrap_or_default();
-    let mut detail = format!(
-        "This discards unsynced changes to {} linked {} entries{child}. The server copy will be kept.\n",
-        entries.len(),
-        first.kind().key()
-    );
+    let kind = first.kind().key();
+    let mut detail = match entries.len() {
+        1 if s.journal.only_on_this_device(first.id) => {
+            format!(
+                "This {kind} entry{child} never reached the server. Discarding it deletes the only copy.\n"
+            )
+        }
+        1 => format!(
+            "This discards unsynced changes to this {kind} entry{child}. The server copy will be kept.\n"
+        ),
+        n => format!(
+            "This discards unsynced changes to {n} linked {kind} entries{child}. The server copy will be kept.\n"
+        ),
+    };
     for e in entries {
         detail.push_str(&format!(
             "\n{} at {} · {}",

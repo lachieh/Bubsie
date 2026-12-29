@@ -922,6 +922,33 @@ fn resolving_a_timer_conflict_previews_the_linked_entry_and_allows_cancel() {
 }
 
 #[test]
+fn discarding_a_rejected_start_shows_the_only_copy_first() {
+    let mut rt = screen(320., 568., |s| {
+        scenes::today(s);
+        s.quick(Kind::Sleep);
+        s.edit(s.journal.outbox[0].change.event().id);
+        s.fields.set("notes", "In the crib");
+        s.save_entry();
+        s.toast = None;
+        s.journal.reject(
+            s.journal.outbox[0].id,
+            "SYNC_REMOVED Child has been removed",
+        );
+    });
+    rt.set_system_reduced_motion(true);
+    rt.click_by_role("button", "Discard…");
+    rt.frame(0.1);
+    let detail = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref().is_some_and(|t| t.contains("In the crib")))
+        .unwrap();
+    let text = detail.text.as_deref().unwrap();
+    assert!(!detail.text_cut && text.contains("only copy"));
+    assert!(!text.contains("server copy will be kept"));
+}
+
+#[test]
 fn sync_status_fits_between_the_edit_title_and_close_button() {
     fn check(rt: &mut Runtime<State>, status: &str) {
         rt.frame(0.1);
@@ -965,7 +992,7 @@ fn an_outdated_server_is_explained_beside_retry_on_a_small_phone() {
             },
             user: s.journal.profile.as_ref().unwrap().me.id,
         });
-        s.outdated = true;
+        s.server_outdated = true;
     });
     let retry = rt.find_by_role("button", "Retry").unwrap().rect;
     let status = rt
@@ -974,7 +1001,7 @@ fn an_outdated_server_is_explained_beside_retry_on_a_small_phone() {
         .find(|e| e.text.as_deref() == Some("Server needs an update · Logs will sync after."))
         .unwrap();
     assert!(!status.text_cut && status.rect[0] + status.rect[2] <= retry[0]);
-    rt.update(|s, _| s.outdated = false);
+    rt.update(|s, _| s.server_outdated = false);
     rt.frame(0.1);
     assert!(rt.find_by_role("button", "Retry").is_err());
 }

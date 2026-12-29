@@ -164,8 +164,7 @@ pub struct State {
     published: Option<(links::Destination, usize)>,
     pub unsaved: bool,
     pub offline: bool,
-    /// The server predates an operation this app needs. Logs wait for it.
-    pub outdated: bool,
+    pub server_outdated: bool,
     pub credential: Option<bool>,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     autofill: Option<crate::platform::Autofill>,
@@ -244,7 +243,7 @@ impl Default for State {
             approve: None,
             unsaved: false,
             offline: false,
-            outdated: false,
+            server_outdated: false,
             credential: None,
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
             autofill: None,

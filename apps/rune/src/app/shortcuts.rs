@@ -707,16 +707,16 @@ pub(super) mod bridge {
     }
 
     pub(in crate::app) fn read_failed(request: &crate::api::Request, error: &crate::api::Error) {
-        use crate::api::{Error, Request};
+        use crate::api::Request;
         match request {
             Request::Profile => update_reads(|command| {
-                command.profile = if *error == Error::Unavailable {
+                command.profile = if error.is_outage() {
                     ProfileRead::Unavailable
                 } else {
                     ProfileRead::Rejected
                 };
             }),
-            Request::Recent(id) if *error != Error::Unavailable => update_reads(|command| {
+            Request::Recent(id) if !error.is_outage() => update_reads(|command| {
                 if command.selected == Some(*id)
                     || command.binding.as_ref().is_some_and(|b| b.target == *id)
                 {

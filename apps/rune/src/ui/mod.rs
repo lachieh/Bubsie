@@ -562,7 +562,7 @@ fn status(s: &State, p: Paint) -> Option<El> {
     }
     let problem = if s.journal.outbox.iter().any(|op| op.error.is_some()) {
         "Not saved"
-    } else if s.outdated && s.owner.is_some() {
+    } else if s.server_outdated && s.owner.is_some() {
         "Server needs an update · Logs will sync after."
     } else if s.offline && s.owner.is_some() {
         "Offline · Logs will sync when you reconnect."

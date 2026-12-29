@@ -40,9 +40,9 @@ const RECENT: &str = "query($babyId:String!){
 const RANGE: &str = "query($babyId:String!,$start:String!,$end:String!){
     eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id babyId loggedById createdAt type startedAt endedAt metadata}
 }";
-const CREATE: &str = "mutation($id:String!,$babyId:String!,$type:EventType!,$startedAt:String!,$endedAt:String,
+const CREATE: &str = "mutation($id:String!,$babyId:String!,$createdAt:String,$type:EventType!,$startedAt:String!,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
-    logEvent(id:$id,babyId:$babyId,type:$type,startedAt:$startedAt,endedAt:$endedAt,
+    logEvent(id:$id,babyId:$babyId,createdAt:$createdAt,type:$type,startedAt:$startedAt,endedAt:$endedAt,
         feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
         id babyId loggedById createdAt type startedAt endedAt metadata
     }

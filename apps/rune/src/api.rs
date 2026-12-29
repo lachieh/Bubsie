@@ -796,7 +796,21 @@ impl Api {
                     Change::Edit { .. } => (EDIT, "updateEvent"),
                     Change::Delete(_) => (DELETE, "deleteEvent"),
                 };
-                let value = self.authorized(query, pending.change.variables()).await?[key].take();
+                let mut value = match self.authorized(query, pending.change.variables()).await {
+                    Err(Error::Validation(message))
+                        if key == "logEvent"
+                            && message.starts_with(
+                                "Unknown argument \"createdAt\" on field \"Mutation.logEvent\"",
+                            ) =>
+                    {
+                        let legacy = CREATE
+                            .replace("$createdAt:String,", "")
+                            .replace("createdAt:$createdAt,", "");
+                        self.authorized(&legacy, pending.change.variables()).await?
+                    }
+                    result => result?,
+                };
+                let value = value[key].take();
                 if key == "deleteEvent" {
                     if value != true {
                         return Err(BAD_REPLY);

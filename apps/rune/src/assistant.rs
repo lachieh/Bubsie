@@ -194,9 +194,7 @@ impl Log<'_> {
         self.entries
             .iter()
             .filter(|e| {
-                e.baby_id == baby
-                    && e.logged_by_id == Some(self.caller)
-                    && e.created_at.is_some_and(|at| at <= self.now)
+                e.baby_id == baby && e.logged_by_id == Some(self.caller) && e.created_at.is_some()
             })
             .max_by_key(|e| (e.created_at, e.id))
     }
@@ -233,11 +231,7 @@ impl Log<'_> {
         let mut rows: Vec<_> = self
             .entries
             .iter()
-            .filter(|e| {
-                e.baby_id == baby.id
-                    && e.started_at <= self.now
-                    && e.created_at.is_none_or(|at| at <= self.now)
-            })
+            .filter(|e| e.baby_id == baby.id && e.started_at <= self.now)
             .collect();
         rows.sort_unstable_by_key(|e| (e.started_at, e.created_at, e.id));
         let today = self.now.with_timezone(&self.zone).date_naive();
@@ -356,11 +350,15 @@ impl Log<'_> {
                             id: e.id,
                             created_at,
                         },
-                        format!("Undo your last entry for {name}?"),
+                        format!(
+                            "Undo the {} entry for {name} from {}?",
+                            e.kind().key(),
+                            self.time(e.started_at)
+                        ),
                     );
                 }
                 (
-                    created_at,
+                    created_at.min(self.now),
                     self.now,
                     Some(e.id),
                     "Since your last entry".to_string(),

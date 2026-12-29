@@ -14,17 +14,19 @@ const LOG_EVENT = `
   mutation LogEvent(
     $id: String
     $babyId: String!
+    $createdAt: String
     $startedAt: String
     $feedMeta: FeedMetadataInput
   ) {
     logEvent(
       id: $id
       babyId: $babyId
+      createdAt: $createdAt
       type: feed
       startedAt: $startedAt
       feedMeta: $feedMeta
     ) {
-      id endedAt metadata
+      id createdAt endedAt metadata
     }
   }
 `;
@@ -184,6 +186,23 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
 
   const rowsWithId = (id: string) =>
     db.select().from(events).where(eq(events.id, id));
+
+  it("keeps the original offline creation time through a retry", async () => {
+    const createdAt = "2025-01-01T02:00:00.000Z";
+    const variables = {
+      babyId: home.babyId,
+      createdAt,
+      feedMeta: { method: "breast", side: "left" },
+      id: randomUUID(),
+      startedAt: "2025-01-01T01:00:00.000Z",
+    };
+    await expect(run(LOG_EVENT, variables)).resolves.toMatchObject({
+      logEvent: { createdAt },
+    });
+    await expect(
+      run(LOG_EVENT, { ...variables, createdAt: "2025-01-01T06:00:00.000Z" })
+    ).resolves.toMatchObject({ logEvent: { createdAt } });
+  });
 
   it("stores a create under the id the client chose", async () => {
     const id = randomUUID();

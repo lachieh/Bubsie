@@ -27,6 +27,7 @@ impl Change {
         let previous = match self {
             Self::Create(_) => {
                 vars["babyId"] = json!(e.baby_id);
+                vars["createdAt"] = json!(e.created_at);
                 vars["type"] = json!(e.kind());
                 None
             }

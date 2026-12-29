@@ -1,4 +1,5 @@
 ---
+"@bubsie/api": patch
 "@bubsie/web": patch
 ---
 

@@ -257,6 +257,7 @@ builder.mutationField("logEvent", (t) =>
   t.field({
     args: {
       babyId: t.arg.string({ required: true }),
+      createdAt: t.arg.string({ required: false }),
       diaperMeta: t.arg({ required: false, type: DiaperMetadataInput }),
       endedAt: t.arg.string({ required: false }),
       feedMeta: t.arg({ required: false, type: FeedMetadataInput }),
@@ -276,6 +277,13 @@ builder.mutationField("logEvent", (t) =>
       const { householdId, userId } = await requireHousehold(ctx);
       await requireBabyAccess(ctx, args.babyId, householdId);
 
+      const createdAt =
+        typeof args.createdAt === "string"
+          ? new Date(args.createdAt)
+          : undefined;
+      if (createdAt && !Number.isFinite(createdAt.getTime())) {
+        throw refuse("Invalid event creation time");
+      }
       const metadata = buildMetadata(args.type, args);
       const startedAt = args.startedAt ? new Date(args.startedAt) : new Date();
       const endedAt = normalizeEventEndTime(
@@ -288,6 +296,8 @@ builder.mutationField("logEvent", (t) =>
         .insert(events)
         .values({
           babyId: args.babyId,
+          createdAt:
+            createdAt && new Date(Math.min(createdAt.getTime(), Date.now())),
           endedAt,
           loggedById: userId,
           metadata,

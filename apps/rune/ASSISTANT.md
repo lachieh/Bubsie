@@ -72,3 +72,7 @@ ask again before targeting a different event.
 Creation time determines entry order even when a caregiver backdates a feed.
 Refresh old cached rows without `loggedById` or `createdAt` before requesting
 a caller-specific answer. They cannot establish ownership.
+
+Rune sends the original creation time with offline writes. Servers cap it at
+receipt time. Older servers that reject this argument receive a compatible
+retry and use receipt time, so delayed sync can change entry order there.

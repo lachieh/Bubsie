@@ -427,3 +427,36 @@ fn missing_amount_is_not_a_zero_volume_bottle() {
         1
     );
 }
+
+#[test]
+fn server_clock_skew_never_redirects_undo_to_an_older_entry() {
+    let mut old = event(6, "2026-03-08T09:00:00Z", BOTTLE);
+    old.logged_by_id = Some(ME);
+    let mut synced = event(7, "2026-03-08T11:58:00Z", MIXED);
+    synced.logged_by_id = Some(ME);
+    synced.created_at = Some(at("2026-03-08T12:01:00Z"));
+    let entries = [old, synced];
+    let babies = family();
+    let l = log(&babies, &entries);
+    let target = l.ask(None, Query::UndoTarget).unwrap();
+    assert!(matches!(target.data, Data::UndoTarget{id,..} if id == entries[1].id));
+    assert!(target.spoken.contains("diaper"));
+    assert_eq!(
+        l.undo(OLIVE, entries[0].id, |_| panic!()).unwrap_err(),
+        Error::StaleUndo
+    );
+    assert_eq!(summary(&l, Query::SinceLastEntry).start, l.now);
+    assert_eq!(
+        summary(
+            &l,
+            Query::Since {
+                start: entries[0].started_at
+            }
+        )
+        .diapers
+        .total,
+        1
+    );
+    let vars = crate::journal::Change::Create(entries[1].clone()).variables();
+    assert_eq!(vars["createdAt"], json!(entries[1].created_at));
+}

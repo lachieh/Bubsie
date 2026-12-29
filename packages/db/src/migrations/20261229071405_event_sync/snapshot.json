@@ -2,7 +2,7 @@
   "version": "8",
   "dialect": "postgres",
   "id": "4450ba4b-41fd-4262-b0e7-3e09084415e9",
-  "prevIds": ["c3abd4c3-1484-4c70-a9aa-6f23e2d1c259"],
+  "prevIds": ["4d3375fe-aaf1-488b-aaf0-932dd6f38b86"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -256,6 +256,19 @@
       "entityType": "columns",
       "schema": "public",
       "table": "agent_threads"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "archived_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "babies"
     },
     {
       "type": "date",
@@ -971,6 +984,19 @@
       "entityType": "columns",
       "schema": "public",
       "table": "measurements"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "caregiver",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "refresh_sessions"
     },
     {
       "type": "timestamp with time zone",

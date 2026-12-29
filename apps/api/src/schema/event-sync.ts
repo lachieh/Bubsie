@@ -177,17 +177,17 @@ const checkArchive = async (
   operationId: string | undefined
 ) => {
   if (babyId) {
-    // The archive migration can land independently. SHARE conflicts with archive UPDATE.
+    // Lock the child before the event, in the same order as timer shutdown.
     const [baby] = await tx
       .select({
-        archived: sql<boolean>`to_jsonb("babies")->>'archived_at' IS NOT NULL`,
+        archived: babies.archivedAt,
       })
       .from(babies)
       .where(and(eq(babies.id, babyId), eq(babies.householdId, householdId)))
       .for("share");
     if (!baby)
       throw refuse(operationId ? removed : "Baby not found in household");
-    return baby.archived;
+    return baby.archived !== null;
   }
   return false;
 };
@@ -195,23 +195,34 @@ const checkArchive = async (
 const lockEvent = async (
   tx: Transaction,
   args: Command,
-  prior: Receipt | undefined
+  prior: Receipt | undefined,
+  householdId: string
 ) => {
   const id = args.id?.toLowerCase() ?? prior?.eventId ?? randomUUID();
   // An absent event still needs a lock against concurrent create and delete.
   await lock(tx, 2, id);
-  const [existing] = await tx
-    .select()
+  const [target] = await tx
+    .select({ babyId: events.babyId })
     .from(events)
-    .where(eq(events.id, id))
-    .for("update");
+    .where(eq(events.id, id));
   const [tombstone] = await tx
     .select()
     .from(eventTombstones)
     .where(eq(eventTombstones.id, id));
   const babyId =
-    prior?.babyId ?? args.babyId ?? existing?.babyId ?? tombstone?.babyId;
-  return { id, existing, tombstone, babyId };
+    prior?.babyId ?? args.babyId ?? target?.babyId ?? tombstone?.babyId;
+  const archived = await checkArchive(
+    tx,
+    babyId,
+    householdId,
+    args.operationId ?? undefined
+  );
+  const [existing] = await tx
+    .select()
+    .from(events)
+    .where(eq(events.id, id))
+    .for("update");
+  return { id, existing, tombstone, babyId, archived };
 };
 
 interface Outcome {
@@ -237,13 +248,14 @@ export const writeEvent = async (
       operationId,
       command
     );
-    const { id, existing, tombstone, babyId } = await lockEvent(
+    const { id, existing, tombstone, babyId, archived } = await lockEvent(
       tx,
       args,
-      prior
+      prior,
+      householdId
     );
-    const archived = await checkArchive(tx, babyId, householdId, operationId);
-    if (prior) return replay(prior);
+    if (archived && !operationId) throw refuse("Baby not found in household");
+    if (prior) return archived ? { error: removed } : replay(prior);
     const error = archived
       ? removed
       : await guard(tx, args, write, userId, id, existing, Boolean(tombstone));

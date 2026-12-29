@@ -34,7 +34,11 @@ builder.queryField("eventsOverlappingRange", (t) =>
         .select({ id: babies.id })
         .from(babies)
         .where(
-          and(eq(babies.id, args.babyId), eq(babies.householdId, householdId))
+          and(
+            isNull(babies.archivedAt),
+            eq(babies.id, args.babyId),
+            eq(babies.householdId, householdId)
+          )
         )
         .limit(1);
       if (!baby) return [];

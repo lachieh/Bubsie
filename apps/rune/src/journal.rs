@@ -152,9 +152,15 @@ impl Journal {
 
     pub fn set_profile(&mut self, profile: Profile) {
         let allowed = |id: &Id| profile.my_babies.iter().any(|b| b.id == *id);
-        for op in &mut self.outbox {
-            if !allowed(&op.change.event().baby_id) {
-                op.error = Some("SYNC_REMOVED Child no longer available".into());
+        for event in self
+            .recent
+            .values()
+            .flatten()
+            .chain(self.outbox.iter().map(|op| op.change.event()))
+        {
+            if !allowed(&event.baby_id) {
+                self.paused.remove(&event.id);
+                self.skipped_amounts.retain(|id| *id != event.id);
             }
         }
         self.recent.retain(|id, _| allowed(id));
@@ -246,15 +252,24 @@ impl Journal {
         }
     }
 
+    pub fn active_child(&self, change: &Change) -> bool {
+        self.profile
+            .as_ref()
+            .is_some_and(|p| p.my_babies.iter().any(|b| b.id == change.event().baby_id))
+    }
+
     pub fn ready(&self, now: Instant) -> Option<&Pending> {
-        Pending::ready(&self.outbox, now, |change| {
-            self.profile
-                .as_ref()
-                .is_some_and(|p| p.my_babies.iter().any(|b| b.id == change.event().baby_id))
-        })
+        Pending::ready(&self.outbox, now, |change| self.active_child(change))
     }
 
     pub fn visible(&self, baby: Id, snapshot: &[Event]) -> Vec<Event> {
+        if self
+            .profile
+            .as_ref()
+            .is_some_and(|profile| !profile.my_babies.iter().any(|b| b.id == baby))
+        {
+            return vec![];
+        }
         let mut by_id: HashMap<_, _> = snapshot
             .iter()
             .filter(|e| e.baby_id == baby)

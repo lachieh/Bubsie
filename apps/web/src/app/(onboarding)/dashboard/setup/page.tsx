@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 
+import { ChildArchive } from "@/components/child-archive";
 import { gqlRequest } from "@/lib/gql-request";
 import policy from "@/lib/privacy.json";
 
 import { AccountLinks } from "../../account-links";
 
 const CHECK_HOUSEHOLD = `
-  query { myHousehold { id } }
+  query { myHousehold { id } myBabies {id} archivedBabies {id name} }
 `;
 
 const CREATE_HOUSEHOLD = `
@@ -72,6 +73,7 @@ export default function SetupPage() {
   const [step, setStep] = useState<"welcome" | "baby" | "already-joined">(
     "welcome"
   );
+  const [removed, setRemoved] = useState<{ id: string; name: string }[]>([]);
   const [babyName, setBabyName] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [birthWeightLbs, setBirthWeightLbs] = useState("");
@@ -89,10 +91,13 @@ export default function SetupPage() {
     const check = async () => {
       try {
         const data = await gqlRequest<{
+          myBabies: { id: string }[];
+          archivedBabies: { id: string; name: string }[];
           myHousehold: { id: string } | null;
         }>(CHECK_HOUSEHOLD);
         if (data.myHousehold) {
-          setStep("already-joined");
+          setRemoved(data.archivedBabies);
+          setStep(data.myBabies.length ? "already-joined" : "baby");
         }
       } catch {
         // Not authenticated or network error — the welcome step
@@ -101,6 +106,34 @@ export default function SetupPage() {
     };
     check();
   }, []);
+
+  useEffect(() => {
+    if (step !== "baby" || !removed.length) return;
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const result = await gqlRequest<{
+          myBabies: { id: string }[];
+          archivedBabies: { id: string; name: string }[];
+        }>(CHECK_HOUSEHOLD);
+        if (disposed) return;
+        if (result.myBabies.length) {
+          router.replace("/dashboard");
+          return;
+        }
+        setRemoved(result.archivedBabies);
+      } catch {
+        // Keep the current setup form during an outage.
+      }
+    };
+    const timer = setInterval(refresh, 15_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [step, removed.length, router]);
 
   const handleCreateHousehold = useCallback(async () => {
     setLoading(true);
@@ -296,6 +329,7 @@ export default function SetupPage() {
           Just a name and birthday to start. You can change these later.
         </p>
 
+        <ChildArchive active={[]} removed={removed} />
         <form className="mt-8 flex flex-col gap-4" onSubmit={handleAddBaby}>
           <div>
             <label htmlFor="baby-name" className={labelClass}>

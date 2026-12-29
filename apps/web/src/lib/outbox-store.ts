@@ -78,7 +78,7 @@ const LOG_EVENT = `
       noteMeta: $noteMeta
       pumpMeta: $pumpMeta
     ) {
-      id type startedAt endedAt metadata
+      id babyId type startedAt endedAt metadata
     }
   }
 `;
@@ -110,7 +110,7 @@ const UPDATE_EVENT = `
       noteMeta: $noteMeta
       pumpMeta: $pumpMeta
     ) {
-      id type startedAt endedAt metadata
+      id babyId type startedAt endedAt metadata
     }
   }
 `;
@@ -176,6 +176,8 @@ const listeners = new Set<() => void>();
 let owner: string | null = null;
 let tabId: string | null = null;
 let babyId: string | null = null;
+
+let activeBabies = new Set<string>();
 let sendingAllowed = false;
 let releaseTab: (() => void) | null = null;
 let flushScheduled = false;
@@ -236,6 +238,7 @@ const keptEventsSchema = z.array(
   z.object({
     endedAt: z.string().nullable(),
     id: z.string(),
+    babyId: z.string().optional(),
     metadata: z.string(),
     startedAt: z.string(),
     type: z.string(),
@@ -243,8 +246,13 @@ const keptEventsSchema = z.array(
 ) satisfies ZodType<BabyEvent[]>;
 
 export const dispatchOutbox = (action: EventsAction) => {
+  if (action.type === "assign" && !activeBabies.has(action.babyId)) return;
   const before = state;
-  state = eventsReducer(state, action);
+  const bound =
+    action.type === "create" && !action.event.babyId && babyId
+      ? { ...action, event: { ...action.event, babyId } }
+      : action;
+  state = eventsReducer(state, bound);
   if (state === before) return;
   if (state.outbox !== before.outbox || state.hidden !== before.hidden) {
     write();
@@ -302,9 +310,11 @@ const send = async (id: string, requestId: string, forBaby: string | null) => {
  * returns), so a second caller can never pick up the same entry. */
 const flush = () => {
   if (!sendingAllowed) return;
-  const forBaby = babyId;
+
   for (const entry of Object.values(state.outbox)) {
     if (entry.status !== "ready") continue;
+    const forBaby = entry.event.babyId ?? null;
+    if (entry.event.babyId && !activeBabies.has(entry.event.babyId)) continue;
     // A create waits until the provider knows which baby it is for.
     if (entry.op === "create" && !forBaby) continue;
     const requestId = randomUUID();
@@ -325,7 +335,11 @@ const scheduleFlush = () => {
 // Every change may make an entry ready to send.
 listeners.add(scheduleFlush);
 
-export const setOutboxBaby = (id: string) => {
+export const setOutboxBaby = (
+  id: string | null,
+  active: string[] = id ? [id] : []
+) => {
+  activeBabies = new Set(active);
   babyId = id;
   scheduleFlush();
 };
@@ -463,6 +477,8 @@ export const startOutbox = (user: string | null) => {
   sendingAllowed = false;
   ownsKey = false;
   owner = user;
+  babyId = null;
+  activeBabies.clear();
   tabId = readTabId();
   state = initialEventsState;
   durable = true;

@@ -19,15 +19,21 @@ export interface AuthTokens {
 
 export const issueAuthTokens = async (
   user: AuthUser,
-  store: Pick<typeof db, "insert"> = db
+  store: Pick<typeof db, "insert"> = db,
+  caregiver = true
 ): Promise<AuthTokens> => {
   const refreshToken = createRefreshToken();
   await store.insert(refreshSessions).values({
+    caregiver,
     expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
     tokenHash: hashRefreshToken(refreshToken),
     userId: user.id,
   });
-  return { refreshToken, token: await signToken(user.id, user.email), user };
+  return {
+    refreshToken,
+    token: await signToken(user.id, user.email, caregiver),
+    user,
+  };
 };
 
 export const rotateRefreshToken = async (
@@ -35,7 +41,12 @@ export const rotateRefreshToken = async (
 ): Promise<AuthTokens | null> => {
   const tokenHash = hashRefreshToken(refreshToken);
   const [session] = await db
-    .select({ email: users.email, id: users.id, sessionId: refreshSessions.id })
+    .select({
+      caregiver: refreshSessions.caregiver,
+      email: users.email,
+      id: users.id,
+      sessionId: refreshSessions.id,
+    })
     .from(refreshSessions)
     .innerJoin(users, eq(users.id, refreshSessions.userId))
     .where(
@@ -61,5 +72,9 @@ export const rotateRefreshToken = async (
     .returning({ id: refreshSessions.id });
   if (revoked.length === 0) return null;
 
-  return issueAuthTokens({ email: session.email, id: session.id });
+  return issueAuthTokens(
+    { email: session.email, id: session.id },
+    db,
+    session.caregiver
+  );
 };

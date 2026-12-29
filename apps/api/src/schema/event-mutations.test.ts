@@ -2,7 +2,14 @@
 
 import { randomUUID } from "node:crypto";
 
-import { babies, db, events, households, users } from "@bubsie/db";
+import {
+  babies,
+  db,
+  events,
+  households,
+  measurements,
+  users,
+} from "@bubsie/db";
 import { eq, inArray, sql } from "drizzle-orm";
 
 /* Runs the real resolvers against Postgres. Needs DATABASE_URL pointing at a
@@ -96,7 +103,13 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
     const yoga = createApiYoga(({ request }) => {
       const sub = request.headers.get("x-user");
       return Promise.resolve({
-        currentUser: sub ? { email: "", sub } : null,
+        currentUser: sub
+          ? {
+              caregiver: !sub.startsWith("station-"),
+              email: "",
+              sub: sub.replace("station-", ""),
+            }
+          : null,
         db,
       });
     });
@@ -114,6 +127,9 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
 
   afterAll(async () => {
     for (const family of families) {
+      await db
+        .delete(measurements)
+        .where(eq(measurements.babyId, family.babyId));
       await db.delete(events).where(eq(events.babyId, family.babyId));
       await db.delete(babies).where(eq(babies.id, family.babyId));
       await db
@@ -490,5 +506,94 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
       expect(errors[0]?.message).toBe("Unexpected error.");
       expect(errors[0]?.extensions?.code).toBe("INTERNAL_SERVER_ERROR");
     });
+  });
+
+  it("archives for both caregivers, stops timers and protects history until restored", async () => {
+    const family = await createFamily(randomUUID().slice(0, 8));
+    const { babyId: id, parent, partner } = family;
+    const mutation =
+      'mutation($id:String!,$archived:Boolean!,$confirmedName:String){setBabyArchived(id:$id,name:"Test",archived:$archived,confirmedName:$confirmedName)}';
+    const variables = { id, archived: true, confirmedName: "  Test  " };
+    for (const confirmedName of [undefined, null, "", "  ", "test", "Other"]) {
+      const denied = await errorsOf(
+        mutation,
+        { ...variables, confirmedName },
+        parent
+      );
+      expect(denied.errors[0]?.extensions?.code).toBe("REFUSED");
+    }
+    const stale = await errorsOf(
+      mutation.replace('name:"Test"', 'name:"Old"'),
+      variables,
+      parent
+    );
+    expect(stale.errors[0]?.extensions?.code).toBe("REFUSED");
+    const queued = { babyId: id, id: randomUUID(), operationId: randomUUID() };
+    const receipt = await run(create, queued, parent);
+    const timer = await logFeed({ babyId: id, user: parent });
+    const [weight] = await db
+      .insert(measurements)
+      .values({
+        babyId: id,
+        loggedById: parent,
+        weightG: 3500,
+        measuredAt: new Date(),
+      })
+      .returning();
+    for (const user of [null, neighbours.parent, `station-${parent}`]) {
+      const denied = await errorsOf(mutation, variables, user);
+      expect(denied.errors).toHaveLength(1);
+    }
+    await Promise.allSettled([
+      logFeed({ babyId: id, user: parent }),
+      run(mutation, variables, partner),
+    ]);
+    const list = "query {myBabies{id} archivedBabies{id}}";
+    await expect(run(list, {}, parent)).resolves.toStrictEqual({
+      myBabies: [],
+      archivedBabies: [{ id }],
+    });
+    for (const query of [
+      "mutation($id:String!){updateMeasurement(id:$id,weightG:3800){id}}",
+      "mutation($id:String!){deleteMeasurement(id:$id)}",
+    ]) {
+      const denied = await errorsOf(query, { id: weight.id }, partner);
+      expect(denied.errors[0]?.extensions?.code).toBe("REFUSED");
+    }
+    await expect(run(create, queued, parent)).rejects.toThrow("SYNC_REMOVED");
+    const logs = await db.select().from(events).where(eq(events.babyId, id));
+    expect(logs.every((e) => e.endedAt !== null)).toBeTruthy();
+    for (const query of [UPDATE_EVENT, DELETE_EVENT]) {
+      const blocked = await errorsOf(query, { id: timer.id }, parent);
+      expect(blocked.errors[0]?.extensions?.code).toBe("REFUSED");
+    }
+    await expect(logFeed({ babyId: id, user: parent })).rejects.toThrow(
+      "Baby not found in household"
+    );
+    await run(mutation, { id, archived: false }, parent);
+    await expect(run(create, queued, parent)).resolves.toStrictEqual(receipt);
+    await expect(
+      run(
+        edit,
+        { id: queued.id, operationId: randomUUID(), expectedVersion: 1 },
+        parent
+      )
+    ).rejects.toThrow("SYNC_CONFLICT");
+    await expect(run(list, {}, partner)).resolves.toStrictEqual({
+      myBabies: [{ id }],
+      archivedBabies: [],
+    });
+    await expect(
+      run(
+        "query($id:String!){measurements(babyId:$id){weightG}}",
+        { id },
+        partner
+      )
+    ).resolves.toStrictEqual({ measurements: [{ weightG: 3500 }] });
+    const [restored] = await db
+      .select()
+      .from(events)
+      .where(eq(events.id, timer.id));
+    expect(restored.endedAt).toBeTruthy();
   });
 });

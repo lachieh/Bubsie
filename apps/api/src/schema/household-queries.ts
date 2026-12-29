@@ -1,5 +1,5 @@
 import { babies, events, households, users } from "@bubsie/db";
-import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
+import { and, isNull, isNotNull, asc, desc, eq, gte, lt } from "drizzle-orm";
 
 import { requireCurrentUser } from "../auth/require-auth";
 import type { Context } from "../context";
@@ -60,7 +60,10 @@ builder.queryField("myBabies", (t) =>
       return ctx.db
         .select()
         .from(babies)
-        .where(eq(babies.householdId, householdId));
+        .where(
+          and(isNull(babies.archivedAt), eq(babies.householdId, householdId))
+        )
+        .orderBy(asc(babies.createdAt), asc(babies.id));
     },
     type: [BabyType],
   })
@@ -82,7 +85,11 @@ builder.queryField("recentEvents", (t) =>
         .select({ id: babies.id })
         .from(babies)
         .where(
-          and(eq(babies.id, args.babyId), eq(babies.householdId, householdId))
+          and(
+            isNull(babies.archivedAt),
+            eq(babies.id, args.babyId),
+            eq(babies.householdId, householdId)
+          )
         )
         .limit(1);
       if (!baby) return [];
@@ -119,7 +126,11 @@ builder.queryField("eventsInRange", (t) =>
         .select({ id: babies.id })
         .from(babies)
         .where(
-          and(eq(babies.id, args.babyId), eq(babies.householdId, householdId))
+          and(
+            isNull(babies.archivedAt),
+            eq(babies.id, args.babyId),
+            eq(babies.householdId, householdId)
+          )
         )
         .limit(1);
       if (!baby) return [];
@@ -162,7 +173,11 @@ builder.queryField("lastEvent", (t) =>
         .select({ id: babies.id })
         .from(babies)
         .where(
-          and(eq(babies.id, args.babyId), eq(babies.householdId, householdId))
+          and(
+            isNull(babies.archivedAt),
+            eq(babies.id, args.babyId),
+            eq(babies.householdId, householdId)
+          )
         )
         .limit(1);
       if (!baby) return null;
@@ -182,5 +197,27 @@ builder.queryField("lastEvent", (t) =>
       return event ?? null;
     },
     type: BabyEventType,
+  })
+);
+
+builder.queryField("archivedBabies", (t) =>
+  t.field({
+    type: [BabyType],
+    resolve: async (_root, _args, ctx) => {
+      const householdId = await getHouseholdId(ctx);
+      if (!householdId || !ctx.currentUser?.caregiver) return [];
+      return ctx.db
+        .select()
+        .from(babies)
+        .where(
+          and(eq(babies.householdId, householdId), isNotNull(babies.archivedAt))
+        )
+        .orderBy(asc(babies.name));
+    },
+  })
+);
+builder.queryField("canManageBabies", (t) =>
+  t.boolean({
+    resolve: (_root, _args, ctx) => ctx.currentUser?.caregiver === true,
   })
 );

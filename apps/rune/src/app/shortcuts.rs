@@ -1,6 +1,13 @@
 use super::{Details, Event, Id, Kind, Side, State};
 use crate::assistant::{Data, Feed, Log, Query, Timer};
 
+// Missing server timers in a restored journal are not evidence that they ended.
+#[derive(PartialEq, Eq)]
+pub(super) enum TimerGap {
+    Unconfirmed,
+    Denied,
+}
+
 fn breast(event: &Event) -> Option<Side> {
     match event.details {
         Details::Feed {
@@ -59,6 +66,9 @@ impl State {
         let mut timers = Vec::new();
         if let Some(profile) = &self.journal.profile {
             for baby in &profile.my_babies {
+                if self.timer_gaps.get(&baby.id) == Some(&TimerGap::Denied) {
+                    continue;
+                }
                 let snapshot = self
                     .journal
                     .recent
@@ -99,6 +109,14 @@ impl State {
         let Some(timer) = timer else {
             return "That timer isn’t running.".into();
         };
+        if self.timer_gaps.contains_key(&timer.baby_id)
+            && !self
+                .journal
+                .pending(timer.id)
+                .is_some_and(|p| matches!(p.change, crate::journal::Change::Create(_)))
+        {
+            return "Reconnect to Bubsie to check this timer.".into();
+        }
         if action != "switch" {
             let kind = timer.kind();
             if Some(timer.baby_id) == self.journal.selected {
@@ -135,7 +153,7 @@ impl State {
         format!("Switched to {}.", side.label())
     }
 
-    fn shortcut(&mut self, action: &str, value: &str) -> String {
+    pub(super) fn shortcut(&mut self, action: &str, value: &str) -> String {
         if action == "stop" || (action == "switch" && !value.is_empty()) {
             return self.control_timer(action, value);
         }
@@ -230,9 +248,11 @@ pub(super) mod bridge {
         action: String,
         value: String,
         queued: std::time::Instant,
+        refresh_started: bool,
     }
     static REQUESTS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
     static REPLIES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+    const EMPTY: &str = r#"{"edited":[],"preserve":[],"timers":[]}"#;
     static LAST: Mutex<(u64, String)> = Mutex::new((0, String::new()));
     #[unsafe(no_mangle)]
     extern "C" fn bubsie_register(callback: Callback) {
@@ -247,6 +267,7 @@ pub(super) mod bridge {
             action: copy(action),
             value: copy(value),
             queued: std::time::Instant::now(),
+            refresh_started: false,
         });
         if let Some(wake) = WAKE.get() {
             wake();
@@ -263,9 +284,9 @@ pub(super) mod bridge {
     pub fn reject_pending() {
         if let Some(send) = CALLBACK.get() {
             let mut last = LAST.lock().unwrap();
-            if last.1 != "[]" {
-                last.1 = "[]".into();
-                send(0, c"[]".as_ptr());
+            if last.1 != EMPTY {
+                last.1 = EMPTY.into();
+                send(0, CString::new(EMPTY).unwrap().as_ptr());
             }
             drop(last);
             let pending = std::mem::take(&mut *REQUESTS.lock().unwrap());
@@ -275,7 +296,7 @@ pub(super) mod bridge {
         }
     }
     #[test]
-    fn failed_startup_and_cancellation_discard_commands() {
+    fn bridge_rejects_stale_commands_and_only_defers_mutation_replies() {
         static SENT: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
         extern "C" fn record(id: u64, pointer: *const c_char) {
             let text = unsafe { CStr::from_ptr(pointer) }
@@ -289,7 +310,7 @@ pub(super) mod bridge {
         queue(1);
         assert!(!poll(&mut state, false));
         assert!(REQUESTS.lock().unwrap().is_empty());
-        assert_eq!(SENT.lock().unwrap()[0], (0, "[]".into()));
+        assert_eq!(SENT.lock().unwrap()[0], (0, EMPTY.into()));
         assert_eq!(SENT.lock().unwrap()[1].0, 1);
         queue(2);
         bubsie_cancel(2);
@@ -301,6 +322,136 @@ pub(super) mod bridge {
         let sent = SENT.lock().unwrap();
         assert!(sent.last().unwrap().1.contains("too long"));
         assert!(sent.iter().all(|(id, _)| *id != 2));
+        drop(sent);
+        state.owner = Some(crate::storage::Owner {
+            server: crate::storage::Server {
+                web: state.web.clone(),
+                api: state.web.join("/graphql").unwrap(),
+            },
+            user: state.journal.profile.as_ref().unwrap().me.id,
+        });
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("unwritable");
+        std::fs::write(&path, "not a directory").unwrap();
+        let (wake, notice) = std::sync::mpsc::channel();
+        state.engine = Some(crate::engine::Engine::new(
+            crate::storage::Vault::isolated(path),
+            std::sync::Arc::new(move || {
+                let _ = wake.send(());
+            }),
+        ));
+        state.now = chrono::Utc::now();
+        state.next_refresh = state.now + chrono::TimeDelta::minutes(10);
+        state.unsaved = true;
+        queue(6);
+        unsafe {
+            bubsie_action(4, c"diapers".as_ptr(), c"America/New_York".as_ptr());
+            bubsie_action(5, c"bottle".as_ptr(), c"-1".as_ptr());
+        }
+
+        assert!(poll(&mut state, false));
+        {
+            let sent = SENT.lock().unwrap();
+            assert!(
+                sent.iter()
+                    .any(|(id, result)| *id == 4 && result.contains("Today Olive"))
+            );
+            assert!(
+                sent.iter()
+                    .any(|(id, result)| *id == 5 && result.contains("milliliters"))
+            );
+            assert!(sent.iter().all(|(id, _)| *id != 6));
+        }
+        assert!(state.saving);
+        notice
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        state.poll(0., &mut rune::Tx::default());
+        assert!(state.unsaved && !state.saving);
+        poll(&mut state, false);
+        assert!(
+            SENT.lock()
+                .unwrap()
+                .iter()
+                .any(|(id, result)| *id == 6 && result.contains("Couldn’t save"))
+        );
+        state.engine = None;
+        state.current = None;
+        state.requests.clear();
+        unsafe { bubsie_action(7, c"stop".as_ptr(), c"missing".as_ptr()) };
+        assert!(!poll(&mut state, false));
+        state.requests.clear();
+        assert!(poll(&mut state, false));
+        assert!(
+            SENT.lock()
+                .unwrap()
+                .iter()
+                .any(|(id, result)| *id == 7 && result.contains("isn’t running"))
+        );
+    }
+
+    fn timer_reads_pending(s: &State) -> bool {
+        use crate::api::Request;
+        s.current
+            .iter()
+            .chain(&s.requests)
+            .any(|request| matches!(request, Request::Recent(_) | Request::Profile))
+    }
+
+    fn take_ready(s: &mut State) -> Vec<Command> {
+        let mut requests = REQUESTS.lock().unwrap();
+        requests
+            .extract_if(.., |command| {
+                if !matches!(command.action.as_str(), "stop" | "switch" | "finishSleep") {
+                    return s.waiting_for_recent.is_none();
+                }
+                // An intent can reach the app before the focus notification starts a refresh.
+                if !command.refresh_started && s.owner.is_some() {
+                    command.refresh_started = true;
+                    s.refresh();
+                }
+                !timer_reads_pending(s)
+            })
+            .collect()
+    }
+
+    pub(in crate::app) fn activity_snapshot(s: &State) -> String {
+        let mut timers = vec![];
+        let mut preserve = vec![];
+        if let Some(owner) = &s.owner {
+            let scope = |id: Id| format!("{}:{}:{}", owner.server.api, owner.user, id);
+            if let Some(profile) = &s.journal.profile {
+                preserve.extend(
+                    profile
+                        .my_babies
+                        .iter()
+                        .filter(|b| s.timer_gaps.get(&b.id) == Some(&TimerGap::Unconfirmed))
+                        .map(|b| scope(b.id)),
+                );
+            }
+            for (baby, e) in s.care_timers() {
+                let side = match e.details {
+                    Details::Pump { side, .. } => Some(side),
+                    _ => breast(&e),
+                };
+                timers.push(json!({
+                    "id": e.id, "scope": scope(e.baby_id), "baby": baby,
+                    "kind": e.kind().label(), "side": side.map(Side::label),
+                    "start": e.started_at.timestamp()
+                }));
+            }
+        }
+        // An explicit local edit or deletion overrides an incomplete server read.
+        let edited: Vec<_> = s
+            .journal
+            .outbox
+            .iter()
+            .filter(|op| {
+                s.timer_gaps.get(&op.change.event().baby_id) == Some(&TimerGap::Unconfirmed)
+            })
+            .map(|op| op.change.event().id)
+            .collect();
+        json!({"timers":timers, "preserve":preserve, "edited":edited}).to_string()
     }
 
     pub fn poll(s: &mut State, changed: bool) -> bool {
@@ -311,28 +462,34 @@ pub(super) mod bridge {
             reject_pending();
             return false;
         }
-        if s.page == crate::app::Page::Loading || s.waiting_for_recent.is_some() {
+        if s.page == crate::app::Page::Loading {
             return false;
         }
-        let requests = std::mem::take(&mut *REQUESTS.lock().unwrap());
+        let requests = take_ready(s);
         let handled = !requests.is_empty();
         for Command {
             id,
             action,
             value,
             queued,
+            ..
         } in requests
         {
             if queued.elapsed() >= std::time::Duration::from_secs(10) {
                 send(id, c"Bubsie took too long to open. Try again.".as_ptr());
                 continue;
             }
+            let revision = s.revision;
             let result = if s.owner.is_some() && !s.recovering() {
                 s.shortcut(&action, &value)
             } else {
                 "Sign in to Bubsie first.".into()
             };
-            REPLIES.lock().unwrap().push((id, result));
+            if s.revision == revision {
+                send(id, CString::new(result).unwrap().as_ptr());
+            } else {
+                REPLIES.lock().unwrap().push((id, result));
+            }
         }
         if !s.saving {
             for (id, result) in REPLIES.lock().unwrap().drain(..) {
@@ -347,17 +504,7 @@ pub(super) mod bridge {
         }
         let mut last = LAST.lock().unwrap();
         if changed || handled || last.0 != s.revision || last.1.is_empty() {
-            let mut timers = vec![];
-            if s.owner.is_some() {
-                for (baby, e) in s.care_timers() {
-                    let side = match e.details {
-                        Details::Pump { side, .. } => Some(side),
-                        _ => breast(&e),
-                    };
-                    timers.push(json!({"id":e.id,"baby":baby,"kind":e.kind().label(),"side":side.map(Side::label),"start":e.started_at.timestamp()}));
-                }
-            }
-            let snapshot = json!(timers).to_string();
+            let snapshot = activity_snapshot(s);
             last.0 = s.revision;
             if last.1 != snapshot {
                 last.1 = snapshot;

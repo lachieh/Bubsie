@@ -5,6 +5,7 @@ import Foundation
 @available(iOS 17, *)
 struct CareTimer: ActivityAttributes {
   struct ContentState: Codable, Hashable {
+    let scope: String?
     let id: String
     let baby: String
     let kind: String

@@ -5,7 +5,12 @@ import os
 @available(iOS 17, *)
 @MainActor final class Activities {
   static let shared = Activities()
-  private var latest: [CareTimer.ContentState] = []
+  private struct Snapshot: Decodable {
+    let timers: [CareTimer.ContentState]
+    let preserve: Set<String>
+    let edited: Set<String>
+  }
+  private var latest = Snapshot(timers: [], preserve: [], edited: [])
   private var syncing = false
   private var revision = 0
   private init() {
@@ -13,10 +18,10 @@ import os
       self, selector: #selector(sync), name: UIApplication.didBecomeActiveNotification, object: nil)
   }
   func receive(_ json: String) {
-    guard
-      let timers = try? JSONDecoder().decode([CareTimer.ContentState].self, from: Data(json.utf8))
-    else { return }
-    latest = timers
+    guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: Data(json.utf8)) else {
+      return
+    }
+    latest = snapshot
     sync()
   }
   @objc private func sync() {
@@ -29,10 +34,16 @@ import os
         let current = revision
         let existing = Activity<CareTimer>.activities
         for activity in existing
-        where !latest.contains(where: { $0.id == activity.attributes.event }) {
+        where !latest.timers.contains(where: { $0.id == activity.attributes.event }) {
+          guard current == revision else { break }
+          if let scope = activity.content.state.scope, latest.preserve.contains(scope),
+            !latest.edited.contains(activity.attributes.event)
+          {
+            continue
+          }
           await activity.end(nil, dismissalPolicy: .immediate)
         }
-        for timer in latest {
+        for timer in latest.timers {
           guard current == revision else { break }
           let content = ActivityContent(state: timer, staleDate: nil)
           if let activity = existing.first(where: { $0.attributes.event == timer.id }) {

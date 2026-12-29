@@ -16,3 +16,6 @@ ENABLE_DEBUG_DYLIB = NO
 ALWAYS_SEARCH_USER_PATHS = NO
 DEAD_CODE_STRIPPING = YES
 OTHER_LDFLAGS = $(inherited) "$(DERIVED_FILE_DIR)/libbubsie.a" -liconv -lobjc -framework UIKit -framework AuthenticationServices -framework Foundation -framework UniformTypeIdentifiers -framework QuartzCore -framework PhotosUI -framework CoreFoundation -framework Security -framework Network -framework AudioToolbox -framework AVFoundation -framework CoreGraphics -framework CoreText -framework CoreVideo -framework IOSurface -framework Metal
+SWIFT_VERSION = 5.0
+SWIFT_OBJC_BRIDGING_HEADER = Bridge.h
+PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $(BUBSIE_APP_PROFILE)

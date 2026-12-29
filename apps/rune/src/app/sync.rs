@@ -3,6 +3,8 @@ use std::time::Duration;
 use chrono::{TimeDelta, Utc};
 use rune::{ColorScheme, Tx, Waker};
 
+#[cfg(any(test, target_os = "ios"))]
+use super::shortcuts::TimerGap;
 use super::{Page, Period, State, Transfer};
 use crate::{
     api::{Error, Reply, Request},
@@ -48,6 +50,8 @@ impl State {
         if self.page != Page::Loading || self.engine.is_some() {
             return;
         }
+        #[cfg(target_os = "ios")]
+        super::shortcuts::bridge::attach(wake.clone());
         let Some(vault) = Vault::system() else {
             self.startup_wake = Some(wake);
             self.warn("Bubsie couldn’t open device storage. Unlock your device and try again.");
@@ -152,6 +156,8 @@ impl State {
 
     pub fn poll(&mut self, _: f64, tx: &mut Tx) -> bool {
         if self.engine.is_none() {
+            #[cfg(target_os = "ios")]
+            super::shortcuts::bridge::reject_pending();
             return false;
         }
         let previous = self.now;
@@ -318,6 +324,10 @@ impl State {
         if self.now >= self.next_poll {
             changed |= self.poll_device();
         }
+        #[cfg(target_os = "ios")]
+        {
+            changed |= super::shortcuts::bridge::poll(self, changed);
+        }
         self.dispatch();
         let clock = self.visible_clock(previous);
         let live = clock == Some(1)
@@ -438,9 +448,29 @@ impl State {
             }
         }
         self.enqueue(Request::Profile);
+        #[cfg(any(test, target_os = "ios"))]
+        self.refresh_timers();
+    }
+
+    #[cfg(any(test, target_os = "ios"))]
+    fn refresh_timers(&mut self) {
+        let Some(profile) = &self.journal.profile else {
+            return;
+        };
+        let babies: Vec<_> = profile.my_babies.iter().map(|baby| baby.id).collect();
+        self.timer_gaps.retain(|id, _| babies.contains(id));
+        self.requests
+            .retain(|r| !matches!(r, Request::Recent(id) if !babies.contains(id)));
+        for id in babies {
+            self.enqueue(Request::Recent(id));
+        }
     }
 
     pub fn retry(&mut self, id: Option<Id>) {
+        #[cfg(target_os = "ios")]
+        if self.page == Page::Loading {
+            super::shortcuts::bridge::reject_pending();
+        }
         self.error = None;
         self.next_send = self.now;
         if self.recovering() {
@@ -535,6 +565,18 @@ impl State {
         let family = profile.my_household.is_some();
         let changed = self.journal.profile.as_ref() != Some(&profile);
         let loading = self.page == Page::Loading;
+        #[cfg(any(test, target_os = "ios"))]
+        for baby in &profile.my_babies {
+            if loading
+                || !self
+                    .journal
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| p.my_babies.iter().any(|b| b.id == baby.id))
+            {
+                self.timer_gaps.insert(baby.id, TimerGap::Unconfirmed);
+            }
+        }
         self.journal.set_profile(profile);
         if loading || old != self.journal.selected {
             self.reset_ranges();
@@ -567,6 +609,10 @@ impl State {
             && (loading || old != Some(baby))
         {
             self.begin_recent(baby);
+        }
+        #[cfg(any(test, target_os = "ios"))]
+        if changed || loading {
+            self.refresh_timers();
         }
         if loading {
             self.resume_destination();
@@ -745,11 +791,15 @@ impl State {
                         .as_ref()
                         .is_some_and(|p| p.my_babies.iter().any(|b| b.id == id))
                     {
+                        #[cfg(any(test, target_os = "ios"))]
+                        let confirmed = self.timer_gaps.remove(&id).is_some();
+                        #[cfg(not(any(test, target_os = "ios")))]
+                        let confirmed = false;
                         if self.journal.recent.get(&id) != Some(&events) {
                             self.reconcile_ranges(id, &events);
                             self.journal.recent.insert(id, events);
                             self.persist();
-                        } else if self.waiting_for_recent.is_none() {
+                        } else if !confirmed && self.waiting_for_recent.is_none() {
                             return false;
                         }
                         self.finish_recent(id);
@@ -953,6 +1003,14 @@ impl State {
             return;
         }
         if let Request::Recent(id) = &request {
+            #[cfg(any(test, target_os = "ios"))]
+            {
+                if matches!(error, Error::Unauthorized | Error::Refused(_)) {
+                    self.timer_gaps.insert(*id, TimerGap::Denied);
+                } else {
+                    self.timer_gaps.entry(*id).or_insert(TimerGap::Unconfirmed);
+                }
+            }
             self.finish_recent(*id);
         }
         match request {

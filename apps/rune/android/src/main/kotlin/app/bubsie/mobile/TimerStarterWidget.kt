@@ -192,11 +192,12 @@ internal class TimerStarterWidget : HomeWidget() {
             }
             if (dropped.isEmpty()) return
             keep(context, view.scope, kept.associate { it.toPair() })
-            val lost = dropped.any { (kind, tap) ->
-                val action = view.actions.find { it.kind == kind }
-                action != null && if (tap.saved) TimerTaps.failed(action, tap) else !(tap.op == Op.START && tap.instant)
-            }
-            if (lost && !context.locked()) Toast.makeText(context, R.string.starter_lost, Toast.LENGTH_LONG).show()
+            if (context.locked()) return
+            val refused = dropped.any { (kind, tap) -> view.actions.any { it.kind == kind && TimerTaps.failed(it, tap) } }
+            val unanswered = dropped.any { (_, tap) -> !tap.saved && !(tap.op == Op.START && tap.instant) }
+            // Something else happened first, or Bubsie never replied.
+            val message = if (refused) R.string.widget_changed else if (unanswered) R.string.starter_lost else return
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
 
         fun expires(context: Context): Long? = taps(context).values.mapNotNull(TimerTaps::expires).minOrNull()

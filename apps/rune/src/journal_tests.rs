@@ -13,6 +13,8 @@ fn sample() -> (State, Event) {
     let mut state = State::default();
     scenes::today(&mut state);
     let event = Event {
+        logged_by_id: None,
+        created_at: None,
         id: Id::new_v4(),
         baby_id: state.baby().unwrap().id,
         started_at: state.now,

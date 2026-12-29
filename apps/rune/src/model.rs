@@ -386,6 +386,8 @@ impl Details {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
+    pub logged_by_id: Option<Id>,
+    pub created_at: Option<Instant>,
     pub id: Id,
     pub baby_id: Id,
     pub started_at: Instant,

@@ -668,6 +668,76 @@ test.describe("Offline caregiver changes", () => {
     });
     await expect.poll(pending).toEqual([]);
   });
+
+  test("a recovered diaper upload keeps a running sleep from the first server read", async ({
+    page,
+    signInWithMagicLink,
+    testEmail,
+  }) => {
+    await signInWithMagicLink(testEmail);
+    const token = await page.evaluate(() =>
+      localStorage.getItem("bubsie_token")
+    );
+    if (!token) throw new Error("No token after sign-in");
+    const { firstId, post } = await provisionBaby(token);
+    await page.goto("/dashboard");
+    const diaper = page.getByRole("button", { name: "Diaper", exact: true });
+    await expect(diaper).toBeEnabled();
+
+    const snapshot = Promise.withResolvers<void>();
+    const deliver = Promise.withResolvers<void>();
+    let recovering = false;
+    await page.route(API_URL, async (route) => {
+      const body = route.request().postData();
+      if (body?.includes("mutation LogEvent")) {
+        if (!recovering) return route.abort();
+        await snapshot.promise;
+      }
+      if (recovering && body?.includes("query RecentEvents")) {
+        const response = await route.fetch();
+        snapshot.resolve();
+        await deliver.promise;
+        return route.fulfill({ response });
+      }
+      return route.continue();
+    });
+    const hasUpload = () =>
+      page.evaluate(() =>
+        Object.keys(localStorage).some((key) =>
+          key.startsWith("bubsie_outbox:")
+        )
+      );
+    await diaper.click();
+    await expect.poll(hasUpload).toBe(true);
+    const { logEvent: sleep } = await post(
+      "mutation($id:String!){logEvent(babyId:$id,type:sleep,sleepMeta:{location:crib}){id}}",
+      { id: firstId }
+    );
+
+    // Return the initial read only after the unrelated write was acknowledged.
+    recovering = true;
+    try {
+      await page.reload();
+      await expect.poll(hasUpload).toBe(false);
+    } finally {
+      deliver.resolve();
+    }
+    const finish = page.getByRole("button", { name: /^Done, Sleep/u });
+    await expect(finish).toBeVisible();
+    await finish.click();
+    await expect
+      .poll(async () => {
+        const { recentEvents } = await post(
+          "query($id:String!){recentEvents(babyId:$id){id type endedAt}}",
+          { id: firstId }
+        );
+        return recentEvents;
+      })
+      .toEqual([
+        { id: sleep.id, type: "sleep", endedAt: expect.any(String) },
+        { id: expect.any(String), type: "diaper", endedAt: expect.any(String) },
+      ]);
+  });
 });
 
 test("a different parent in the same household cannot assign or discard an entry", async ({

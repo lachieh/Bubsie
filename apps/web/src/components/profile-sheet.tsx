@@ -747,7 +747,10 @@ export const ProfileSheet = ({
     if (!open) return;
     setLoading(true);
 
+    let generation = 0;
     const fetchProfile = async () => {
+      generation += 1;
+      const version = generation;
       try {
         const data = await gqlRequest<{
           householdMembers: UserInfo[];
@@ -758,6 +761,7 @@ export const ProfileSheet = ({
           myHousehold: HouseholdInfo;
         }>(PROFILE_QUERY);
 
+        if (version !== generation) return;
         setMe(data.me);
         setHousehold(data.myHousehold);
         setBabies(data.myBabies);
@@ -783,15 +787,22 @@ export const ProfileSheet = ({
             weightMap[baby.id] = null;
           }
         }
-        setLatestWeights(weightMap);
+        if (version === generation) setLatestWeights(weightMap);
       } catch {
         // Silently fail — profile is non-critical
       } finally {
-        setLoading(false);
+        if (version === generation) setLoading(false);
       }
     };
 
     fetchProfile();
+    const interval = setInterval(fetchProfile, 15_000);
+    window.addEventListener("focus", fetchProfile);
+    return () => {
+      generation += 1;
+      clearInterval(interval);
+      window.removeEventListener("focus", fetchProfile);
+    };
   }, [open, fetchKey]);
 
   const handleShareLink = useCallback(async () => {
@@ -876,7 +887,13 @@ export const ProfileSheet = ({
               onSignOut={handleSignOut}
               onUseAsStation={handleUseAsStation}
             />
-            {removed && <ChildArchive active={babies} removed={removed} />}
+            {removed && (
+              <ChildArchive
+                key={JSON.stringify(babies.map(({ id, name }) => [id, name]))}
+                active={babies}
+                removed={removed}
+              />
+            )}
           </>
         )}
       </Sheet>

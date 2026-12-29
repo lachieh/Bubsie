@@ -791,6 +791,14 @@ impl State {
                 self.toast("Server saved", None);
             }
             Reply::Profile(profile) => {
+                #[cfg(target_os = "ios")]
+                if self
+                    .owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.user == profile.me.id)
+                {
+                    super::shortcuts::bridge::profile_received();
+                }
                 if self.page != Page::Loading
                     && self.pending_link.is_none()
                     && self.journal.profile.as_ref() == Some(&profile)

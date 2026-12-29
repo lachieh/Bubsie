@@ -249,6 +249,17 @@ test("a caregiver change closes the original draft and exits setup on restoratio
     );
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   };
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const siblingRemove = page.getByRole("button", { name: "Remove Aspen" });
+  await expect(siblingRemove).toBeVisible();
+  await change(sibling.addBaby.id, "Aspen", true);
+  await expect(siblingRemove).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Restore Aspen" })
+  ).toBeVisible();
+  await change(sibling.addBaby.id, "Aspen", false);
+  await expect(siblingRemove).toBeVisible();
   await page.goto("/history/list");
   await page.getByRole("button", { name: "Add past entry" }).click();
   const draft = page.getByRole("dialog", { name: "Add entry" });

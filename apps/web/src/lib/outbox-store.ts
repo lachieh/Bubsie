@@ -246,6 +246,7 @@ const keptEventsSchema = z.array(
 ) satisfies ZodType<BabyEvent[]>;
 
 export const dispatchOutbox = (action: EventsAction) => {
+  if (action.type === "assign" && !activeBabies.has(action.babyId)) return;
   const before = state;
   const bound =
     action.type === "create" && !action.event.babyId && babyId

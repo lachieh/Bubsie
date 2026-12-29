@@ -187,6 +187,8 @@ describe("outbox store", () => {
     store.setOutboxBaby("replacement");
     await settle();
     expect(sent).toHaveLength(0);
+    store.dispatchOutbox({ type: "assign", id: "old", babyId: "original" });
+    expect(store.getOutboxState().outbox.old.event.babyId).toBeUndefined();
     store.setOutboxBaby("replacement", ["replacement", "original"]);
     await settle();
     expect(sent).toHaveLength(0);

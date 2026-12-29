@@ -25,11 +25,31 @@ function UnassignedEntries({ active }: { active: Child[] }) {
   const entries = Object.values(outbox).filter(
     (entry) => entry.op === "create" && !entry.event.babyId
   );
+  const [message, setMessage] = useState("");
   const assign = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
+    async (event: MouseEvent<HTMLButtonElement>) => {
       const { value, dataset } = event.currentTarget;
-      if (dataset.entry && active.some((child) => child.id === value)) {
-        dispatchOutbox({ type: "assign", id: dataset.entry, babyId: value });
+      const id = dataset.entry;
+      const child = active.find((item) => item.id === value);
+      if (!id || !child) return;
+      try {
+        const current = await gqlRequest<{ myBabies: Child[] }>(
+          "query { myBabies { id name } }"
+        );
+        if (
+          !current.myBabies.some(
+            (item) => item.id === value && item.name === child.name
+          )
+        ) {
+          setMessage(
+            "This child is no longer available. The entry is still on this device."
+          );
+          return;
+        }
+        dispatchOutbox({ type: "assign", id, babyId: value });
+        setMessage("");
+      } catch {
+        setMessage("Reconnect to check the child before saving.");
       }
     },
     [active]
@@ -38,6 +58,7 @@ function UnassignedEntries({ active }: { active: Child[] }) {
   return (
     <section className="space-y-3">
       <h3 className="font-semibold">Offline entries without a child</h3>
+      {message && <p role="alert">{message}</p>}
       {entries.map(({ event }) => (
         <div key={event.id}>
           <p>

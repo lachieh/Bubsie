@@ -249,6 +249,8 @@ pub(super) mod bridge {
         value: String,
         queued: std::time::Instant,
         refresh_started: bool,
+        selected: Option<Id>,
+        reconciled: bool,
     }
     static REQUESTS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
     static REPLIES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
@@ -268,6 +270,8 @@ pub(super) mod bridge {
             value: copy(value),
             queued: std::time::Instant::now(),
             refresh_started: false,
+            selected: None,
+            reconciled: false,
         });
         if let Some(wake) = WAKE.get() {
             wake();
@@ -368,6 +372,15 @@ pub(super) mod bridge {
             bubsie_action(5, c"bottle".as_ptr(), c"-1".as_ptr());
         }
 
+        assert!(!poll(&mut state, false));
+        assert!(
+            state
+                .requests
+                .iter()
+                .any(|r| matches!(r, crate::api::Request::Profile))
+        );
+        state.requests.clear();
+        profile_received();
         assert!(poll(&mut state, false));
         {
             let sent = SENT.lock().unwrap();
@@ -400,6 +413,7 @@ pub(super) mod bridge {
         unsafe { bubsie_action(7, c"stop".as_ptr(), c"missing".as_ptr()) };
         assert!(!poll(&mut state, false));
         state.requests.clear();
+        profile_received();
         assert!(poll(&mut state, false));
         assert!(
             SENT.lock()
@@ -407,6 +421,35 @@ pub(super) mod bridge {
                 .iter()
                 .any(|(id, result)| *id == 7 && result.contains("isn’t running"))
         );
+        let pending = state.journal.outbox.len();
+        queue(8);
+        unsafe { bubsie_action(9, c"diapers".as_ptr(), c"America/New_York".as_ptr()) };
+        assert!(!poll(&mut state, false));
+        state.requests.clear();
+        let replacement = Id::new_v4();
+        state.journal.selected = Some(replacement);
+        state.journal.recent.insert(replacement, vec![]);
+        profile_received();
+        assert!(poll(&mut state, false));
+        queue(10);
+        assert!(!poll(&mut state, false));
+        state.requests.clear();
+        assert!(poll(&mut state, false));
+        assert_eq!(state.journal.outbox.len(), pending);
+        for expected in [8, 9, 10] {
+            assert!(
+                SENT.lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(id, text)| *id == expected && text.contains("selected child"))
+            );
+        }
+    }
+
+    pub(in crate::app) fn profile_received() {
+        for command in REQUESTS.lock().unwrap().iter_mut() {
+            command.reconciled = command.refresh_started;
+        }
     }
 
     fn timer_reads_pending(s: &State) -> bool {
@@ -421,11 +464,9 @@ pub(super) mod bridge {
         let mut requests = REQUESTS.lock().unwrap();
         requests
             .extract_if(.., |command| {
-                if !matches!(command.action.as_str(), "stop" | "switch" | "finishSleep") {
-                    return s.waiting_for_recent.is_none();
-                }
                 // An intent can reach the app before the focus notification starts a refresh.
                 if !command.refresh_started && s.owner.is_some() {
+                    command.selected = s.journal.selected;
                     command.refresh_started = true;
                     s.refresh();
                 }
@@ -491,6 +532,8 @@ pub(super) mod bridge {
             action,
             value,
             queued,
+            selected,
+            reconciled,
             ..
         } in requests
         {
@@ -500,7 +543,11 @@ pub(super) mod bridge {
             }
             let revision = s.revision;
             let result = if s.owner.is_some() && !s.recovering() {
-                s.shortcut(&action, &value)
+                if !reconciled || selected != s.journal.selected || selected.is_none() {
+                    "Check the selected child in Bubsie and try again.".into()
+                } else {
+                    s.shortcut(&action, &value)
+                }
             } else {
                 "Sign in to Bubsie first.".into()
             };

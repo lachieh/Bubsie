@@ -189,7 +189,8 @@ describe("outbox store", () => {
     expect(sent).toHaveLength(0);
     store.setOutboxBaby("replacement", ["replacement", "original"]);
     await settle();
-    expect(sent.map((v) => v.babyId)).toStrictEqual(["original"]);
+    expect(sent).toHaveLength(0);
+    expect(store.getOutboxState().outbox.old.event.id).toBe("old");
     sent.length = 0;
   });
   describe("adopting a closed tab's outbox", () => {

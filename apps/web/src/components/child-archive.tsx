@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { MouseEvent } from "react";
+import type { MouseEvent, ChangeEvent } from "react";
 
 import { gqlRequest } from "@/lib/gql-request";
 
@@ -18,17 +18,27 @@ export function ChildArchive({
   removed: Child[];
 }) {
   const [confirm, setConfirm] = useState<Child | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
+  const matched = Boolean(
+    typed?.trim() && typed.trim() === confirm?.name.trim()
+  );
+  const next = useCallback(() => setTyped(""), []);
+  const typeName = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) =>
+      setTyped(event.currentTarget.value),
+    []
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const change = useCallback(
-    async (child: Child, archived: boolean) => {
+    async (child: Child, archived: boolean, confirmedName?: string) => {
       if (busy) return;
       setBusy(true);
       setError("");
       try {
         const result = await gqlRequest<{ setBabyArchived: boolean }>(
-          `mutation($id:String!,$name:String!,$archived:Boolean!){setBabyArchived(id:$id,name:$name,archived:$archived)}`,
-          { id: child.id, name: child.name, archived }
+          `mutation($id:String!,$name:String!,$archived:Boolean!,$confirmedName:String){setBabyArchived(id:$id,name:$name,archived:$archived,confirmedName:$confirmedName)}`,
+          { id: child.id, name: child.name, archived, confirmedName }
         );
         if (!result?.setBabyArchived) throw new Error("No confirmation");
         window.location.replace("/dashboard");
@@ -41,15 +51,20 @@ export function ChildArchive({
     },
     [busy]
   );
-  const cancel = useCallback(() => setConfirm(null), []);
+  const cancel = useCallback(() => {
+    setConfirm(null);
+    setTyped(null);
+    setError("");
+  }, []);
   const remove = useCallback(() => {
-    if (confirm) void change(confirm, true);
-  }, [confirm, change]);
+    if (confirm && matched && typed) void change(confirm, true, typed);
+  }, [confirm, change, matched, typed]);
   const choose = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => {
       const id = event.currentTarget.value;
       const child = active.find((item) => item.id === id);
       if (child) {
+        setTyped(null);
         setConfirm(child);
         return;
       }
@@ -68,11 +83,26 @@ export function ChildArchive({
           className="space-y-3"
         >
           <h3 className="font-semibold">Remove {confirm.name}?</h3>
-          <p>
-            This stops running timers and removes {confirm.name} for everyone in
-            your family. History and measurements are saved. You can restore{" "}
-            {confirm.name} later.
-          </p>
+          {typed === null ? (
+            <p>
+              This stops running timers and removes {confirm.name} for everyone
+              in your family. History and measurements are saved. You can
+              restore {confirm.name} later.
+            </p>
+          ) : (
+            <label className="block">
+              Enter {confirm.name.trim()} to remove
+              <input
+                className="mt-2 block w-full rounded-lg border p-3"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={typed}
+                onChange={typeName}
+                disabled={busy}
+              />
+            </label>
+          )}
           <div className="flex justify-between">
             <button
               type="button"
@@ -84,11 +114,11 @@ export function ChildArchive({
             </button>
             <button
               type="button"
-              disabled={busy}
-              className="min-h-11 font-semibold text-red-700"
-              onClick={remove}
+              disabled={busy || (typed !== null && !matched)}
+              className="min-h-11 font-semibold text-red-700 disabled:opacity-40"
+              onClick={typed === null ? next : remove}
             >
-              Remove {confirm.name}
+              {typed === null ? "Continue" : `Remove ${confirm.name}`}
             </button>
           </div>
         </div>

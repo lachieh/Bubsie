@@ -106,6 +106,34 @@ export default function SetupPage() {
     check();
   }, []);
 
+  useEffect(() => {
+    if (step !== "baby" || !removed.length) return;
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const result = await gqlRequest<{
+          myBabies: { id: string }[];
+          archivedBabies: { id: string; name: string }[];
+        }>(CHECK_HOUSEHOLD);
+        if (disposed) return;
+        if (result.myBabies.length) {
+          router.replace("/dashboard");
+          return;
+        }
+        setRemoved(result.archivedBabies);
+      } catch {
+        // Keep the current setup form during an outage.
+      }
+    };
+    const timer = setInterval(refresh, 15_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [step, removed.length, router]);
+
   const handleCreateHousehold = useCallback(async () => {
     setLoading(true);
     setErrorMsg("");

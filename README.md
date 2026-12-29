@@ -219,7 +219,9 @@ again after changing the shared app.
 
 ### Removing and restoring a child
 
-In Settings, choose **Remove** beside the child's name. Confirm the name to
+In Settings, choose **Remove** beside the child's name. Read the warning,
+choose **Continue** and enter the name exactly, including capitalization.
+Outer whitespace is ignored. Cancel to clear the entry. Choose **Remove** to
 stop running timers and hide the child for both caregivers. Restore from
 **Removed children** in Settings or from setup after removing the last child.
 Restoration keeps the original ID, logs and measurements. Stopped timers stay
@@ -235,8 +237,7 @@ does not change their credential. Pair shared devices with a device code.
 Clients refresh household membership on foreground and periodic refresh.
 Offline devices may show stale data until reconnecting. Child-bound queued
 writes stay on the device while a child is absent. Review failed entries after
-restoring. Sync before signing out or clearing app data. Pre-upgrade web creates
-without a child ID should be synced before upgrading.
+restoring. Sync before signing out or clearing app data. Older web entries without a child ID stay on the device until you assign them to a child.
 
 MCP summaries and assistant tools use the active child list and the same
 server-side access checks. Widgets, notifications, Live Activities and voice

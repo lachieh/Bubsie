@@ -360,7 +360,7 @@ fn profile(s: &State, p: Paint) -> El {
                 p.link(&format!("restore-{id}"), &format!("Restore {name}"))
                     .disable_if(s.busy())
                     .on_press(move |s: &mut State| {
-                        s.submit(crate::api::Request::Archive(id, name.clone(), false))
+                        s.submit(crate::api::Request::Archive(id, name.clone(), None))
                     }),
             );
         }
@@ -800,7 +800,7 @@ fn confirm(s: &State, p: Paint, action: Confirm) -> El {
             "Your family’s saved logs will be here when you sign back in.",
             "Sign out",
         ),
-        Confirm::Archive(id) => {
+        Confirm::Archive(id) | Confirm::ArchiveName(id) => {
             let Some(baby) = s
                 .journal
                 .profile
@@ -809,11 +809,33 @@ fn confirm(s: &State, p: Paint, action: Confirm) -> El {
             else {
                 return p.help("This child is no longer active.");
             };
+            if matches!(action, Confirm::ArchiveName(_)) {
+                let typed = s.fields.get("archive-name");
+                return stack()
+                    .child(p.field(
+                        s,
+                        "archive-name",
+                        &format!("Enter {} to remove", baby.name.trim()),
+                        "Child’s name",
+                    ))
+                    .child(
+                        p.remove("confirm-name", "Remove child")
+                            .disable_if(s.busy() || typed.is_empty() || typed != baby.name.trim())
+                            .on_press(move |s: &mut State| s.confirm(action)),
+                    )
+                    .child(
+                        p.secondary("cancel", "Cancel")
+                            .disable_if(s.busy())
+                            .on_press(|s: &mut State| {
+                                s.back();
+                            }),
+                    );
+            }
             account_detail = format!(
                 "Remove {} for everyone in your family? Running timers will stop. History and measurements are saved. You can restore this child in Settings.",
                 baby.name
             );
-            ("Remove child?", account_detail.as_str(), "Remove child")
+            ("Remove child?", account_detail.as_str(), "Continue")
         }
         Confirm::Passkey(_) => (
             "Remove this passkey?",

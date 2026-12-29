@@ -436,6 +436,7 @@ builder.mutationField("setBabyArchived", (t) =>
   t.boolean({
     args: {
       archived: t.arg.boolean({ required: true }),
+      confirmedName: t.arg.string({ required: false }),
       id: t.arg.string({ required: true }),
       name: t.arg.string({ required: true }),
     },
@@ -462,6 +463,12 @@ builder.mutationField("setBabyArchived", (t) =>
           .for("update");
         if (!baby || baby.name !== args.name)
           throw refuse("Child details changed. Refresh and try again.");
+        if (
+          args.archived &&
+          (!args.confirmedName?.trim() ||
+            args.confirmedName.trim() !== baby.name.trim())
+        )
+          throw refuse("Enter the current child name to remove");
         if (Boolean(baby.archivedAt) === args.archived) return true;
         const now = new Date();
         if (args.archived) {

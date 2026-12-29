@@ -503,10 +503,10 @@ export const BabyContextProvider = ({
     (type: string, meta: Record<string, unknown>): Promise<BabyEvent> => {
       // Extract timing overrides from meta (set by timer flows)
       const { _startedAt, _endedAt, ...cleanMeta } = meta;
-      if (!babyRef.current)
+      if (!baby || babyRef.current?.id !== baby.id)
         return Promise.reject(new NotRecordedError("no active child"));
       const event: BabyEvent = {
-        babyId: babyRef.current.id,
+        babyId: baby.id,
         endedAt: typeof _endedAt === "string" ? _endedAt : null,
         // The event's id for good: the server stores the row under it.
         id: randomUUID(),
@@ -521,7 +521,7 @@ export const BabyContextProvider = ({
       showToast(event, event.endedAt === null ? "started" : "saved", true);
       return Promise.resolve({ ...event, syncState: "pending" });
     },
-    [showToast]
+    [baby, showToast]
   );
 
   const retryEvent = useCallback((id: string) => {
@@ -596,7 +596,7 @@ export const BabyContextProvider = ({
   );
 
   return (
-    <BabyContext.Provider value={value}>
+    <BabyContext.Provider key={baby?.id ?? "empty"} value={value}>
       {children}
       <SyncStatus />
     </BabyContext.Provider>

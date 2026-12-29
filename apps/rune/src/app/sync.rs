@@ -533,6 +533,25 @@ impl State {
         }
         let old = self.journal.selected;
         let family = profile.my_household.is_some();
+        if let Page::Confirm(super::Confirm::ArchiveName(id) | super::Confirm::Archive(id)) =
+            self.page
+        {
+            let previous = self
+                .journal
+                .profile
+                .as_ref()
+                .and_then(|p| p.my_babies.iter().find(|b| b.id == id));
+            if previous.map(|b| &b.name)
+                != profile
+                    .my_babies
+                    .iter()
+                    .find(|b| b.id == id)
+                    .map(|b| &b.name)
+            {
+                self.fields.set("archive-name", "");
+                self.back();
+            }
+        }
         let changed = self.journal.profile.as_ref() != Some(&profile);
         let loading = self.page == Page::Loading;
         self.journal.set_profile(profile);
@@ -888,6 +907,7 @@ impl State {
                 }
             }
             Archive(..) => {
+                self.fields.set("archive-name", "");
                 self.root(Page::Loading);
                 self.enqueue(Profile);
             }

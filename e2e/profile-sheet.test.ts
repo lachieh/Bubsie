@@ -162,7 +162,25 @@ test("remove and restore the last child from Settings", async ({
   await page.screenshot({ path: testInfo.outputPath("confirm.png") });
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await remove.click();
-  await dialog.getByRole("button", { name: "Remove Test Baby" }).click();
+  const next = dialog.getByRole("button", { name: "Continue" });
+  const input = dialog.getByRole("textbox", {
+    name: "Enter Test Baby to remove",
+  });
+  await expect(remove).toHaveCount(0);
+  await next.click();
+  await expect(remove).toBeDisabled();
+  await input.fill("test baby");
+  await expect(remove).toBeDisabled();
+  await input.fill("Test Baby");
+  await expect(remove).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await remove.click();
+  await next.click();
+  await expect(input).toHaveValue("");
+  await input.fill("  Test Baby  ");
+  await expect(remove).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath("typed.png") });
+  await remove.click();
   const restore = page.getByRole("button", { name: "Restore Test Baby" });
   await expect(restore).toBeVisible({ timeout: 15000 });
   await page.screenshot({ path: testInfo.outputPath("removed.png") });

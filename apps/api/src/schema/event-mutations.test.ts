@@ -323,8 +323,22 @@ describe.skipIf(!databaseUrl)("event mutations", () => {
     const family = await createFamily(randomUUID().slice(0, 8));
     const { babyId: id, parent, partner } = family;
     const mutation =
-      'mutation($id:String!,$archived:Boolean!){setBabyArchived(id:$id,name:"Test",archived:$archived)}';
-    const variables = { id, archived: true };
+      'mutation($id:String!,$archived:Boolean!,$confirmedName:String){setBabyArchived(id:$id,name:"Test",archived:$archived,confirmedName:$confirmedName)}';
+    const variables = { id, archived: true, confirmedName: "  Test  " };
+    for (const confirmedName of [undefined, null, "", "  ", "test", "Other"]) {
+      const denied = await errorsOf(
+        mutation,
+        { ...variables, confirmedName },
+        parent
+      );
+      expect(denied.errors[0]?.extensions?.code).toBe("REFUSED");
+    }
+    const stale = await errorsOf(
+      mutation.replace('name:"Test"', 'name:"Old"'),
+      variables,
+      parent
+    );
+    expect(stale.errors[0]?.extensions?.code).toBe("REFUSED");
     const timer = await logFeed({ babyId: id, user: parent });
     const [weight] = await db
       .insert(measurements)

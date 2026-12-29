@@ -37,6 +37,7 @@ pub enum History {
 pub enum Confirm {
     Account,
     Archive(Id),
+    ArchiveName(Id),
     Passkey(Id),
     SignOut,
 }
@@ -422,6 +423,7 @@ impl State {
                 self.amounts.remove(&Prompt::FinishedFeed);
             }
             Page::Approve => self.approve = None,
+            Page::Confirm(Confirm::ArchiveName(_)) => self.fields.set("archive-name", ""),
             Page::DeletionCode => self.fields.set("deletion", ""),
             Page::Device => {
                 self.pairing = None;
@@ -731,13 +733,27 @@ impl State {
                 }
             }
             Confirm::Archive(id) => {
+                self.fields.set("archive-name", "");
+                self.page = Page::Confirm(Confirm::ArchiveName(id));
+            }
+            Confirm::ArchiveName(id) => {
                 if let Some(baby) = self
                     .journal
                     .profile
                     .as_ref()
                     .and_then(|p| p.my_babies.iter().find(|b| b.id == id))
                 {
-                    self.submit(Request::Archive(id, baby.name.clone(), true));
+                    let typed = &self.fields.read("archive-name").text;
+                    if self.page == Page::Confirm(action)
+                        && !typed.trim().is_empty()
+                        && typed.trim() == baby.name.trim()
+                    {
+                        self.submit(Request::Archive(
+                            id,
+                            baby.name.clone(),
+                            Some(typed.to_string()),
+                        ));
+                    }
                 }
             }
             Confirm::Passkey(id) => self.submit(Request::Revoke(id)),

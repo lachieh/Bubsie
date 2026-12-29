@@ -23,7 +23,9 @@ pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
         Page::PickDate => "Choose a date",
         Page::Settings => "Profile",
         Page::Confirm(crate::app::Confirm::SignOut) => "Sign out?",
-        Page::Confirm(crate::app::Confirm::Archive(_)) => "Remove child?",
+        Page::Confirm(crate::app::Confirm::Archive(_) | crate::app::Confirm::ArchiveName(_)) => {
+            "Remove child?"
+        }
         Page::Confirm(crate::app::Confirm::Passkey(_)) => "Remove this passkey?",
         Page::StationSettings => "Station settings",
         Page::Passkeys => "Passkeys",

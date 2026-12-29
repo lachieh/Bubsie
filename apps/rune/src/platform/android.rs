@@ -209,3 +209,32 @@ pub fn publish_controls(data: &str) {
         let _ = env.exception_clear();
     }
 }
+
+pub fn exchange_widget(snapshot: &str) -> Option<String> {
+    let activity = ACTIVITY.lock().ok()?.clone()?;
+    let mut env = JVM.get()?.attach_current_thread().ok()?;
+    let result = env.with_local_frame(8, |env| -> jni::errors::Result<Option<String>> {
+        let Some(host) = activity.upgrade_local(env)? else {
+            return Ok(None);
+        };
+        let value = env.new_string(snapshot)?;
+        let reply = JString::from(
+            env.call_method(
+                host,
+                "exchangeWidget",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&value)],
+            )?
+            .l()?,
+        );
+        if reply.is_null() {
+            Ok(None)
+        } else {
+            Ok(Some(env.get_string(&reply)?.into()))
+        }
+    });
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+    result.ok().flatten()
+}

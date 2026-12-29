@@ -141,6 +141,22 @@ wet diaper. Unlock before using tiles. When several babies or timers could
 make a redacted notification ambiguous, unlock to choose the right one.
 Android's notification and lock screen settings control visibility.
 
+Add Bubsie from the Android widget picker after signing in. The home widget
+follows the selected baby and server. Tap Diaper, Feed, Sleep or Wake to open
+Rune and record the action through its journal. Tap the panel to refresh.
+On a lock-screen host the panel only offers to open Bubsie after unlock.
+Android versions and launchers vary in their support for lock-screen widgets.
+If Android delays or misses the unlock broadcast, the home widget can stay
+hidden. After unlocking, tap the hidden widget to restore cached data. Bubsie
+checks the lock and widget host again before displaying details. Open the app
+to sync with the server.
+
+Feed and diaper times include the date. The sleep total is for the local day
+shown next to it. The timer counts from the last known start. If Rune is
+suspended, changes from other caregivers appear when Rune syncs again. On
+redraw the widget hides timers from snapshots at least 30 minutes old.
+Android can defer periodic redraws.
+
 Install JDK 17 or 21 and Android command-line tools. Set `ANDROID_HOME`
 and put `sdkmanager` and `adb` on your path.
 

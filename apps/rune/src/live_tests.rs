@@ -281,6 +281,58 @@ fn deletion_ends_other_sessions_and_clears_only_the_deleted_caregivers_journal()
 }
 
 #[test]
+fn widget_actions_sync_to_a_second_client_without_replays() {
+    let temp = TempDir::new().unwrap();
+    let (mut phone, vault) = client(&temp, "widget");
+    let email = format!("{}@example.test", Id::new_v4());
+    run(&mut phone, Request::SendLink(email.clone()));
+    verify(&mut phone, &email);
+    run(&mut phone, Request::CreateHousehold);
+    let Reply::Baby(baby) = run(
+        &mut phone,
+        Request::SaveBaby {
+            id: None,
+            fields: json!({"name":"River","birthDate":"2026-01-17","gender":"female"}),
+        },
+    ) else {
+        panic!()
+    };
+    let session = vault.read_session().unwrap().unwrap();
+    let (mut tablet, other) = client(&temp, "reader");
+    other.save_session(&session).unwrap();
+    run(&mut tablet, Request::Restore);
+
+    let mut state = crate::app::State::default();
+    state.web = session.owner().server.web.clone();
+    state.owner = Some(session.owner());
+    state.journal.set_profile(profile(&mut phone));
+    state.journal.recent.insert(baby.id, vec![]);
+    for (action, kind, running) in [
+        ("diaper", Kind::Diaper, false),
+        ("sleep", Kind::Sleep, true),
+        ("wake", Kind::Sleep, false),
+        ("feed", Kind::Feed, true),
+    ] {
+        state.now = Utc::now();
+        let scope = state.widget().unwrap().scope;
+        assert!(state.widget_action(&scope, action));
+        assert!(!state.widget_action(&scope, action));
+        assert_eq!(state.journal.outbox.len(), 1);
+        let pending = state.journal.outbox[0].clone();
+        let saved = write(&mut phone, pending.change).unwrap();
+        assert_eq!(saved.kind(), kind);
+        assert_eq!(saved.running(), running);
+        let Reply::Events(events) = run(&mut tablet, Request::Recent(baby.id)) else {
+            panic!()
+        };
+        assert_eq!(events.iter().filter(|e| e.kind() == kind).count(), 1);
+        assert!(events.contains(&saved));
+        state.journal.acknowledge(pending.id, Some(saved));
+        state.journal.recent.insert(baby.id, events);
+    }
+}
+
+#[test]
 fn two_caregivers_pair_a_station_log_and_sync() {
     let temp = TempDir::new().unwrap();
     let (mut first, vault) = client(&temp, "first");
@@ -335,7 +387,8 @@ fn two_caregivers_pair_a_station_log_and_sync() {
         run(&mut station, Request::FinishPairing(tokens)),
         Reply::SignedIn(..)
     ));
-    assert_eq!(profile(&mut station).my_babies[0].id, baby.id);
+    let caregiver = profile(&mut station);
+    assert_eq!(caregiver.my_babies[0].id, baby.id);
     if std::env::var_os("BUBSIE_TEST_SECOND_WEB").is_some() {
         transfer_station(&temp, &mut first, baby.id);
     }
@@ -364,18 +417,17 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             details,
         };
         let saved = write(&mut station, Change::Create(e.clone())).unwrap();
-        assert_eq!(saved.logged_by_id, Some(profile(&mut station).me.id));
-        assert!(saved.created_at.is_some());
-        let e = Event {
-            logged_by_id: saved.logged_by_id,
-            created_at: saved.created_at,
-            ..e
-        };
-        assert_eq!(saved, e);
+        let created_at = saved.created_at.expect("server creation time");
         assert_eq!(
-            write(&mut station, Change::Create(e.clone())),
-            Some(e.clone())
+            saved,
+            Event {
+                logged_by_id: Some(caregiver.me.id),
+                created_at: Some(created_at),
+                ..e.clone()
+            }
         );
+        assert_eq!(write(&mut station, Change::Create(e)), Some(saved.clone()));
+        let e = saved;
         let mut after = e.clone();
         after.details.set_notes("Updated");
         if e.running() {

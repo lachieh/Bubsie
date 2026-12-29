@@ -820,3 +820,68 @@ fn relaunch_reconciles_other_babies_without_restoring_synced_timers_from_disk() 
     assert!(!activity_snapshot(&s).contains(&first.to_string()));
     assert!(!activity_snapshot(&s).contains(&timer_id));
 }
+
+#[test]
+fn widget_rejects_replays_and_changed_installations() {
+    let mut s = signed_in();
+    let scope = s.widget().unwrap().scope;
+    assert!(s.widget_action(&scope, "diaper"));
+    assert!(!s.widget_action(&scope, "diaper"));
+    let scope = s.widget().unwrap().scope;
+    s.owner.as_mut().unwrap().server.api = s.web.join("/other").unwrap();
+    assert!(!s.widget_action(&scope, "feed"));
+    s.journal.selected = Some(Id::new_v4());
+    assert!(!s.widget_action(&scope, "sleep"));
+    assert_eq!(s.journal.outbox.len(), 1);
+}
+
+#[test]
+fn widget_controls_only_the_displayed_sleep() {
+    let mut s = signed_in();
+    s.journal.recent.clear();
+    s.journal.recent.insert(s.journal.selected.unwrap(), vec![]);
+    let scope = s.widget().unwrap().scope;
+    assert!(s.widget_action(&scope, "sleep"));
+    let running = s.widget().unwrap().scope;
+    assert!(s.widget_action(&running, "wake"));
+    assert!(!s.widget_action(&running, "wake"));
+    assert!(s.widget_action(&s.widget().unwrap().scope, "feed"));
+    assert!(
+        s.events()
+            .iter()
+            .any(|e| e.kind() == Kind::Feed && e.running())
+    );
+}
+
+#[test]
+fn widget_waits_for_recent_and_dates_cached_totals() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    let before = serde_json::to_value(s.widget().unwrap()).unwrap();
+    s.begin_recent(baby);
+    assert!(s.widget_loading());
+    s.finish_recent(baby);
+    assert!(!s.widget_loading());
+    s.now += TimeDelta::days(1);
+    let after = serde_json::to_value(s.widget().unwrap()).unwrap();
+    assert_ne!(before["observed"], after["observed"]);
+    assert_eq!(before["feed"], after["feed"]);
+    assert_eq!(before["diaper"], after["diaper"]);
+}
+
+#[test]
+fn widget_resumes_the_paused_feed_and_rejects_stale_starts() {
+    let mut s = signed_in();
+    s.journal.recent.values_mut().for_each(Vec::clear);
+    let initial = s.widget().unwrap().scope;
+    assert!(s.widget_action(&initial, "feed"));
+    s.now += TimeDelta::minutes(1);
+    let controls = s.controls();
+    assert!(s.control(controls["feed"]["toggle"].as_str().unwrap()));
+    assert!(!s.widget_action(&initial, "feed"));
+    let paused = s.widget().unwrap().scope;
+    assert!(s.widget_action(&paused, "feed"));
+    assert_eq!(s.controls()["feed"]["side"], controls["feed"]["side"]);
+    assert!(s.journal.paused.is_empty());
+    assert!(!s.widget_action(&paused, "feed"));
+}

@@ -767,3 +767,6 @@ fn valid_email(email: &str) -> bool {
         .is_some_and(|(name, host)| !name.is_empty() && host.contains('.') && !host.contains('@'))
         && !email.contains(char::is_whitespace)
 }
+
+#[cfg(any(test, target_os = "android"))]
+mod widget;

@@ -50,13 +50,14 @@ const Consequences = () => (
     </p>
     <ul className="list-disc space-y-2 pl-5 marker:text-primary-ink">
       <li>
-        Confirmation permanently deletes your account, passkeys, entries, notes
-        and measurements, including entries you shared. All your devices lose
-        server access. Unsent changes will be lost.
+        Confirmation permanently deletes your account, passkeys and the entries
+        and measurements you created, including their notes. All your devices
+        lose server access. Unsent changes will be lost.
       </li>
       <li>
-        Other caregivers keep the baby profiles and their own records. The
-        family gets a new invitation code.
+        Other caregivers keep the baby profiles and the records they created,
+        including any edits or notes you added to their records. The family gets
+        a new invitation code.
       </li>
       <li>
         If you’re the last caregiver, Bubsie also deletes your family, baby
@@ -300,15 +301,18 @@ export function DeleteAccountForm() {
             <label className="font-semibold" htmlFor="account-email">
               Account email
               <input
+                autoCapitalize="none"
                 autoComplete="email"
                 className={inputClass}
                 id="account-email"
+                inputMode="email"
                 maxLength={254}
                 onChange={changeEmail}
                 placeholder="you@example.com"
                 readOnly={signedIn || busy}
                 required
-                type="email"
+                spellCheck={false}
+                type="text"
                 value={email}
               />
             </label>

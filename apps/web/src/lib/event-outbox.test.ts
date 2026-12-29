@@ -472,16 +472,24 @@ describe("discard with undo", () => {
 });
 
 describe("a poll that started before a change was confirmed", () => {
-  it("does not put the old copy back on screen", () => {
+  it("keeps a confirmed stop and delete while accepting unrelated events", () => {
     const state = run([
       { events: [feed("e1")], type: "loaded" },
       stop("e1", nine),
       start("e1", "r1"),
-      { at: 2000, ...ok("e1", "r1", feed("e1", { endedAt: nine })) },
-      { events: [feed("e1")], requestedAt: 1000, type: "loaded" },
+      ok("e1", "r1", feed("e1", { endedAt: nine })),
+      { id: "deleted", type: "delete" },
+      start("deleted", "r2"),
+      ok("deleted", "r2", null),
+      {
+        confirmed: new Set(["e1", "deleted"]),
+        events: [feed("e1"), feed("deleted"), feed("theirs")],
+        type: "loaded",
+      },
     ]);
-    expect(shown(state)).toStrictEqual([
-      { endedAt: nine, id: "e1", syncState: undefined },
+    expect(deriveEvents(state)).toStrictEqual([
+      feed("e1", { endedAt: nine }),
+      feed("theirs"),
     ]);
   });
 
@@ -490,8 +498,8 @@ describe("a poll that started before a change was confirmed", () => {
       { events: [feed("e1")], type: "loaded" },
       stop("e1", nine),
       start("e1", "r1"),
-      { at: 2000, ...ok("e1", "r1", null) },
-      { events: [feed("e2")], requestedAt: 2000, type: "loaded" },
+      ok("e1", "r1", null),
+      { events: [feed("e2")], type: "loaded" },
     ]);
     expect(shown(state).map((e) => e.id)).toStrictEqual(["e2"]);
   });
@@ -578,12 +586,12 @@ describe("where the shown events came from", () => {
     expect(run([{ events: [], type: "loaded" }]).source).toBe("server");
   });
 
-  it("is the server after an answer that arrives too late to use", () => {
+  it("uses the first answer alongside a create confirmed while it was in flight", () => {
     const state = run([
       { event: feed("mine"), type: "create" },
       start("mine", "r1"),
-      { at: 2000, ...ok("mine", "r1", feed("mine")) },
-      { events: [], requestedAt: 1000, type: "loaded" },
+      ok("mine", "r1", feed("mine")),
+      { confirmed: new Set(["mine"]), events: [], type: "loaded" },
     ]);
     expect(state.source).toBe("server");
     expect(shown(state).map((e) => e.id)).toStrictEqual(["mine"]);

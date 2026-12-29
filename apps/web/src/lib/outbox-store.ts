@@ -51,12 +51,21 @@ import {
   RequestRefusedError,
   gqlRequest,
 } from "./gql-request";
+import { RECENT_EVENTS_LIMIT } from "./history-days";
 import { randomUUID } from "./random-uuid";
 
 const KEY_PREFIX = "bubsie_outbox:";
 const TAB_ID_KEY = "bubsie_outbox_tab";
 /** The lock that owns a key: named after the person and the tab. */
 const lockFor = (user: string, tab: string) => `bubsie-outbox:${user}:${tab}`;
+
+const GET_RECENT_EVENTS = `
+  query RecentEvents($babyId: String!, $limit: Int) {
+    recentEvents(babyId: $babyId, limit: $limit, includeRunning: true) {
+      id babyId type startedAt endedAt metadata
+    }
+  }
+`;
 
 const LOG_EVENT = `
   mutation LogEvent(
@@ -179,6 +188,9 @@ const sendEntry = async (
 interface Owner {
   session: string;
   user: string;
+  latestRead: number;
+  appliedRead: number;
+  writes: { id: string; through: number }[];
 }
 
 let state: EventsState = initialEventsState;
@@ -275,6 +287,16 @@ export const dispatchOutbox = (action: EventsAction) => {
       : action;
   state = eventsReducer(state, bound);
   if (state === before) return false;
+  if (
+    action.type === "send-ok" &&
+    owner &&
+    owner.latestRead > owner.appliedRead
+  ) {
+    // This confirmation wins over every read already issued. Keep one page
+    // of IDs plus one extra to detect when a read has fallen too far behind.
+    owner.writes.push({ id: action.id, through: owner.latestRead });
+    if (owner.writes.length > RECENT_EVENTS_LIMIT + 1) owner.writes.shift();
+  }
   if (state.outbox !== before.outbox || state.hidden !== before.hidden) {
     write();
   }
@@ -316,7 +338,6 @@ const send = async (id: string, requestId: string, forBaby: string | null) => {
   const result = await sendEntry(entry, requestId, forBaby);
   if (result.kind === "ok") {
     dispatchOutbox({
-      at: Date.now(),
       id,
       requestId,
       result: result.event,
@@ -376,6 +397,48 @@ export const setOutboxBaby = (
  * successful poll. */
 export const resumeOutbox = () => {
   dispatchOutbox({ type: "resume" });
+};
+
+/** Order reads across all providers in this tab, even within one clock tick.
+ * Only a newer applied answer supersedes an earlier request. */
+export const loadRecentEvents = async (
+  forBaby: string,
+  isCurrent: () => boolean
+) => {
+  const claim = owner;
+  if (!claim || !currentUserOwnsOutbox()) return;
+  for (;;) {
+    claim.latestRead += 1;
+    const read = claim.latestRead;
+    const data = await gqlRequest<{ recentEvents: BabyEvent[] } | null>(
+      GET_RECENT_EVENTS,
+      { babyId: forBaby, limit: RECENT_EVENTS_LIMIT }
+    );
+    if (
+      !data ||
+      owner !== claim ||
+      !currentUserOwnsOutbox() ||
+      !isCurrent() ||
+      read <= claim.appliedRead
+    )
+      return;
+    const writes = claim.writes.filter(({ through }) => through >= read);
+    // More than a page of writes raced this answer. Read again before
+    // enabling logging, since we can no longer account for every deletion.
+    if (writes.length > RECENT_EVENTS_LIMIT) {
+      if (read < claim.latestRead) return;
+      continue;
+    }
+    claim.appliedRead = read;
+    claim.writes = writes.filter(({ through }) => through > read);
+    dispatchOutbox({
+      confirmed: new Set(writes.map(({ id }) => id)),
+      events: data.recentEvents,
+      type: "loaded",
+    });
+    resumeOutbox();
+    return;
+  }
 };
 
 /* ── Tabs ──────────────────────────────────────────────────── */
@@ -512,7 +575,13 @@ const claimKeys = async (claim: Owner) => {
  * call from every provider mount within the same session. */
 export const startOutbox = (user: string | null) => {
   if (!user || user !== currentUserId() || currentUserOwnsOutbox(user)) return;
-  const claim = { session: currentSession(), user };
+  const claim: Owner = {
+    appliedRead: 0,
+    latestRead: 0,
+    session: currentSession(),
+    user,
+    writes: [],
+  };
   releaseTab?.();
   releaseTab = null;
   sendingAllowed = false;

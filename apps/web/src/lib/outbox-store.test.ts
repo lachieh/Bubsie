@@ -1,6 +1,10 @@
 /* The outbox store against fake browser storage and Web Locks. Sending is
  * stubbed out: these tests are about what is kept, adopted and reported. */
 
+import type { BabyEvent } from "./event-outbox";
+import { deriveEvents, isRunning } from "./event-outbox";
+import { RECENT_EVENTS_LIMIT } from "./history-days";
+
 const sent = vi.hoisted(() => [] as Record<string, unknown>[]);
 /** How the API answers: by default, never. */
 const api = vi.hoisted(() => ({
@@ -156,6 +160,7 @@ const loadStore = async ({
 
 describe("outbox store", () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     api.answer = null;
     api.session = "original";
@@ -348,6 +353,161 @@ describe("outbox store", () => {
       full = false;
       store.dispatchOutbox({ event: pendingEntry("e2").event, type: "create" });
       expect(store.isOutboxDurable()).toBeTruthy();
+    });
+  });
+
+  describe("recent events racing with outbox delivery", () => {
+    const babyId = "child";
+    const sleep = {
+      ...pendingEntry("sleep").event,
+      babyId,
+      startedAt: "2026-11-01T03:00:00.000Z",
+      type: "sleep",
+    };
+    const finished = { ...sleep, endedAt: "2026-11-21T04:00:00.000Z" };
+    const read = (store: Awaited<ReturnType<typeof loadStore>>) =>
+      store.loadRecentEvents(babyId, () => true);
+    const response = () =>
+      Promise.withResolvers<{ recentEvents: BabyEvent[] }>();
+
+    it("recovers a partner's running sleep on the first read after signing back in", async () => {
+      const local = fakeStorage();
+      const entry = pendingEntry("diaper");
+      const diaper = {
+        ...entry.event,
+        babyId,
+        endedAt: entry.event.startedAt,
+        type: "diaper",
+      };
+      const page = Array.from({ length: RECENT_EVENTS_LIMIT }, (_, index) => ({
+        ...diaper,
+        id: String(index),
+      }));
+      const cache = `bubsie_cache:${USER}:events`;
+      local.items.set(cache, "[]");
+      local.items.set(
+        keyFor("closed"),
+        persisted({ diaper: { ...entry, event: diaper, status: "waiting" } })
+      );
+      const first = response();
+      api.answer = ({ id }) => (id ? { logEvent: diaper } : first.promise);
+      const store = await loadStore({ local, locks: fakeLocks() });
+      sent.length = 0;
+      const loading = read(store);
+      store.setOutboxBaby(babyId);
+      await settle();
+      expect(store.getOutboxState()).toMatchObject({
+        outbox: {},
+        server: [diaper],
+        source: "device",
+      });
+      first.resolve({ recentEvents: [...page, sleep] });
+      await loading;
+      const state = store.getOutboxState();
+      expect(state.source).toBe("server");
+      expect(deriveEvents(state).filter(isRunning)).toStrictEqual([sleep]);
+      expect(deriveEvents(state)).toStrictEqual([diaper, ...page, sleep]);
+      expect(JSON.parse(local.items.get(cache) ?? "null")).toStrictEqual([
+        diaper,
+        ...page,
+      ]);
+      expect(sent).toMatchObject([
+        { babyId, limit: RECENT_EVENTS_LIMIT },
+        { babyId, id: diaper.id },
+      ]);
+    });
+
+    it("keeps a delete, stop and subsequent edit ahead of a same-millisecond read", async () => {
+      vi.spyOn(Date, "now").mockReturnValue(1000);
+      const store = await loadStore({ local: fakeStorage() });
+      store.setOutboxBaby(babyId);
+      const first = response();
+      const edited = { ...finished, metadata: '{"quality":"good"}' };
+      api.answer = ({ id, endedAt }) => {
+        if (!id) return first.promise;
+        if (id === "deleted") return { deleteEvent: true };
+        return { updateEvent: endedAt ? finished : edited };
+      };
+      store.dispatchOutbox({ events: [sleep], type: "loaded" });
+      const loading = read(store);
+      store.dispatchOutbox({ id: "deleted", type: "delete" });
+      store.dispatchOutbox({
+        changes: { endedAt: finished.endedAt },
+        id: sleep.id,
+        type: "update",
+      });
+      await settle();
+      store.dispatchOutbox({
+        changes: { meta: { quality: "good" } },
+        id: sleep.id,
+        type: "update",
+      });
+      await settle();
+      first.resolve({ recentEvents: [sleep, { ...sleep, id: "deleted" }] });
+      await loading;
+      expect(deriveEvents(store.getOutboxState())).toStrictEqual([edited]);
+
+      // A read started after the confirmations can replace the edited row.
+      api.answer = () => ({ recentEvents: [finished] });
+      await read(store);
+      expect(deriveEvents(store.getOutboxState())).toStrictEqual([finished]);
+    });
+
+    it("ignores a late running copy after a newer read reports the timer finished", async () => {
+      const store = await loadStore({ local: fakeStorage() });
+      const first = response();
+      api.answer = () => first.promise;
+      const loading = read(store);
+      api.answer = () => ({ recentEvents: [finished] });
+      await read(store);
+      first.resolve({ recentEvents: [sleep] });
+      await loading;
+      expect(deriveEvents(store.getOutboxState())).toStrictEqual([finished]);
+    });
+
+    it("keeps confirmations needed by a second outstanding read", async () => {
+      const store = await loadStore({ local: fakeStorage() });
+      const first = response();
+      const second = response();
+      api.answer = () => first.promise;
+      const earlier = read(store);
+      api.answer = ({ id }) =>
+        id ? { updateEvent: finished } : second.promise;
+      const later = read(store);
+      store.dispatchOutbox({
+        changes: { endedAt: finished.endedAt },
+        eventType: "sleep",
+        id: sleep.id,
+        type: "update",
+      });
+      await settle();
+      first.resolve({ recentEvents: [sleep] });
+      await earlier;
+      expect(deriveEvents(store.getOutboxState())).toStrictEqual([finished]);
+      second.resolve({ recentEvents: [sleep] });
+      await later;
+      expect(deriveEvents(store.getOutboxState())).toStrictEqual([finished]);
+    });
+
+    it("waits for a fresh read when more than a page of confirmations races the first", async () => {
+      const store = await loadStore({ local: fakeStorage() });
+      const first = response();
+      const second = response();
+      api.answer = () => first.promise;
+      const loading = read(store);
+      api.answer = ({ id }) => (id ? { deleteEvent: true } : second.promise);
+      for (let index = 0; index < RECENT_EVENTS_LIMIT + 2; index += 1) {
+        store.dispatchOutbox({ id: String(index), type: "delete" });
+      }
+      await settle();
+      first.resolve({ recentEvents: [{ ...sleep, id: "0" }] });
+      await settle();
+      expect(store.getOutboxState().source).toBe("none");
+      expect(deriveEvents(store.getOutboxState())).toStrictEqual([]);
+      second.resolve({ recentEvents: [sleep] });
+      await loading;
+      expect(store.getOutboxState().source).toBe("server");
+      expect(deriveEvents(store.getOutboxState())).toStrictEqual([sleep]);
     });
   });
 

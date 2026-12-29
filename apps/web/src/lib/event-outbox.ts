@@ -81,11 +81,10 @@ export interface EventsState {
   source: "none" | "device" | "server";
   outbox: Record<string, OutboxEntry>;
   hidden: string[];
-  lastWriteAt: number;
 }
 
 export type EventsAction =
-  | { type: "loaded"; events: BabyEvent[]; requestedAt?: number }
+  | { type: "loaded"; events: BabyEvent[]; confirmed?: ReadonlySet<string> }
   | { type: "restored"; events: BabyEvent[] }
   | { type: "assign"; id: string; babyId: string }
   | { type: "create"; event: BabyEvent }
@@ -99,7 +98,6 @@ export type EventsAction =
       id: string;
       requestId: string;
       result: BabyEvent | null;
-      at?: number;
     }
   | {
       type: "send-failed";
@@ -116,7 +114,6 @@ export type EventsAction =
 
 export const initialEventsState: EventsState = {
   hidden: [],
-  lastWriteAt: 0,
   outbox: {},
   server: [],
   source: "none",
@@ -365,14 +362,19 @@ const readyWhere = (
   return next;
 };
 
-const wroteAt = (
-  before: EventsState,
-  after: EventsState,
-  at: number | undefined
-): EventsState =>
-  after !== before && at !== undefined && at > after.lastWriteAt
-    ? { ...after, lastWriteAt: at }
-    : after;
+/** Keep only writes confirmed since this read began. A confirmed deletion
+ * has no replacement row. The response owns everything else, including
+ * whether an older timer is still running. */
+const reconcile = (
+  server: BabyEvent[],
+  { events, confirmed }: Extract<EventsAction, { type: "loaded" }>
+) => {
+  if (!confirmed?.size) return events;
+  return [
+    ...server.filter((event) => confirmed.has(event.id)),
+    ...events.filter((event) => !confirmed.has(event.id)),
+  ];
+};
 
 const assignChild = (
   state: EventsState,
@@ -394,15 +396,11 @@ export const eventsReducer = (
 ): EventsState => {
   switch (action.type) {
     case "loaded": {
-      const stale =
-        action.requestedAt !== undefined &&
-        action.requestedAt < state.lastWriteAt;
-      if (stale) {
-        return state.source === "server"
-          ? state
-          : { ...state, source: "server" };
-      }
-      return { ...state, server: action.events, source: "server" };
+      return {
+        ...state,
+        server: reconcile(state.server, action),
+        source: "server",
+      };
     }
     case "restored": {
       return state.source === "server"
@@ -437,10 +435,9 @@ export const eventsReducer = (
       return startSend(state, action.id, action.requestId);
     }
     case "send-ok": {
-      const next = onReply(state, action.id, action.requestId, (entry) =>
+      return onReply(state, action.id, action.requestId, (entry) =>
         settle(state, entry, action.result)
       );
-      return wroteAt(state, next, action.at);
     }
     case "send-failed": {
       return onReply(state, action.id, action.requestId, (entry) =>

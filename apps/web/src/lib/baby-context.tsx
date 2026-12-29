@@ -26,7 +26,6 @@ import {
   unsavedTotal,
 } from "@/lib/event-outbox";
 import { currentSession, currentUserId, gqlRequest } from "@/lib/gql-request";
-import { RECENT_EVENTS_LIMIT } from "@/lib/history-days";
 import {
   adoptClosedTabs,
   resumeOutbox,
@@ -35,6 +34,7 @@ import {
   getOutboxState,
   getServerOutboxState,
   isOutboxDurable,
+  loadRecentEvents,
   saveOutboxForReload,
   setOutboxBaby,
   startOutbox,
@@ -114,14 +114,6 @@ interface BabyContextValue {
 
 const GET_MY_BABIES = `
   query { myBabies { id name birthDate gender } }
-`;
-
-const GET_RECENT_EVENTS = `
-  query RecentEvents($babyId: String!, $limit: Int) {
-    recentEvents(babyId: $babyId, limit: $limit, includeRunning: true) {
-      id babyId type startedAt endedAt metadata
-    }
-  }
 `;
 
 /* ── Context ───────────────────────────────────────────────── */
@@ -295,19 +287,11 @@ export const BabyContextProvider = ({
 
   const refreshEvents = useCallback(async () => {
     if (!baby || !isCurrent()) return;
-    const requestedAt = Date.now();
+    const stillCurrent = () => isCurrent() && babyRef.current?.id === baby.id;
     try {
-      const data = await gqlRequest<{ recentEvents: BabyEvent[] } | null>(
-        GET_RECENT_EVENTS,
-        { babyId: baby.id, limit: RECENT_EVENTS_LIMIT }
-      );
-      if (data && isCurrent() && babyRef.current?.id === baby.id) {
-        dispatch({ events: data.recentEvents, requestedAt, type: "loaded" });
-        // The server answered, so whatever was waiting can go now.
-        resumeOutbox();
-      }
+      await loadRecentEvents(baby.id, stillCurrent);
     } catch {
-      setStoppedWaiting(true);
+      if (stillCurrent()) setStoppedWaiting(true);
     }
   }, [baby, isCurrent]);
 

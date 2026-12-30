@@ -5,6 +5,7 @@
 **/.next
 **/.env
 **/.env.*
+**/fnox.local.toml
 **/*.local.yaml
 **/*.local.json
 apps/rune/target

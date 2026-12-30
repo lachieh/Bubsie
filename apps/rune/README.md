@@ -333,6 +333,27 @@ pnpm rune:ios --target device --release --ipa --build-number 2 \
   --timer-profile "$IOS_TIMER_PROFILE" --out apps/rune/target/device
 ```
 
+### iPhone Action button
+
+Sign in, select a baby and let recent logs load. On iPhones with an Action
+button, open **Settings → Action Button**, swipe to **Shortcut**, then tap
+**Choose a Shortcut**. Select **Log Baby Care** under Bubsie. Press and hold
+the button to start or finish sleep, log a wet diaper, start breastfeeding
+on either side or start pumping. Cancelling the menu saves nothing.
+
+For one frequent action, create a shortcut in **Shortcuts**, add Bubsie’s
+**Log Baby Care** and tap **Care action** to pick a favorite. Name and save
+the shortcut, then select it in Action Button settings. Leave the action
+empty to keep the menu.
+
+iOS requires authentication and opens Bubsie. The shortcut uses the selected
+baby and server. Siri can read the result aloud. A wet diaper can save
+offline. Starting a timer requires a connection. If the action times out,
+check the log before trying again.
+
+Run `sh apps/rune/ios/tests/quick-log.sh` on a Mac with Xcode to test both
+paths with simulated journal replies. Testing the button requires an iPhone.
+
 ### Siri, Shortcuts and timers
 
 Sign in, select a baby and let recent logs load. Say “Start sleep in Bubsie”

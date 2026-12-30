@@ -176,6 +176,78 @@ struct AskCare: AppIntent {
     return .result(value: answer, dialog: "\(answer)")
   }
 }
+
+enum QuickLogAction: String, AppEnum {
+  case startSleep, finishSleep, wetDiaper, feedLeft, feedRight, startPump
+  static let typeDisplayRepresentation: TypeDisplayRepresentation = "Care action"
+  static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+    .startSleep: .init(title: "Start Sleep", image: .init(systemName: "moon.fill")),
+    .finishSleep: .init(title: "Finish Sleep", image: .init(systemName: "sunrise.fill")),
+    .wetDiaper: .init(title: "Log Wet Diaper", image: .init(systemName: "drop.fill")),
+    .feedLeft: .init(title: "Breastfeed Left", image: .init(systemName: "arrow.left.circle.fill")),
+    .feedRight: .init(title: "Breastfeed Right", image: .init(systemName: "arrow.right.circle.fill")),
+    .startPump: .init(title: "Start Pumping", image: .init(systemName: "timer")),
+  ]
+}
+
+struct QuickLog: AppIntent {
+  static let title: LocalizedStringResource = "Log Baby Care"
+  static let description = IntentDescription(
+    "Log care for the selected baby. Save a favorite or choose each time you press the Action button.",
+    searchKeywords: ["Action button", "quick log", "sleep", "diaper", "feeding", "pumping"])
+  static let openAppWhenRun = true
+  @available(iOS 26, *)
+  static var supportedModes: IntentModes { .foreground }
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+  @Parameter(
+    title: "Care action", description: "Leave empty to show the menu each time.",
+    inputConnectionBehavior: .never)
+  var action: QuickLogAction?
+  static var parameterSummary: some ParameterSummary { Summary("\(\.$action) in Bubsie") }
+
+  @MainActor private static var inProgress = false
+  @MainActor private static var lastDiaper: (scope: String, time: ContinuousClock.Instant)?
+
+  @MainActor
+  func run(choose: @MainActor () async throws -> QuickLogAction) async throws -> String {
+    guard !Self.inProgress else { return "A quick log is already in progress." }
+    Self.inProgress = true
+    defer { Self.inProgress = false }
+
+    let scope = SharedControls.commands["scope"]
+    let choice = if let action { action } else { try await choose() }
+    try Task.checkCancellation()
+    guard scope == SharedControls.commands["scope"] else {
+      return "Check the selected child in Bubsie and try again."
+    }
+    switch choice {
+    case .startSleep: return await Journal.run("sleep")
+    case .finishSleep: return await Journal.run("finishSleep")
+    case .feedLeft: return await Journal.run("breast", "left")
+    case .feedRight: return await Journal.run("breast", "right")
+    case .startPump: return await Journal.run("pump")
+    case .wetDiaper:
+      // Match the three-second repeat guard on Rune's care controls for instant logs.
+      if let last = Self.lastDiaper, last.scope == scope, .now - last.time < .seconds(3) {
+        return "Check Bubsie before logging another wet diaper."
+      }
+      let answer = await Journal.run("diaper", "wet")
+      if let scope { Self.lastDiaper = (scope, .now) }
+      return answer
+    }
+  }
+
+  @MainActor
+  func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+    let answer = try await run {
+      try await $action.requestDisambiguation(
+        among: QuickLogAction.allCases, dialog: "What would you like to log?")
+    }
+    return .result(value: answer, dialog: "\(answer)")
+  }
+}
+
 struct Shortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
@@ -205,6 +277,10 @@ struct Shortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: AskCare(), phrases: ["\(\.$question) in \(.applicationName)"],
       shortTitle: "Ask about care", systemImageName: "questionmark.circle")
+    AppShortcut(
+      intent: QuickLog(),
+      phrases: ["Log baby care in \(.applicationName)", "Quick log in \(.applicationName)"],
+      shortTitle: "Log Baby Care", systemImageName: "plus.circle.fill")
   }
 }
 

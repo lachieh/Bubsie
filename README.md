@@ -221,6 +221,23 @@ pnpm turbo build --filter=@bubsie/api^... --filter=@bubsie/web^...
 Run `pnpm rune:web` again after changing the app. `pnpm dev` and `pnpm build`
 run it for you.
 
+### Mobile signing access
+
+Local development and unsigned builds work without 1Password. For a release,
+install the 1Password CLI, sign in to the desktop app and run `mise install`.
+Set `OP_ACCOUNT` to the account address shown by `op account list`.
+
+The vault owner runs `bash scripts/setup-1password.sh` once in their own
+terminal. It reuses or creates `project-bubsie` and configures this machine.
+On another machine, run `bash scripts/bootstrap-fnox.sh` in your terminal.
+Both scripts use the account selected by `OP_ACCOUNT`.
+
+The service token is encrypted with age in the main checkout's ignored
+`fnox.local.toml`. Linked worktrees use the same file. The setup scripts
+don't create Apple or Google credentials. [fnox.toml](fnox.toml) lists the
+signing items. Read them with `fnox get` only in the signing step and keep
+key files outside the checkout. See the [mobile build guide](apps/rune/README.md#testflight).
+
 ## License
 
 [MIT](LICENSE)

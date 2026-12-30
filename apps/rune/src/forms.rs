@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{Datelike, Local, NaiveTime, TimeDelta, TimeZone};
+use chrono::{Datelike, Local, NaiveDateTime, NaiveTime, TimeDelta, TimeZone};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -35,7 +35,7 @@ pub fn parse_date(value: &str) -> Checked<Day> {
         .parse::<Day>()
         .ok()
         .filter(|day| day.year() > 0 && day.to_string() == value && value.len() == 10)
-        .ok_or("Enter a date as YYYY-MM-DD.")
+        .ok_or("Choose a valid date.")
 }
 
 #[derive(Default)]
@@ -325,12 +325,16 @@ impl Edge {
         fields.set(clock, local.format("%H:%M").to_string());
     }
 
-    fn parse(self, fields: &Fields, original: Option<Instant>) -> Checked<Instant> {
+    fn local(self, fields: &Fields) -> Checked<NaiveDateTime> {
         let (date, clock) = self.keys();
         let day = parse_date(fields.get(date))?;
         let time = NaiveTime::parse_from_str(fields.get(clock), "%H:%M")
-            .map_err(|_| "Use a 24-hour time, like 14:30.")?;
-        let local = day.and_time(time);
+            .map_err(|_| "Choose a valid time.")?;
+        Ok(day.and_time(time))
+    }
+
+    fn parse(self, fields: &Fields, original: Option<Instant>) -> Checked<Instant> {
+        let local = self.local(fields)?;
         // A minute-resolution editor must not round untouched seconds or move
         // an event from the second occurrence of a repeated hour to the first.
         if let Some(at) = original {
@@ -441,6 +445,19 @@ impl Entry {
         match edge {
             Edge::Start => self.start,
             Edge::End => self.end,
+        }
+    }
+
+    // Show both components even when the combination is invalid, e.g. during
+    // the spring clock change. The caregiver can then correct either one.
+    pub fn picker_time(&self, edge: Edge, fields: &Fields, now: Instant) -> NaiveDateTime {
+        match self.when(edge) {
+            When::Ago(minutes) => (now - TimeDelta::minutes(minutes))
+                .with_timezone(&Local)
+                .naive_local(),
+            When::Exact => edge
+                .local(fields)
+                .unwrap_or_else(|_| now.with_timezone(&Local).naive_local()),
         }
     }
 

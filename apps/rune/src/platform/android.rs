@@ -72,13 +72,62 @@ fn complete(id: i64, response: Result<String, String>) {
     }
 }
 
-fn present(id: i64, register: bool, conditional: bool, options: Option<&str>) -> Option<()> {
+fn with_activity(call: impl FnOnce(&mut JNIEnv, JObject) -> jni::errors::Result<()>) -> Option<()> {
     let activity = ACTIVITY.lock().ok()?.clone()?;
     let mut env = JVM.get()?.attach_current_thread().ok()?;
     let result = env.with_local_frame(8, |env| -> jni::errors::Result<bool> {
         let Some(host) = activity.upgrade_local(env)? else {
             return Ok(false);
         };
+        call(env, host)?;
+        Ok(true)
+    });
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+    result.ok()?.then_some(())
+}
+
+pub fn pick(id: i64, label: &str, value: &str, max: Option<&str>) -> Option<()> {
+    with_activity(|env, host| {
+        let label = env.new_string(label)?;
+        let value = env.new_string(value)?;
+        let max = max
+            .map(|s| env.new_string(s))
+            .transpose()?
+            .unwrap_or_default();
+        env.call_method(
+            host,
+            "showPicker",
+            "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+                JValue::Long(id),
+                JValue::Object(&label),
+                JValue::Object(&value),
+                JValue::Object(&max),
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bubsie_mobile_BubsieActivity_finishPicker(
+    mut env: JNIEnv,
+    _: JObject,
+    id: i64,
+    value: JString,
+) {
+    let value = if value.is_null() {
+        None
+    } else {
+        env.get_string(&value).ok().map(String::from)
+    };
+    super::picked(id, value);
+}
+
+fn present(id: i64, register: bool, conditional: bool, options: Option<&str>) -> Option<()> {
+    with_activity(|env, host| {
         let payload = match options {
             Some(options) => env.new_string(options)?,
             None => JString::default(),
@@ -94,12 +143,8 @@ fn present(id: i64, register: bool, conditional: bool, options: Option<&str>) ->
                 JValue::Object(&payload),
             ],
         )?;
-        Ok(true)
-    });
-    if result.is_err() {
-        let _ = env.exception_clear();
-    }
-    result.ok()?.then_some(())
+        Ok(())
+    })
 }
 
 fn request(prompt: Prompt, register: bool, options: String) {
@@ -152,19 +197,10 @@ pub fn dismiss(id: i64) {
 }
 
 pub fn open_settings() -> Option<()> {
-    let activity = ACTIVITY.lock().ok()?.clone()?;
-    let mut env = JVM.get()?.attach_current_thread().ok()?;
-    let result = env.with_local_frame(2, |env| -> jni::errors::Result<bool> {
-        let Some(host) = activity.upgrade_local(env)? else {
-            return Ok(false);
-        };
+    with_activity(|env, host| {
         env.call_method(host, "openNotificationSettings", "()V", &[])?;
-        Ok(true)
-    });
-    if result.is_err() {
-        let _ = env.exception_clear();
-    }
-    result.ok()?.then_some(())
+        Ok(())
+    })
 }
 
 static CONTROL_CLASS: OnceLock<GlobalRef> = OnceLock::new();

@@ -335,7 +335,7 @@ fn system_text_size_reflows_the_sign_in_form() {
 #[test]
 fn dates_stay_readable_without_horizontal_scrolling() {
     let forms: &[scenes::Scene] = &[
-        ("Time date", |s| {
+        ("Date", |s| {
             scenes::today(s);
             let diaper = s
                 .events()
@@ -357,19 +357,15 @@ fn dates_stay_readable_without_horizontal_scrolling() {
         for width in [320., 390., 540.] {
             let mut rt = screen(width, 844., init);
             rt.set_system_reduced_motion(true);
-            let name = if name == "Time date" {
+            if name == "Date" {
                 rt.click_by_role("button", "Pick time");
-                name
-            } else {
-                rt.click_by_role("button", name);
-                "Date (YYYY-MM-DD)"
-            };
+            }
             for scale in [1., 1.25, 1.5, 2.] {
                 rt.set_system_text_scale(scale);
                 rt.frame(0.02);
-                let field = rt.find_by_role("textbox", name).unwrap();
-                // Eight digits and two hyphens occupy up to 6.86 em in Plus Jakarta Sans.
-                let available = field.rect[2] - 2. * 13.;
+                let field = rt.find_by_role("button", name).unwrap();
+                assert!(rt.find_by_role("textbox", name).is_err());
+                let available = field.rect[2] - 2. * 13. - 16. - 8.;
                 assert!(
                     available >= 6.86 * 16. * scale,
                     "{name} at {width} × {scale} has {available} points for a full date"
@@ -704,15 +700,11 @@ fn first_baby_setup_only_reveals_optional_fields_on_request() {
     assert!(rt.find_by_role("textbox", "Pounds").is_err());
     assert!(rt.find_by_role("button", "Gender (optional)").is_err());
     rt.click_by_role("button", "Birthday");
-    rt.frame(0.02);
-    rt.click_by_role("button", "Previous day");
-    rt.click_by_role("button", "Close");
-    rt.frame(0.02);
+    respond_to_picker(&mut rt, None);
     assert!(rt.state.fields.get("date").is_empty());
     rt.click_by_role("button", "Birthday");
-    rt.click_by_role("button", "Previous day");
-    rt.click_by_role("button", "Use date");
-    rt.frame(0.02);
+    let yesterday = rt.state.today().pred_opt().unwrap().to_string();
+    respond_to_picker(&mut rt, Some(&yesterday));
     assert_eq!(
         rt.state.fields.get("date"),
         rt.state.today().pred_opt().unwrap().to_string()
@@ -769,8 +761,14 @@ fn the_week_calendar_dismisses_without_changes_or_switches_to_a_tapped_week() {
     assert_eq!(rt.state.week, original - TimeDelta::days(7));
 }
 
+fn respond_to_picker(rt: &mut Runtime<State>, value: Option<&str>) {
+    let (id, _) = rt.state.picker.expect("A native picker was requested");
+    rt.update(|s, _| s.picked(id, value.map(str::to_owned)));
+    rt.frame(0.02);
+}
+
 #[test]
-fn the_nested_date_picker_keeps_the_measurement_draft_on_cancel_and_selection() {
+fn picking_a_measurement_day_preserves_the_draft_and_ignores_late_results() {
     let mut rt = screen(390., 844., |s| {
         scenes::today(s);
         s.page = Page::Growth;
@@ -778,23 +776,69 @@ fn the_nested_date_picker_keeps_the_measurement_draft_on_cancel_and_selection() 
         s.fields.set("weight", "4.82");
     });
     let initial = rt.state.today();
-    for choose in [false, true] {
+    let tomorrow = initial.succ_opt().unwrap().to_string();
+    for value in [None, Some(tomorrow.as_str()), Some("2026-02-29")] {
         rt.click_by_role("button", "Date measured");
-        rt.frame(0.3);
-        rt.find_by_role("dialog", "Choose a date").unwrap();
-        rt.click_by_role("button", "Previous day");
-        rt.frame(0.1);
-        rt.click_by_role("button", if choose { "Use date" } else { "Close" });
-        rt.frame(0.3);
-        rt.find_by_role("dialog", "Add measurement").unwrap();
-        assert_eq!(rt.state.fields.get("weight"), "4.82");
-        let expected = if choose {
-            initial.pred_opt().unwrap()
-        } else {
-            initial
-        };
-        assert_eq!(rt.state.fields.get("date"), expected.to_string());
+        respond_to_picker(&mut rt, value);
+        assert_eq!(rt.state.fields.get("date"), initial.to_string());
     }
+    rt.click_by_role("button", "Date measured");
+    respond_to_picker(&mut rt, Some("2024-02-29"));
+    rt.find_by_role("dialog", "Add measurement").unwrap();
+    assert_eq!(rt.state.fields.get("weight"), "4.82");
+    assert_eq!(rt.state.fields.get("date"), "2024-02-29");
+    rt.click_by_role("button", "Date measured");
+    let (id, _) = rt.state.picker.unwrap();
+    rt.update(|s, _| {
+        s.back();
+        s.measure(None);
+        s.picked(id, Some("2024-02-29".into()));
+    });
+    assert_eq!(rt.state.fields.get("date"), initial.to_string());
+}
+
+#[test]
+fn native_entry_pickers_preserve_relative_time_on_cancel_and_edit_each_endpoint() {
+    use crate::forms::When;
+    let mut rt = screen(390., 1024., |s| {
+        scenes::today(s);
+        s.new_entry(Kind::Sleep, false);
+        s.fields.set("notes", "Morning nap");
+    });
+    rt.set_system_reduced_motion(true);
+    rt.click_by_role("button", "Pick started");
+    rt.click_by_role("button", "Start time");
+    respond_to_picker(&mut rt, None);
+    assert_eq!(rt.state.entry.start, When::Ago(15));
+    let day = rt.state.today().pred_opt().unwrap().to_string();
+    rt.click_by_role("button", "Start date");
+    respond_to_picker(&mut rt, Some(&day));
+    rt.click_by_role("button", "Start time");
+    respond_to_picker(&mut rt, Some("09:04"));
+    assert_eq!(rt.state.entry.start, When::Exact);
+    assert_eq!(rt.state.entry.end, When::Ago(0));
+    rt.click_by_role("button", "Pick ended");
+    rt.click_by_role("button", "End time");
+    respond_to_picker(&mut rt, Some("10:15"));
+    rt.click_by_role("button", "End date");
+    respond_to_picker(&mut rt, Some(&day));
+    assert_eq!(rt.state.fields.get("startDate"), day);
+    assert_eq!(rt.state.fields.get("startTime"), "09:04");
+    assert_eq!(rt.state.fields.get("endDate"), day);
+    assert_eq!(rt.state.fields.get("endTime"), "10:15");
+    assert_eq!(rt.state.fields.get("notes"), "Morning nap");
+    rt.click_by_role("button", "Add");
+    assert_eq!(rt.state.page, Page::Home);
+    let nap = rt
+        .state
+        .events()
+        .into_iter()
+        .find(|e| e.details.notes() == Some("Morning nap"))
+        .unwrap();
+    assert_eq!(
+        nap.ended_at.unwrap() - nap.started_at,
+        TimeDelta::minutes(71)
+    );
 }
 
 #[test]

@@ -62,6 +62,34 @@ export function origin() {
   return location.origin;
 }
 
+export function pick(label, value, max) {
+  const dialog = document.querySelector("#picker");
+  const input = dialog.querySelector("input");
+  input.type = max ? "date" : "time";
+  input.max = max ?? "";
+  input.value = value;
+  dialog.querySelector("label").textContent = label;
+  dialog.querySelector('[value="apply"]').textContent = max
+    ? "Use date"
+    : "Use time";
+  dialog.returnValue = "";
+  dialog.showModal();
+  try {
+    input.showPicker?.();
+  } catch {
+    // Some browsers require a tap directly on the visible native input.
+    input.focus();
+  }
+  // oxlint-disable-next-line promise/avoid-new -- bridge the dialog close event to Rune
+  return new Promise((resolve) => {
+    dialog.addEventListener(
+      "close",
+      () => resolve(dialog.returnValue === "apply" ? input.value : null),
+      { once: true }
+    );
+  });
+}
+
 const colors = [...document.querySelectorAll('meta[name="theme-color"]')].map(
   (meta) => ({ meta, media: meta.media })
 );
@@ -171,6 +199,7 @@ export function listen(notify) {
   addEventListener("pageshow", resume);
   document.addEventListener("visibilitychange", resume);
   addEventListener("popstate", (event) => {
+    document.querySelector("#picker[open]")?.close();
     const { state: target } = event;
     const previous = route;
     route = target?.visit === visit ? target : undefined;

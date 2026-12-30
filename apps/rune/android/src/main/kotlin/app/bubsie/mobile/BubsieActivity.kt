@@ -1,5 +1,6 @@
 package app.bubsie.mobile
 
+import android.app.Dialog
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -27,12 +28,14 @@ import java.util.concurrent.Executor
 
 class BubsieActivity : RuneActivity() {
     private external fun bindActivity()
+    private external fun finishPicker(id: Long, value: String?)
     private external fun finishPasskey(id: Long, response: String?, error: String? = null)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executor { mainHandler.post(it) }
     private var pending: CancellationSignal? = null
     private var suggestion: Long? = null
+    private var picker: Dialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Controls.attach(this)
@@ -63,6 +66,7 @@ class BubsieActivity : RuneActivity() {
     }
 
     override fun onDestroy() {
+        picker?.dismiss()
         pending?.cancel()
         suggestion?.let {
             clearSuggestion(it)
@@ -70,6 +74,20 @@ class BubsieActivity : RuneActivity() {
         }
         Controls.detach(this)
         super.onDestroy()
+    }
+
+    @Suppress("unused")
+    fun showPicker(id: Long, label: String, value: String, max: String?) = runOnUiThread {
+        if (isFinishing || isDestroyed) {
+            finishPicker(id, null)
+            return@runOnUiThread
+        }
+        picker?.dismiss()
+        val dialog = dateTimePicker(label, value, max) { selected ->
+            finishPicker(id, selected)
+        }
+        picker = dialog
+        dialog.show()
     }
 
     private fun clearSuggestion(id: Long) {

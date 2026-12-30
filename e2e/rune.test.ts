@@ -103,8 +103,9 @@ async function createFamily(page: Page) {
   await button(page, "Let’s get started").click();
   await field(page, "Name").click();
   await page.keyboard.type("River");
-  await openSheet(button(page, "Birthday"), "Choose a date");
-  await button(page, "Use date").click();
+  await button(page, "Birthday").click();
+  await expect(nativeInput(page, "Birthday", "date")).toBeVisible();
+  await confirmPicker(page, "Use date");
   await button(page, "Add more").click();
   const gender = await scrollToButton(page, "Gender (optional)");
   await gender.click();
@@ -172,6 +173,20 @@ async function waitForSheet(
 async function openSheet(trigger: Locator, name: string) {
   await trigger.click();
   return waitForSheet(trigger.page(), name);
+}
+
+function nativeInput(page: Page, name: string, type: "date" | "time") {
+  return page
+    .getByRole("dialog", { name, exact: true })
+    .locator(`input[type="${type}"]`);
+}
+
+async function confirmPicker(page: Page, name: "Use date" | "Use time") {
+  // Playwright fills the input directly. Move focus out of the browser's
+  // calendar first, as choosing a day in the popup would do.
+  const apply = button(page, name);
+  await apply.focus();
+  await apply.click();
 }
 
 type SettingsPage = "Account" | "Family" | "Preferences";
@@ -255,8 +270,8 @@ test(
     await page.keyboard.type("Arlo");
     await expect(button(page, "Start tracking")).toBeDisabled();
     await press(button(page, "Birthday"));
-    await waitForSheet(page, "Choose a date");
-    await press(button(page, "Use date"));
+    await expect(nativeInput(page, "Birthday", "date")).toBeVisible();
+    await confirmPicker(page, "Use date");
     await press(button(page, "Start tracking"));
     await expect(button(page, "Diaper")).toBeEnabled();
     await press(button(page, "Diaper"));
@@ -1403,6 +1418,42 @@ test("an invited caregiver joins the same log and can undo a quick entry", async
   }
 });
 
+test("native date and time pickers apply only confirmed changes to an entry", async ({
+  page,
+}) => {
+  await openLog(page);
+  await button(page, "Diaper").click();
+  await openSheet(
+    await scrollToButton(page, /^Edit Diaper at /u),
+    "Edit entry"
+  );
+  await button(page, "Pick time").click();
+  const time = nativeInput(page, "Time", "time");
+  const date = nativeInput(page, "Date", "date");
+  await (await scrollToButton(page, "Time")).click();
+  const original = await time.inputValue();
+  await time.fill("14:07");
+  await button(page, "Cancel").click();
+  await button(page, "Time").click();
+  await expect(time).toHaveValue(original);
+  await time.fill("00:00");
+  await confirmPicker(page, "Use time");
+  await button(page, "Date").click();
+  const today = await date.inputValue();
+  await expect(date).toHaveAttribute("max", today);
+  await date.fill("2024-02-29");
+  await confirmPicker(page, "Use date");
+  await button(page, "Date").click();
+  await expect(date).toHaveValue("2024-02-29");
+  await date.fill(today);
+  await confirmPicker(page, "Use date");
+  await button(page, "Time").click();
+  await expect(time).toHaveValue("00:00");
+  await button(page, "Cancel").click();
+  await button(page, "Save").click();
+  await expect(button(page, /^Edit Diaper at 12:00 AM/u)).toBeVisible();
+});
+
 test("a running nap can be finished and edited", async ({ page }) => {
   await openLog(page);
   await button(page, "Sleep").click();
@@ -1536,10 +1587,14 @@ test("the growth chart announces each reading as the keyboard moves between date
   await button(page, "Back").click();
   await waitForSheet(page, "Settings");
   await openSheet(await scrollToButton(page, "Edit River"), "Edit baby");
-  await openSheet(button(page, "Birthday"), "Choose a date");
-  await expect(button(page, "Next day")).toBeDisabled();
-  await button(page, "Previous day").click();
-  await button(page, "Use date").click();
+  await button(page, "Birthday").click();
+  const birthday = nativeInput(page, "Birthday", "date");
+  const today = await birthday.inputValue();
+  await expect(birthday).toHaveAttribute("max", today);
+  const yesterday = new Date(today);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  await birthday.fill(yesterday.toISOString().slice(0, 10));
+  await confirmPicker(page, "Use date");
   await enter(page, "Birth weight (kg)", "3.25");
   await button(page, "Save").click();
   await waitForSheet(page, "Settings");

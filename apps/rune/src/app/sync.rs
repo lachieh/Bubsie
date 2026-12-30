@@ -170,6 +170,10 @@ impl State {
         let mut changed = false;
         while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
             match notice {
+                Notice::Picked(id, value) => {
+                    self.picked(id, value);
+                    changed = true;
+                }
                 #[cfg(target_os = "android")]
                 Notice::Control(command) => {
                     let done = self.control(&command);

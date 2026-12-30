@@ -111,6 +111,7 @@ class WidgetLayoutTest {
                 val shown = if (plan.slim) icon else word * 1.25f
                 val at = "$shown in ${plan.width} x ${plan.height} with $done"
                 if (!plan.slim) assertTrue(at, word in 6f..17f)
+                plan.twoLineSize(done)?.let { assertTrue(at, it >= 9.6f && it * 2.5f <= plan.clockRoom(done) + .01f) }
                 if (!plan.flat) assertTrue(at, shown + done + (if (plan.tiny) 10 else 28) <= plan.height + .01f)
             }
             if (!plan.flat && !plan.tiny) assertTrue("$width x $height", plan.clockRoom(plan.done) >= 23.9f)

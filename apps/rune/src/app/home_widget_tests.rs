@@ -231,14 +231,15 @@ fn a_widget_can_name_an_only_baby_and_knows_when_there_are_others() {
 }
 
 #[test]
-fn a_copy_saved_before_names_were_a_choice_keeps_its_totals() {
+fn a_copy_saved_before_names_were_a_choice_only_names_one_of_several() {
     let s = signed_in();
     let mut saved: Value = serde_json::from_str(&facts(&s)).unwrap();
     saved.as_object_mut().unwrap().remove("several");
+    let two = view_at(&saved.to_string(), s.now);
     saved["baby"] = Value::Null;
-    let old = view_at(&saved.to_string(), s.now);
-    assert_eq!(stat(&old, "feed")["value"], "170 ml");
-    assert_eq!(old["several"], false);
+    let one = view_at(&saved.to_string(), s.now);
+    assert_eq!([&one["several"], &two["several"]], [false, true]);
+    assert_eq!(stat(&one, "feed")["value"], "170 ml");
 }
 
 #[test]

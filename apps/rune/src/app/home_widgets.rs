@@ -39,7 +39,7 @@ pub(crate) struct Facts {
     theme: Theme,
     baby: Option<String>,
     #[serde(default)]
-    several: bool,
+    several: Option<bool>,
     stats: Vec<Stat>,
     actions: Vec<Action>,
 }
@@ -118,7 +118,7 @@ impl State {
             day: self.today(),
             theme: prefs.theme,
             baby: Some(baby.name.clone()),
-            several: self.journal.profile.as_ref()?.my_babies.len() > 1,
+            several: Some(self.journal.profile.as_ref()?.my_babies.len() > 1),
             stats: Kind::HOME
                 .map(|kind| Stat {
                     kind,
@@ -419,7 +419,9 @@ pub(crate) fn present(facts: Option<&str>, now: i64, seen: i64, hidden: bool) ->
     let view = View {
         scope: facts.as_ref().map(|f| f.scope.as_str()),
         baby: facts.as_ref().and_then(|f| f.baby.as_deref()),
-        several: facts.as_ref().is_some_and(|f| f.several),
+        several: facts
+            .as_ref()
+            .is_some_and(|f| f.several.unwrap_or(f.baby.is_some())),
         current,
         dark: [false, true].map(|system| dark_mode(theme, now, system)),
         next: (next_change(theme, now) - offset).timestamp_millis(),

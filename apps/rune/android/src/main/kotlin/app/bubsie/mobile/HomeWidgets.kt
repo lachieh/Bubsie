@@ -53,8 +53,9 @@ internal class Frame(
     val baby = view.baby.takeIf { style.name }
     val top = if (baby == null) 0f else StatsLayout.NAME
 
-    private val spare = min(size.width - SMALLEST.width, size.height - top - SMALLEST.height)
-    val padding = if (style.backdrop) (spare / 2).coerceIn(StatsLayout.GAP / 2, StatsLayout.GAP) else 0f
+    private val narrowest = TimerLayout.narrowest(context.resources.configuration.fontScale)
+    private val spare = min(size.width - narrowest, size.height - top - TimerLayout.SHORTEST)
+    val padding = if (style.backdrop) (spare / 2).coerceIn(0f, StatsLayout.GAP) else 0f
     val width = size.width - 2 * padding
     val height = size.height - 2 * padding
 
@@ -111,10 +112,6 @@ internal class Frame(
         if (baby == null) views.setImageViewBitmap(R.id.baby_name, null)
         else image(views, R.id.baby_name) { painter.name(baby, width, it) }
     }
-
-    private companion object {
-        val SMALLEST = SizeF(130f, 64f)
-    }
 }
 
 internal abstract class HomeWidget : AppWidgetProvider() {
@@ -157,7 +154,9 @@ internal object HomeWidgets {
 
     fun setStyle(context: Context, id: Int, view: WidgetView, style: Style) = store(context).edit {
         putBoolean("backdrop-$id", style.backdrop)
-        if (style.name == view.several) remove("name-$id") else putBoolean("name-$id", style.name)
+        if (style.name != style(context, id, view).name) {
+            if (style.name == view.several) remove("name-$id") else putBoolean("name-$id", style.name)
+        }
     }
 
     fun page(context: Context, id: Int) = store(context).getInt("page-$id", 0)

@@ -34,6 +34,7 @@ import org.robolectric.shadows.ShadowToast
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
+import kotlin.math.min
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -579,7 +580,31 @@ class WidgetPathTest {
         }
         val (_, buttons) = backdropAndContent(TimerStarterWidget(), 349, 102, Style(backdrop = true))
         assertEquals(Rect(8, 8, 341, 94), buttons)
-        assertEquals(Rect(4, 4, 126, 60), backdropAndContent(TimerStarterWidget(), 130, 64, Style(backdrop = true)).second)
+    }
+
+    @Test fun aBackdropPadsOnlyWithRoomThatAWidgetHasToSpare() {
+        val view = HomeWidgets.view(context, false)
+        fun frame(width: Int, height: Int, style: Style) =
+            HomeWidgets.frame(context, view, SizeF(width.toFloat(), height.toFloat()), style, false, WIDGET_CATEGORY_HOME_SCREEN, 1)
+        for (width in 90..420 step 5) for (height in 50..400 step 5) for (name in listOf(false, true)) {
+            val (plain, backed) = listOf(false, true).map { frame(width, height, Style(it, name)) }
+            val at = "$width x $height name=$name padding=${backed.padding}"
+            val room = height - backed.top
+            assertTrue(at, backed.width >= min(plain.width, 126f) && backed.height - backed.top >= min(room, 64f) - .01f)
+            if (width >= 143 && room >= 80) assertEquals(at, 8f, backed.padding, 0f)
+        }
+    }
+
+    @Test fun savingAnotherSettingKeepsAHiddenNameWhileSignedOut() {
+        bubsie.several = true
+        choose(widget, Style(name = false))
+        bubsie.several = false
+        bubsie.scope = null
+        choose(widget, Style(backdrop = true, name = false))
+        bubsie.several = true
+        bubsie.scope = "river"
+        publish()
+        assertNull(named(widget))
     }
 
     @Test fun anOldCopyOrANewTimeZoneAsksForAnother() {

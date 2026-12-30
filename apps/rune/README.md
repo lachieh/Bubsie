@@ -238,8 +238,8 @@ syncs they work from the copy the app last saved.
   has not delivered yet. Another baby or an expired session keeps them.
 - An alarm that never wakes the phone redraws Day stats about every five
   minutes. It also catches midnight and the evening theme change. A copy
-  that is 25 minutes old, from yesterday or from another time zone starts
-  Bubsie in the background to save a new one.
+  that is 25 minutes old, from yesterday, from another time zone or from
+  before an update starts Bubsie in the background to save a new one.
 
 [WidgetPathTest.kt](android/src/test/kotlin/app/bubsie/mobile/WidgetPathTest.kt)
 sends taps as a launcher does and answers as Bubsie does, then reads what the

@@ -16,6 +16,7 @@ import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.Chronometer
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.core.graphics.createBitmap
@@ -184,8 +185,9 @@ class HomeWidgetsTest {
                 val panel = lay(build(widget, facts(baby, asleep = true), size, backdrop = true), size)
                 val whole = Rect(0, 0, panel.width, panel.height)
                 assertEquals("$size", whole, bounds(panel, panel.findViewById(R.id.backdrop)))
-                val space = if (size.first >= 146 && size.second >= 102) 8 else 4
-                whole.inset((space * density).roundToInt() - 1, (space * density).roundToInt() - 1)
+                val name = if (baby == null) 0 else 22
+                val space = (minOf(size.first - 127f, size.second - name - 64f) / 2).coerceIn(0f, 8f)
+                whole.inset((space * density).toInt() - 1, (space * density).toInt() - 1)
                 for (view in panel.shown().filter { it.id in listOf(R.id.blob, R.id.fill, R.id.baby_name, R.id.dots) }) {
                     val box = bounds(panel, view)
                     if (view.id == R.id.baby_name) box.set(box.left + view.paddingLeft, box.top + view.paddingTop, box.right - view.paddingRight, box.bottom - view.paddingBottom)
@@ -193,6 +195,31 @@ class HomeWidgetsTest {
                 }
             }
         }
+    }
+
+    /** What is drawn larger than the space it has, by view and by the text it stands for. */
+    private fun cutOff(panel: View) = panel.shown().filter { view ->
+        val space = Rect(view.paddingLeft, view.paddingTop, view.width - view.paddingRight, view.height - view.paddingBottom)
+        when (view) {
+            is TextView -> view.lineCount > 1 || view.layout.getLineWidth(0) > space.width() + 1
+            is ImageView -> view.scaleType in listOf(ImageView.ScaleType.CENTER, ImageView.ScaleType.MATRIX) &&
+                view.drawable?.run { intrinsicWidth > space.width() + 1 || intrinsicHeight > space.height() + 1 } == true
+            else -> false
+        }
+    }.map { context.resources.getResourceEntryName(it.id) }.toSet()
+
+    @Test fun aBackdropCutsNothingOffThatFittedWithoutIt() = onMain {
+        val taps = listOf(emptyList(), listOf(logged(true)), listOf(logged(false)))
+        val worse = mutableListOf<String>()
+        for (scale in listOf(1f, 1.15f)) for ((widget, sizes) in listOf(stats to statSizes, starter to starterSizes + (138 to 102) + (203 to 76) + (349 to 84))) {
+            val on = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = scale })
+            for (size in sizes) for (baby in listOf(null, "River")) for (tap in if (widget is DayStatsWidget) taps.take(1) else taps) {
+                fun cut(backdrop: Boolean) = cutOff(lay(build(widget, facts(baby, asleep = true), size, backdrop = backdrop, taps = tap, on = on), size, on))
+                val new = cut(true) - cut(false)
+                if (new.isNotEmpty()) worse += "${widget.javaClass.simpleName} $size name=${baby != null} text=$scale tap=${tap.map { it.answer }}: $new"
+            }
+        }
+        assertEquals(emptyList<String>(), worse)
     }
 
     @Test fun cellsShareAViewThatIsSmallerThanReported() = onMain {

@@ -41,6 +41,7 @@ internal class TimerStarterWidget : HomeWidget() {
         val space = Box(first.left, first.top, last.right - first.left, last.bottom - first.top)
         val painter = frame.painter()
         frame.begin(views, painter)
+        views.setImageViewResource(R.id.backdrop, if (frame.padding < 4) R.drawable.card_fill else R.drawable.backdrop_24)
         val cells = actions.map { action ->
             val face = if (frame.hidden) Face.Ready else TimerTaps.face(action, taps, frame.view.scope, now, frame.view.fresh)
             if (face == Face.Ready) ready(frame, action, plan, painter) else card(frame, action, face, plan, painter, now)
@@ -135,11 +136,11 @@ internal class TimerStarterWidget : HomeWidget() {
                 )
                 card.setContentDescription(R.id.card, "${action.name}, $word, $state")
                 frame.image(card, R.id.logged) {
-                    val narrow = lost != null && !plan.named && !plan.flat
+                    val split = lost != null && !plan.named && !plan.flat
+                    val size = if (split) plan.twoLineSize(done) else plan.loggedSize(word.length, done)
                     val icon = if (lost == null) "check" else "close"
-                    if (plan.slim || narrow && plan.tiny) painter.icon(icon, min(20f, plan.clockRoom(done)), it.text, 2.3f)
-                    else if (narrow) painter.label(word.replace(' ', '\n'), 12f, it.text)
-                    else painter.label(word, plan.loggedSize(word.length, done), it.text)
+                    if (plan.slim || size == null) painter.icon(icon, min(20f, plan.clockRoom(done)), it.text, 2.3f)
+                    else painter.label(if (split) word.replace(' ', '\n') else word, size, it.text)
                 }
             }
         }

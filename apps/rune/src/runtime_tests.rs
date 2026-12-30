@@ -146,6 +146,28 @@ fn closing_settings_opened_from_a_station_returns_to_the_station() {
 }
 
 #[test]
+fn a_cached_timer_can_be_finished_while_its_log_is_still_loading() {
+    let mut rt = screen(390., 844., |s| {
+        scenes::today(s);
+        for event in s.events().into_iter().filter(|e| e.running()) {
+            s.stop(event.id);
+        }
+        s.quick(Kind::Sleep);
+        s.now += TimeDelta::minutes(20);
+        s.choose_baby(s.journal.selected.unwrap());
+    });
+    assert!(!rt.state.ready());
+    let running = |s: &State| s.events().iter().filter(|e| e.running()).count();
+    assert_eq!(running(&rt.state), 1);
+    rt.click_by_role("button", "Pause");
+    rt.frame(0.1);
+    assert_eq!(running(&rt.state), 1);
+    rt.click_by_role("button", "Done");
+    rt.frame(0.1);
+    assert_eq!(running(&rt.state), 0);
+}
+
+#[test]
 fn each_os_adds_only_its_own_settings() {
     for (os, allowed, shown) in [
         (Os::Android, Some(true), Some("Timer notifications")),

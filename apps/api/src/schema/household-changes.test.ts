@@ -185,11 +185,11 @@ describe.skipIf(!url)("shared caregiver updates", () => {
       ).rejects.toThrow("SYNC_CONFLICT");
     }
     await expect(
-      request(
-        first,
-        "mutation($baby:String!){logEvent(babyId:$baby,type:sleep){id}}",
-        { baby }
-      )
+      request(first, start.replace("type:", "sharedPauses:true,type:"), {
+        baby,
+        id: randomUUID(),
+        op: randomUUID(),
+      })
     ).rejects.toThrow("SYNC_CONFLICT");
     await expect(
       request(second, update, { ...pause, op: randomUUID() })
@@ -217,6 +217,61 @@ describe.skipIf(!url)("shared caregiver updates", () => {
       original: [],
       allTimers: [],
     });
+  });
+
+  const pauseNap = async () => {
+    const id = randomUUID();
+    await request(first, start, { baby, id, op: randomUUID() });
+    const end = new Date().toISOString();
+    const pause = { id, op: randomUUID(), version: 1, paused: true, end };
+    await request(first, update, pause);
+    return { id, version: 3, paused: false, endedAt: end };
+  };
+  const discard = (id: string) =>
+    request(second, "mutation($id:String!){deleteEvent(id:$id)}", { id });
+
+  it.each([
+    ["a released app", start],
+    [
+      "a client without operation IDs",
+      "mutation($baby:String!,$id:String!){logEvent(babyId:$baby,id:$id,type:sleep){id}}",
+    ],
+  ])("lets %s start a timer by finishing a shared pause", async (_, query) => {
+    const finished = await pauseNap();
+    const id = randomUUID();
+    await request(second, query, { baby, id, op: randomUUID() });
+    const { recentEvents } = await request(
+      first,
+      `query($baby:String!){recentEvents(babyId:$baby,limit:50,includeRunning:true,includePaused:true){
+        id version paused endedAt
+      }}`,
+      { baby }
+    );
+    expect(recentEvents).toStrictEqual(
+      expect.arrayContaining([
+        finished,
+        { id, version: 1, paused: false, endedAt: null },
+      ])
+    );
+    const resume = { id: finished.id, op: randomUUID(), version: 2 };
+    await expect(
+      request(first, update, { ...resume, paused: false })
+    ).rejects.toThrow("SYNC_CONFLICT");
+    await Promise.all([finished.id, id].map(discard));
+  });
+
+  it("recognizes a start resent after the app learned about shared pauses", async () => {
+    const command = { baby, id: randomUUID(), op: randomUUID() };
+    const started = await request(second, start, command);
+    const updated = start.replace("type:", "sharedPauses:true,type:");
+    await expect(request(second, updated, command)).resolves.toStrictEqual(
+      started
+    );
+    const another = { baby, id: randomUUID(), op: randomUUID() };
+    await expect(request(first, start, another)).rejects.toThrow(
+      "SYNC_CONFLICT"
+    );
+    await discard(command.id);
   });
 
   it("flags old receipts without recreating a discarded interval", async () => {

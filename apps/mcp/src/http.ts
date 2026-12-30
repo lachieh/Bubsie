@@ -30,10 +30,15 @@ export const createHttpService = async (config: HttpConfig) => {
       503
     )
   );
+  // Set headers on the way out. Hono drops earlier ones when a handler returns
+  // its own Response.
   app.use("*", async (c, next) => {
+    await next();
     c.header("Cache-Control", "no-store");
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Vary", "Origin");
+  });
+  app.use("*", async (c, next) => {
     if (c.req.header("host")?.toLowerCase() !== host) return c.body(null, 403);
     const source = c.req.header("origin");
     const mcp = c.req.path === "/mcp";
@@ -43,6 +48,7 @@ export const createHttpService = async (config: HttpConfig) => {
       !(mcp && allowedOrigins.includes(source))
     )
       return c.body(null, 403);
+    await next();
     if (source && mcp) {
       c.header("Access-Control-Allow-Origin", source);
       c.header("Access-Control-Expose-Headers", "WWW-Authenticate");
@@ -52,7 +58,6 @@ export const createHttpService = async (config: HttpConfig) => {
         "Authorization, Content-Type, MCP-Protocol-Version, MCP-Session-Id"
       );
     }
-    await next();
   });
   app.use("*", bodyLimit({ maxSize: 64 * 1024 }));
   app.options("/mcp", (c) => c.body(null, 204));

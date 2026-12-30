@@ -117,6 +117,18 @@ describe("optional HTTP service", () => {
     expect(allowed.headers.get("access-control-allow-origin")).toBe(
       "https://agent.example"
     );
+    const challenged = await fetch(service.resource, {
+      method: "POST",
+      headers: { origin: "https://agent.example" },
+    });
+    expect(challenged.status).toBe(401);
+    expect(Object.fromEntries(challenged.headers)).toMatchObject({
+      "access-control-allow-origin": "https://agent.example",
+      "access-control-expose-headers": "WWW-Authenticate",
+      "cache-control": "no-store",
+      vary: "Origin",
+      "x-content-type-options": "nosniff",
+    });
     await expect(
       service.post("/device/decision", {}, "https://agent.example")
     ).resolves.toMatchObject({ status: 403 });

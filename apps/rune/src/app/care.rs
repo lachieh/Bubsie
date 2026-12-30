@@ -392,7 +392,12 @@ impl State {
     }
 
     pub(super) fn queue_stop(&mut self, before: Event) -> bool {
-        self.close_interval(before, false)
+        let id = before.id;
+        let ask = self.close_interval(before, false);
+        if ask {
+            self.finished = Some((id, self.now));
+        }
+        ask
     }
 
     fn close_interval(&mut self, before: Event, pause: bool) -> bool {
@@ -425,12 +430,15 @@ impl State {
         let Some(event) = self.events().into_iter().find(|e| e.id == id) else {
             return false;
         };
-        if !self.ready() || self.blocked(id) || !event.active_timer() {
+        if self.blocked(id) || !event.active_timer() {
             return false;
         }
         if action == TimerAction::Finish {
             self.stop(id);
             return true;
+        }
+        if !self.ready() {
+            return false;
         }
         self.change_timer(event, action)
     }

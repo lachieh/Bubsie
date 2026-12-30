@@ -48,18 +48,18 @@ const SHARED_RANGE: &str = "query($babyId:String!,$start:String!,$end:String!){
     eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id version babyId loggedById createdAt type startedAt endedAt metadata paused}
 }";
 macro_rules! create_event {
-    ($extra:literal) => {
+    ($args:literal, $extra:literal) => {
         concat!("mutation($operationId:ID,$id:String!,$babyId:String!,$queuedMs:Float,$type:EventType!,$startedAt:String,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
     logEvent(operationId:$operationId,id:$id,babyId:$babyId,queuedMs:$queuedMs,type:$type,startedAt:$startedAt,endedAt:$endedAt,
-        feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
+        feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta", $args, "){
         id version babyId loggedById createdAt type startedAt endedAt metadata ", $extra, "
     }
 }")
     };
 }
-const CREATE: &str = create_event!("");
-const SHARED_CREATE: &str = create_event!("paused superseded");
+const CREATE: &str = create_event!("", "");
+const SHARED_CREATE: &str = create_event!(",sharedPauses:true", "paused superseded");
 const EDIT: &str = "mutation($operationId:ID,$expectedVersion:Int,$predecessorId:ID,$id:String!,$startedAt:String,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
     updateEvent(operationId:$operationId,expectedVersion:$expectedVersion,predecessorId:$predecessorId,id:$id,startedAt:$startedAt,endedAt:$endedAt,

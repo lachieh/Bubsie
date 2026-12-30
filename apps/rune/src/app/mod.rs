@@ -244,6 +244,8 @@ pub struct State {
     pub growth_failed: std::collections::HashSet<Id>,
     pub redirect_deadline: Option<Instant>,
     variants: HashMap<Kind, Details>,
+    /// The last timer finished here without an amount, and when.
+    finished: Option<(Id, Instant)>,
     trail: Vec<Page>,
     join: Option<String>,
     approve: Option<String>,
@@ -336,6 +338,7 @@ impl Default for State {
             growth_failed: Default::default(),
             redirect_deadline: None,
             variants: HashMap::new(),
+            finished: None,
             engine: None,
             startup_wake: None,
             requests: VecDeque::new(),

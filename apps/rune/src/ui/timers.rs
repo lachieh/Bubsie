@@ -65,9 +65,11 @@ pub(super) fn timer(s: &State, p: Paint, event: &Event, layout: Layout) -> El {
     };
     let pause = if event.paused {
         p.secondary("resume", "Resume")
+            .disable_if(!s.ready())
             .on_press(action(TimerAction::Resume))
     } else {
         p.secondary("pause", "Pause")
+            .disable_if(!s.ready())
             .on_press(action(TimerAction::Pause))
     };
     let tile = layout == Layout::Tile;
@@ -81,6 +83,7 @@ pub(super) fn timer(s: &State, p: Paint, event: &Event, layout: Layout) -> El {
         ) {
         let switch = p
             .secondary("switch", "Switch sides")
+            .disable_if(!s.ready())
             .on_press(action(TimerAction::Switch));
         if tile || p.compact() {
             col().gap(8.).w_full().child(pause).child(switch)

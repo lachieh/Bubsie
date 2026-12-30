@@ -120,9 +120,10 @@ server. A self-hosted server can keep these automations on your LAN.
   reply is lost, check the shared log before issuing a new request.
 - Archived children become unavailable. Restoring the same child restores
   its sensors. Previously recorded history may remain in Home Assistant.
-- Home Assistant serializes actions on a station. If a start is refused,
-  check for a paused timer in Bubsie. Older Bubsie servers can allow
-  overlapping timers when two clients start one at the same time.
+- Home Assistant serializes actions on a station. Starting a timer finishes
+  a paused one of the same kind at the time it was paused. Older Bubsie
+  servers can allow overlapping timers when two clients start one at the
+  same time.
 - An expired or revoked session prompts reauthentication with the original
   account. If only the refresh token was revoked, an existing access token
   may work until it expires (up to 15 minutes). If the API address moves,

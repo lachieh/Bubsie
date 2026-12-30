@@ -50,7 +50,16 @@ builder.mutationField("requestMcpSignIn", (t) =>
         });
         return value;
       });
-      if (token) await sendMcpLoginEmail(email, token);
+      if (token) {
+        try {
+          await sendMcpLoginEmail(email, token);
+        } catch {
+          // An error only for known addresses would reveal who has an account.
+          await ctx.db
+            .delete(magicLinks)
+            .where(eq(magicLinks.token, mcpLinkKey(args.origin, token)));
+        }
+      }
       return true;
     },
   })

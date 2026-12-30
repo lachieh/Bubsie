@@ -545,6 +545,47 @@ fn an_older_server_holds_new_logs_until_it_is_updated() {
 }
 
 #[test]
+fn voice_stays_off_through_sign_out_account_changes_and_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Vault::isolated(dir.path().to_owned());
+    let mut s = signed_in();
+    s.engine = Some(Engine::new(vault.clone(), std::sync::Arc::new(|| {})));
+    s.toggle_voice(&mut Tx::default());
+    s.preferences(|prefs| prefs.night_mode = true);
+    let web = s.web.clone();
+    let owner = s.owner.clone().unwrap();
+    reply(&mut s, Request::SignOut, Reply::SignedOut(web.clone()));
+    assert!(s.voice_off && !s.journal.prefs.night_mode);
+
+    let mut local = vault.read().unwrap();
+    local.select(crate::storage::Owner {
+        user: Id::new_v4(),
+        ..owner.clone()
+    });
+    // A new process learns the setting from the signed-in copy.
+    let mut reopened = State::default();
+    let other = local.owner.clone().unwrap();
+    reply(
+        &mut reopened,
+        Request::Restore,
+        Reply::SignedIn(other.clone(), Box::new(local.clone())),
+    );
+    assert!(reopened.voice_off);
+    reopened.failed(Request::Profile, Error::Expired);
+    assert!(reopened.owner.is_none() && reopened.voice_off);
+
+    vault.save(&local).unwrap();
+    vault.forget_deleted(&other).unwrap();
+    assert!(vault.read().unwrap().voice_off);
+
+    let before: crate::storage::Local = serde_json::from_value(serde_json::json!({
+        "web": null, "owner": null, "journal": crate::journal::Journal::default()
+    }))
+    .unwrap();
+    assert!(!before.voice_off, "An update leaves voice on");
+}
+
+#[test]
 fn a_late_save_after_expiry_keeps_work_private_until_the_newest_revision_is_safe() {
     let mut s = signed_in();
     s.quick(Kind::Diaper);

@@ -232,6 +232,8 @@ pub struct State {
     /// where it has nowhere to show them.
     pub timers_allowed: Option<bool>,
     pub reminders_allowed: Option<bool>,
+    /// Android's Ask Bubsie, Gemini Nano and connected apps, all together.
+    pub voice_off: bool,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     autofill: Option<crate::platform::Autofill>,
     last_link: Option<(String, Instant)>,
@@ -324,6 +326,7 @@ impl Default for State {
             os: crate::platform::Os::CURRENT,
             timers_allowed: None,
             reminders_allowed: None,
+            voice_off: false,
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
             autofill: None,
             last_link: None,
@@ -903,6 +906,12 @@ impl State {
 
     pub fn toggle_night_mode(&mut self, tx: &mut Tx) {
         self.preferences(|prefs| prefs.night_mode = !prefs.night_mode);
+        tx.haptic(rune::Haptic::Selection);
+    }
+
+    pub fn toggle_voice(&mut self, tx: &mut Tx) {
+        self.voice_off = !self.voice_off;
+        self.persist();
         tx.haptic(rune::Haptic::Selection);
     }
 

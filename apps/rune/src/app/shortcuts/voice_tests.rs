@@ -351,6 +351,27 @@ fn android_requires_a_fresh_profile_and_selected_child_read_even_for_instant_log
 }
 
 #[test]
+fn turning_voice_off_withdraws_the_child_and_refuses_requests_already_sent() {
+    use crate::app::shortcuts::bridge::android_snapshot;
+    let _guard = test_bridge();
+    let mut s = signed_in();
+    android(&s, 1, "diaper", "wet", "diaper");
+    android(&s, 2, "lastFeed", "UTC", "family");
+    s.toggle_voice(&mut rune::Tx::default());
+    // False tells Android to stop. Null only means no child is ready.
+    assert_eq!(s.control_update(&[])["voice"], false);
+    refresh(&mut s);
+    assert!(rejected(1).contains("is off"));
+    assert!(rejected(2).contains("is off"));
+    assert!(s.journal.outbox.is_empty());
+
+    s.toggle_voice(&mut rune::Tx::default());
+    assert_eq!(android_snapshot(&s)["baby"], "Olive");
+    s.journal.selected = None;
+    assert!(s.control_update(&[])["voice"].is_null());
+}
+
+#[test]
 fn android_checks_what_was_shown_before_confirmation_and_reports_the_saved_nap() {
     let _guard = test_bridge();
     let mut s = signed_in();

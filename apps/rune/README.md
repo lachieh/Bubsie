@@ -332,6 +332,7 @@ Set `-PwebHost=family.example.com` to change the verified app-link host.
 
 The [Bubsie Voice experiment](android/VOICE.md) has a separate Android
 package. It adds Ask Bubsie, on-device Gemini Nano and two opt-in AppFunctions.
+[One switch in Settings](android/VOICE.md#turn-voice-off) turns all of it off.
 
 ## iOS
 

@@ -31,7 +31,7 @@ internal interface VoiceHost {
     fun nanoSettings(activity: BubsieActivity): Dialog
     fun pause(activity: BubsieActivity, stopped: Boolean)
     fun microphoneResult(activity: BubsieActivity, granted: Boolean)
-    fun update(snapshot: org.json.JSONObject?)
+    fun update(snapshot: org.json.JSONObject?, on: Boolean)
     fun locked()
 }
 

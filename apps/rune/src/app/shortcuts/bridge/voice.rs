@@ -43,6 +43,10 @@ fn guard(s: &State, events: &[Event], action: &str) -> Option<String> {
 
 #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
 pub(in crate::app) fn android_snapshot(s: &State) -> serde_json::Value {
+    // Null only means there is no child to ask about yet.
+    if s.voice_off {
+        return false.into();
+    }
     let Some(scope) = super::verified_scope(s).filter(|_| s.ready()) else {
         return serde_json::Value::Null;
     };
@@ -97,6 +101,9 @@ impl Request {
         let offline = self.recent_unavailable || command.profile != ProfileRead::Confirmed;
         let action = command.action.as_str();
         if let Some(expected) = &self.android_guard {
+            if s.voice_off {
+                return Err("Ask Bubsie is off. Turn it on in Bubsie’s settings.");
+            }
             if offline || !self.recent_confirmed || s.selected_timer_gap().is_some() {
                 return Err("Reconnect to Bubsie to verify access and refresh your logs.");
             }

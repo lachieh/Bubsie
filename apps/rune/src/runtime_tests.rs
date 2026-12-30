@@ -236,6 +236,41 @@ fn voice_keeps_night_mode_in_settings_and_the_mic_on_caregiver_tabs() {
 
 #[cfg(feature = "android-voice")]
 #[test]
+fn turning_ask_bubsie_off_removes_every_way_to_open_it() {
+    let mut rt = screen(390., 844., |s| {
+        scenes::today(s);
+        s.os = Os::Android;
+        s.open(Page::Settings);
+    });
+    let ask = rt.find_by_role("switch", "Ask Bubsie").unwrap().rect;
+    let night = rt.find_by_role("switch", "Night mode").unwrap().rect;
+    rt.find_by_role("button", "Gemini Nano").unwrap();
+    rt.click_by_role("switch", "Ask Bubsie");
+    rt.frame(0.5);
+    assert!(rt.state.voice_off);
+    assert!(rt.find_by_role("button", "Gemini Nano").is_err());
+    // The switches stay under the thumb that just used them.
+    assert_eq!(rt.find_by_role("switch", "Ask Bubsie").unwrap().rect, ask);
+    assert_eq!(rt.find_by_role("switch", "Night mode").unwrap().rect, night);
+    rt.click_by_role("button", "Close");
+    for tab in [Page::Home, Page::History, Page::Growth, Page::Pump] {
+        rt.update(|s, _| s.tab(tab));
+        rt.frame(0.5);
+        assert!(rt.find_by_role("button", "Ask Bubsie").is_err());
+        rt.find_by_role("button", "Settings").unwrap();
+    }
+    rt.click_by_role("button", "Settings");
+    rt.frame(0.5);
+    rt.click_by_role("switch", "Ask Bubsie");
+    rt.frame(0.5);
+    rt.find_by_role("button", "Gemini Nano").unwrap();
+    rt.click_by_role("button", "Close");
+    rt.frame(0.5);
+    rt.find_by_role("button", "Ask Bubsie").unwrap();
+}
+
+#[cfg(feature = "android-voice")]
+#[test]
 fn voice_is_absent_while_loading_and_stations_keep_the_night_switch() {
     let mut rt = screen(390., 844., |s| {
         scenes::today(s);

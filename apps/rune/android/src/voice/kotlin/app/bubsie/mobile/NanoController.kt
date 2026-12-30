@@ -67,6 +67,12 @@ internal class NanoController(
         }
     }
 
+    // Keeps the caregiver's own Nano choice for when voice comes back.
+    fun stop() {
+        release()
+        if (current != NanoState.Off) state.value = NanoState.Checking
+    }
+
     private fun release() {
         worker?.cancel()
         worker = null

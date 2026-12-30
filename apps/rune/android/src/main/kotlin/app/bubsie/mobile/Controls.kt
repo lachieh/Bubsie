@@ -182,7 +182,7 @@ internal object Controls {
             next.optJSONObject("reminders")?.let { Reminders(app).update(it, first) }
             snapshot = value
             state = next
-            (app as? VoiceHost)?.update(next.optJSONObject("voice"))
+            (app as? VoiceHost)?.update(next.optJSONObject("voice"), on = next.opt("voice") != false)
             render()
             if (first) pending.keys.forEach { send(it) }
         }

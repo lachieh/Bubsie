@@ -52,12 +52,13 @@ internal class VoiceApplication : Application(), VoiceHost {
         dialog?.takeIf { it.host === activity }?.permission(granted)
     }
 
-    override fun update(snapshot: JSONObject?) {
+    override fun update(snapshot: JSONObject?, on: Boolean) {
         val next = snapshot?.let(::Selection)
         selection = next
         if (grant?.same(next) == false) revoke()
         if (pending?.valid(next) == false) pending = null
         dialog?.updated(next)
+        if (!on) nano.stop()
     }
 
     override fun locked() {

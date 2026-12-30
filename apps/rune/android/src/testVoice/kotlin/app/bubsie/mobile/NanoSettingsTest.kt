@@ -228,7 +228,7 @@ class NanoSettingsTest {
     private fun openAsk(model: NanoController, night: Boolean = false): AskDialog {
         val activity = activity()
         val app = activity.application as VoiceApplication
-        app.update(snapshot.put("night", night))
+        app.update(snapshot.put("night", night), on = true)
         val dialog = AskDialog(activity, app, app.selection!!, model, { error("Not expected") }) {}
         dialog.show()
         shadowOf(Looper.getMainLooper()).idle()
@@ -343,6 +343,48 @@ class NanoSettingsTest {
         dialog.tap("Cancel")
         dialog.dismiss()
         looper.idle()
+    }
+
+    @Test fun turningVoiceOffDropsABackgroundDownloadAndKeepsTheNanoChoice() = runTest {
+        val model = NanoController(this, prefs) { client }
+        val observer = model.observe(backgroundScope) {}
+        testScheduler.runCurrent()
+        model.check(download = true)
+        testScheduler.runCurrent()
+        observer.cancel()
+        testScheduler.runCurrent()
+        assertFalse(client.closed)
+        assertTrue(model.current is NanoState.Downloading)
+        model.stop()
+        testScheduler.runCurrent()
+        assertTrue(client.closed)
+        assertEquals(NanoState.Checking, model.current)
+        assertNull(model.generate(NanoRequest(NanoTask.ROUTE, "Test")))
+        client.available = Nano.Status.READY
+        model.observe(backgroundScope) {}
+        testScheduler.runCurrent()
+        assertEquals(NanoState.Ready, model.current)
+    }
+
+    @Test @Config(sdk = [36])
+    fun turningVoiceOffClosesAskBubsieAndLeavesConnectedAppsNothingToRead() = runTest {
+        client.available = Nano.Status.READY
+        val dialog = openAsk(NanoController(this, prefs) { client })
+        testScheduler.runCurrent()
+        shadowOf(Looper.getMainLooper()).idle()
+        val app = RuntimeEnvironment.getApplication() as VoiceApplication
+        val target = app.selection!!
+        app.update(null, on = false)
+        dialog.updated(app.selection)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(dialog.isShowing)
+        assertNull(app.selection)
+        assertFalse(app.permitted(target))
+        assertFalse(app.setConnected(target, true))
+        assertNull(app.connected(Care.parse("lastFeed", "")!!))
+        assertNull(app.takeProposal())
+        testScheduler.runCurrent()
+        assertTrue(client.closed)
     }
 
     @Test fun nightModeDisablesSpeechAndClosingOrSwitchingChildrenStopsWork() = runTest {

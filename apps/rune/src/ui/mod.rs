@@ -425,7 +425,7 @@ fn header(s: &State, p: Paint, page: Page) -> El {
                 ))
                 .on_press(State::toggle_night_mode),
         );
-    } else if s.ready() {
+    } else if s.ready() && !s.voice_off {
         bar = bar.child(
             p.button("ask-bubsie", "Ask Bubsie")
                 .size(BUTTON, BUTTON)

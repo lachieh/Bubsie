@@ -28,6 +28,22 @@ and sync to the configured server. Other caregivers can see those changes.
    journal lookups. **Settings** contains spoken replies, connected app access
    and a shortcut to **Gemini Nano settings**.
 
+## Turn voice off
+
+Turn off **Settings → This device → Ask Bubsie**. This removes the
+microphone and the **Gemini Nano** row, closes Bubsie's connection to Nano
+and ends connected app access. Bubsie then refuses any voice request that
+was already running. **Night mode** stays in the same place.
+
+The switch belongs to the phone. It stays off after a restart, sign-out or
+a change of account. Turning it back on restores your Gemini Nano choice.
+Connected apps stay off until you allow them again.
+
+Android keeps the microphone permission you granted. To remove it, open
+Android's **App info → Permissions** for Bubsie Voice. Android may also
+finish a model download it has already started, because it shares the model
+across apps.
+
 ## Manage Gemini Nano
 
 [Android AICore shares the base model across apps](https://developers.google.com/ml-kit/genai).

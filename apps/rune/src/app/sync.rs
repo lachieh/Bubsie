@@ -135,6 +135,7 @@ impl State {
                 web: Some(self.web.clone()),
                 owner: self.owner.clone().or_else(|| self.recovery_owner.clone()),
                 journal: self.journal.snapshot(),
+                voice_off: self.voice_off,
                 #[cfg(not(target_arch = "wasm32"))]
                 suspended: self.suspended.clone(),
             },
@@ -711,6 +712,7 @@ impl State {
             #[cfg(not(target_arch = "wasm32"))]
             suspended: std::mem::take(&mut self.suspended),
             hold_screen: self.hold_screen,
+            voice_off: self.voice_off,
             page: Page::Login,
             #[cfg(any(target_os = "android", test))]
             account_gone: true,
@@ -913,6 +915,7 @@ impl State {
                 #[cfg(target_arch = "wasm32")]
                 self.resume_browser_link(matches!(request, R::Verify(_)));
                 self.journal = local.journal;
+                self.voice_off = local.voice_off;
                 self.wake_replay();
                 #[cfg(not(target_arch = "wasm32"))]
                 {

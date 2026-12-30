@@ -1,11 +1,15 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { parseArgs } from "node:util";
 
 const app = "app.bubsie.mobile";
 const host = "https://androidpublisher.googleapis.com";
-const path = `androidpublisher/v3/applications/${app}/edits`;
+const edits = `androidpublisher/v3/applications/${app}/edits`;
 const usage = `node scripts/play.mjs publish --bundle Bubsie-release.aab --build-number 384 --version 0.9.0
-node scripts/play.mjs promote --percent 100 [--notes "What changed"]`;
+node scripts/play.mjs promote --percent 100 [--notes "What changed"]
+node scripts/play.mjs listing`;
+const listings = path.resolve(import.meta.dirname, "../android/play");
+const limits = { title: 30, shortDescription: 80, fullDescription: 4000 };
 
 async function read(response, action) {
   const body = await response.json().catch(() => ({}));
@@ -16,6 +20,13 @@ async function read(response, action) {
   );
 }
 
+function contentType(resource, upload) {
+  if (!upload) return "application/json";
+  return resource.includes("/listings/")
+    ? "image/png"
+    : "application/octet-stream";
+}
+
 function playClient() {
   const token = process.env.GOOGLE_PLAY_TOKEN;
   if (!token)
@@ -23,15 +34,13 @@ function playClient() {
 
   return async (method, resource, body) => {
     const upload = Buffer.isBuffer(body);
-    const url = `${host}/${upload ? "upload/" : ""}${path}${resource}${upload ? "?uploadType=media" : ""}`;
+    const url = `${host}/${upload ? "upload/" : ""}${edits}${resource}${upload ? "?uploadType=media" : ""}`;
     const options = {
       method,
       signal: AbortSignal.timeout(upload ? 300_000 : 60_000),
       headers: {
         authorization: `Bearer ${token}`,
-        "Content-Type": upload
-          ? "application/octet-stream"
-          : "application/json",
+        "Content-Type": contentType(resource, upload),
       },
     };
     if (body) options.body = upload ? body : JSON.stringify(body);
@@ -102,6 +111,47 @@ export async function promote({ percent, notes }, request) {
   return `${tested.name} was sent to production for ${percent}% of people.`;
 }
 
+// Single images are files. Screenshot sets are folders, shown in name order.
+export function readListing(language, root = listings) {
+  const folder = path.join(root, language);
+  const text = {};
+  for (const [field, limit] of Object.entries(limits)) {
+    text[field] = readFileSync(path.join(folder, `${field}.txt`), "utf8")
+      .replaceAll(/(?<=\S)\n(?=[^\s-])/gu, " ")
+      .trim();
+    if (!text[field] || text[field].length > limit)
+      throw new Error(`${field} needs 1 to ${limit} characters.`);
+  }
+  const images = {};
+  const entries = readdirSync(path.join(folder, "images"), {
+    withFileTypes: true,
+  });
+  for (const entry of entries) {
+    const source = path.join(folder, "images", entry.name);
+    if (entry.isDirectory())
+      images[entry.name] = readdirSync(source)
+        .filter((name) => name.endsWith(".png"))
+        .toSorted()
+        .map((name) => readFileSync(path.join(source, name)));
+    else if (entry.name.endsWith(".png"))
+      images[path.basename(entry.name, ".png")] = [readFileSync(source)];
+  }
+  return { images, language, text };
+}
+
+export async function updateListing({ images, language, text }, request) {
+  const { id: edit } = await request("POST", "");
+  const listing = `/${edit}/listings/${language}`;
+  await request("PUT", listing, { language, ...text });
+  for (const [type, files] of Object.entries(images)) {
+    await request("DELETE", `${listing}/${type}`);
+    // Play shows images in upload order.
+    for (const file of files) await request("POST", `${listing}/${type}`, file);
+  }
+  await request("POST", `/${edit}:commit`);
+  return `The ${language} store listing was updated.`;
+}
+
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -123,6 +173,8 @@ async function main() {
     );
   else if (command === "promote" && percent)
     result = await promote({ percent: Number(percent), notes }, playClient());
+  else if (command === "listing")
+    result = await updateListing(readListing("en-US"), playClient());
   else throw new Error(usage);
   process.stdout.write(`${result}\n`);
 }

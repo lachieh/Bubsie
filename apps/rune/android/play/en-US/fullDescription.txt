@@ -1,0 +1,18 @@
+Bubsie is a baby care log you share with everyone who helps. See the latest
+feed, nap and diaper change in one place, and log the next one with your thumb.
+
+- Time feeds, sleep and pumping. Start a timer on one phone and finish it on
+another.
+- Log care offline. It syncs when you reconnect.
+- Look back at the week and see when your baby sleeps and eats.
+- Follow weight, length and head size against the WHO growth charts.
+- Start timers and log diapers from home screen widgets, notifications and
+Quick Settings.
+- Turn a spare phone or tablet into a station with large buttons.
+- Host your family's log on your own server if you'd rather.
+
+Bubsie has no ads and doesn't sell your family's data.
+
+Bubsie is not a medical device and does not diagnose, treat, cure or prevent
+any medical condition. Consult a healthcare professional for medical advice,
+diagnosis or treatment.

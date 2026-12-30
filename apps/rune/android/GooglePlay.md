@@ -70,29 +70,10 @@ An owner of the account answers the declarations. They are legal statements.
 - **Data safety**, **Health apps**, **Content rating**, **Ads** (none) and
   **Target audience** (adults). Compare the answers with the
   [policy text](../../web/src/lib/privacy.json).
-- **Store listing**: a 512 px icon, a 1024 x 500 feature graphic and at least
-  two phone screenshots.
-
-Short description:
-
-> A calm, shared log for feeds, sleep, diapers and pumping.
-
-Full description:
-
-> Bubsie is a shared baby care log for tired parents and the people who help
-> them. Log a feed, a nap or a diaper with one thumb, and everyone caring for
-> your baby sees it.
->
-> - Time feeds, sleep and pumping. Start on one phone and finish on another.
-> - Log offline. Entries sync when you reconnect.
-> - See the day and week at a glance, and follow growth on WHO charts.
-> - Start timers and log diapers from home screen widgets, notifications and
->   Quick Settings.
-> - Leave a spare phone or tablet by the changing table as a station.
-> - Bring your own server if you'd rather host your family's log yourself.
->
-> Bubsie has no ads and doesn't sell your family's data. It keeps records and
-> isn't a medical device.
+- **Store listing**: the text and images live in [play/en-US](play/en-US).
+  Change them in a pull request, then run the **Google Play** workflow with
+  `listing`. `pnpm rune:store-images` renders the screenshots again after a
+  design change. The publisher needs **Manage store presence** in Play Console.
 
 ## 6. Go to production
 

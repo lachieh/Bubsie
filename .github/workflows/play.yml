@@ -3,17 +3,19 @@ name: Google Play
 # publish  builds the newest released app and puts it on the internal track.
 #          The Deploy workflow calls it after a production deployment.
 # promote  sends the build on the internal track to production. Run it by hand.
+# listing  replaces the store text and images with the ones in this commit.
 
 on:
   workflow_call:
   workflow_dispatch:
     inputs:
       action:
-        description: Publish the newest release for testing, or promote the tested build
+        description: Publish the newest release for testing, promote the tested build, or update the store listing
         type: choice
         options:
           - publish
           - promote
+          - listing
         required: true
       percent:
         description: Share of people who get a promoted build (first release must be 100)
@@ -34,7 +36,7 @@ jobs:
   publish:
     name: Publish for testing
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && inputs.action != 'promote'
+    if: github.ref == 'refs/heads/main' && (inputs.action || 'publish') == 'publish'
     environment: google-play
     timeout-minutes: 60
     steps:
@@ -124,3 +126,28 @@ jobs:
           NOTES: ${{ inputs.notes }}
           PERCENT: ${{ inputs.percent }}
         run: node scripts/play.mjs promote --percent "$PERCENT" --notes "$NOTES"
+
+  listing:
+    name: Update the store listing
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && inputs.action == 'listing'
+    environment: google-play
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Sign in to Google
+        id: google
+        uses: google-github-actions/auth@v3
+        with:
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          service_account: ${{ vars.GOOGLE_PLAY_ACCOUNT }}
+          token_format: access_token
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_IDENTITY_PROVIDER }}
+      - name: Send the text and images to Play
+        working-directory: apps/rune
+        env:
+          GOOGLE_PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: node scripts/play.mjs listing

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { promote, publish } from "./play.mjs";
+import { promote, publish, readListing, updateListing } from "./play.mjs";
 
 const target = { bundle: Buffer.from("aab"), build: "384", version: "0.9.0" };
 
@@ -33,6 +33,7 @@ function play({ tracks = {}, bundles = [], draftApp = false } = {}) {
   return { request, store };
 }
 
+const size = (png) => [png.readUInt32BE(16), png.readUInt32BE(20)];
 const live = (code) => ({
   name: `v${code}`,
   status: "completed",
@@ -111,4 +112,47 @@ test("refuses to promote drafts, bad percentages or a staged first release", asy
     await assert.rejects(promote({ percent }, first.request), /percentage/u);
   await assert.rejects(promote({ percent: 20 }, first.request), /100%/u);
   assert.equal(first.store.tracks.production, undefined);
+});
+
+test("the listing in the repository fits Play's rules", () => {
+  const { images, text } = readListing("en-US");
+  assert.match(text.fullDescription, /not a medical device/u);
+  assert.match(text.fullDescription, /\n- Log care offline\. It syncs/u);
+  assert.match(text.fullDescription, /finish it on another\.\n/u);
+  assert.deepEqual(size(images.icon[0]), [512, 512]);
+  assert.deepEqual(size(images.featureGraphic[0]), [1024, 500]);
+  const opaque = 2;
+  for (const set of ["phone", "sevenInch", "tenInch"]) {
+    const shots = images[`${set}Screenshots`];
+    assert.ok(shots.length >= 4 && shots.length <= 8);
+    for (const shot of shots) {
+      const [width, height] = size(shot);
+      assert.ok(width >= 1080 && height * 9 === width * 16);
+      assert.equal(shot[25], opaque);
+    }
+  }
+});
+
+test("a listing update replaces each image set in order, then commits", async () => {
+  const calls = [];
+  const request = async (method, resource, body) => {
+    await calls.push([method, resource, body]);
+    return { id: "1" };
+  };
+  const [first, second] = [Buffer.from("1"), Buffer.from("2")];
+  const listing = {
+    images: { phoneScreenshots: [first, second] },
+    language: "en-US",
+    text: { title: "Bubsie" },
+  };
+  await updateListing(listing, request);
+  const shots = "/1/listings/en-US/phoneScreenshots";
+  assert.deepEqual(calls, [
+    ["POST", "", undefined],
+    ["PUT", "/1/listings/en-US", { language: "en-US", title: "Bubsie" }],
+    ["DELETE", shots, undefined],
+    ["POST", shots, first],
+    ["POST", shots, second],
+    ["POST", "/1:commit", undefined],
+  ]);
 });

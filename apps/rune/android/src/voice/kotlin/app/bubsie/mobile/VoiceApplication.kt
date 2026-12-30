@@ -21,6 +21,10 @@ internal class VoiceApplication : Application(), VoiceHost {
     private var dialog: AskDialog? = null
     private var pending: Proposal? = null
     private var generation = 0L
+    val nano by lazy { NanoController(main, getSharedPreferences("voice", MODE_PRIVATE)) }
+
+    override fun nanoSettings(activity: BubsieActivity) =
+        NanoSettings(activity, nano, selection?.night == true)
 
     override fun onCreate() {
         super.onCreate()

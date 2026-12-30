@@ -20,10 +20,34 @@ and sync to the configured server. Other caregivers can see those changes.
    it into **Sign-in or invitation link** in Bubsie Voice and tap **Continue**.
    The normal app's verified links and passkey associations may not cover this
    test package and certificate. Create or select a baby and let the logs load.
-4. From Home, tap **Ask Bubsie** under the date. Check the name. If offered,
-   choose **Download Gemini Nano** on Wi-Fi. Use **Check again** after an
-   update or download. An unavailable model leaves the Android function tests
-   available on Android 16 and up.
+4. Open **Settings → This device → Gemini Nano**. If the phone needs files,
+   choose **Download Gemini Nano** on Wi-Fi. If it says **Ready on this
+   phone**, you can start immediately.
+5. From Home, tap **Ask Bubsie** under the date. Check the baby's name.
+   **Gemini Nano settings** opens the same controls. The AppFunctions tests
+   work independently on Android 16 and up, even with Nano turned off.
+
+## Manage Gemini Nano
+
+[Android AICore shares the base model across apps](https://developers.google.com/ml-kit/genai).
+Bubsie checks for compatible files before offering a download and checks
+again when you tap the button. The phone may still need a different version
+or additional files. Bubsie doesn't bundle a model or keep its own copy.
+
+The progress bar shows bytes and a percentage when Android reports the
+total. If Android is already downloading the model for another app, Bubsie
+shows activity and checks for completion. You can close Settings and reopen
+it during a download. If a download fails, address the issue and tap
+**Check again**.
+
+Turn off **Use Gemini Nano in Bubsie** to stop this app using the model.
+The switch stays off across launches. Android controls the shared files and
+[ML Kit](https://developers.google.com/android/reference/kotlin/com/google/mlkit/genai/prompt/GenerativeModel)
+doesn't let Bubsie delete them. To check your phone's removal options, tap
+**Manage AICore storage** and look for **Storage & cache** if Android opens
+the app info screen. If **Open AICore** is available, check its **Settings →
+Manage AI models** screen. Some phones have no per-model removal option.
+Clearing all AICore data can affect other apps.
 
 ## Try Nano
 
@@ -86,7 +110,7 @@ these commands from the repository root.
 
 ```sh
 cd apps/rune/android
-./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=3
+./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=4
 ```
 
 The ARM64 APK at `build/outputs/apk/voice/Bubsie-voice.apk` uses the local

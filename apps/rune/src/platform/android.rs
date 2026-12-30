@@ -205,6 +205,11 @@ pub fn open_ask() -> Option<()> {
     open("openAsk")
 }
 
+#[cfg(feature = "android-voice")]
+pub fn open_nano_settings() -> Option<()> {
+    open("openNanoSettings")
+}
+
 fn open(method: &str) -> Option<()> {
     with_activity(|env, host| {
         env.call_method(host, method, "()V", &[])?;

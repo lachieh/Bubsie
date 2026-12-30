@@ -14,6 +14,7 @@ import com.google.mlkit.genai.prompt.generateTypedContentRequest
 import com.google.mlkit.genai.schema.annotations.Generable
 import com.google.mlkit.genai.schema.annotations.Guide
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -42,17 +43,24 @@ data class CareIntent(
     val child: String,
 )
 
+internal interface NanoClient : AutoCloseable {
+    val name: String?
+    suspend fun status(): Nano.Status
+    fun download(): Flow<DownloadStatus>
+    suspend fun interpret(input: String, followUp: Care.Missing?): Care?
+}
+
 @OptIn(ExperimentalGenAiApi::class)
-internal class Nano : AutoCloseable {
+internal class Nano : NanoClient {
     // The default is stable FULL. FAST and preview are not required on Nano 3.
     private val client = Generation.getClient()
     private var typed = false
-    var name: String? = null
+    override var name: String? = null
         private set
 
     enum class Status { READY, DOWNLOADABLE, DOWNLOADING, UNAVAILABLE }
 
-    suspend fun status(): Status = when (client.checkStatus()) {
+    override suspend fun status(): Status = when (client.checkStatus()) {
         FeatureStatus.AVAILABLE -> {
             // Older stable AICore releases may support prompts without schema generation.
             typed = optional { Feature.STRUCTURED_OUTPUT in client.getAvailableFeatures() } == true
@@ -72,18 +80,9 @@ internal class Nano : AutoCloseable {
         null
     }
 
-    suspend fun download(progress: (String) -> Unit) {
-        client.download().collect {
-            when (it) {
-                is DownloadStatus.DownloadStarted -> progress("Starting download…")
-                is DownloadStatus.DownloadProgress -> progress("Downloaded ${it.totalBytesDownloaded / 1_048_576} MB")
-                is DownloadStatus.DownloadFailed -> throw it.e
-                DownloadStatus.DownloadCompleted -> progress("Download complete")
-            }
-        }
-    }
+    override fun download() = client.download()
 
-    suspend fun interpret(input: String, followUp: Care.Missing?): Care? {
+    override suspend fun interpret(input: String, followUp: Care.Missing?): Care? {
         if (input.isBlank() || input.length > 300) return null
         val request = generateContentRequest(TextPart(prompt(input, followUp))) {
             temperature = 0.1f

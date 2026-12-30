@@ -172,6 +172,10 @@ fn each_os_adds_only_its_own_settings() {
             rt.find_by_role("button", name).unwrap();
         }
         assert_eq!(
+            rt.find_by_role("button", "Gemini Nano").is_ok(),
+            os == Os::Android && cfg!(feature = "android-voice")
+        );
+        assert_eq!(
             rt.find_by_role("button", "Reminders").is_ok(),
             matches!(os, Os::Ios | Os::Android)
         );

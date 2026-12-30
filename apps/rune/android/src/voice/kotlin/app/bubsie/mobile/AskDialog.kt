@@ -2,16 +2,10 @@ package app.bubsie.mobile
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Dialog
 import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -19,8 +13,6 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import androidx.core.view.isVisible
 import com.google.mlkit.genai.common.GenAiException
 import kotlinx.coroutines.CancellationException
@@ -31,7 +23,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.roundToInt
 
 @SuppressLint("SetTextI18n")
 internal class AskDialog(
@@ -39,30 +30,16 @@ internal class AskDialog(
     private val app: VoiceApplication,
     private val target: Selection,
     closed: () -> Unit,
-) : Dialog(host) {
+) : VoiceDialog(host, target.night, "Ask Bubsie") {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val speech = Speech(host)
-    private val nano = lazy { Nano() }
     private var operation: Job? = null
     private var busy = false
     private var saving = false
     private var requestingMic = false
-    private var model: Nano.Status? = null
     private var change: Proposal? = null
     private var followUp: Care.Missing? = null
     private var captured = target
-    private val dark = target.night || (host.resources.configuration.uiMode and
-        Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
-    private val colors = if (dark) WidgetCore.design.dark else WidgetCore.design.light
-    private val font = Typeface.createFromAsset(host.assets, "fonts/PlusJakartaSans.ttf")
-    private val body = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(18), dp(20), dp(12))
-    }
-    private val scroll = ScrollView(context).apply { addView(body) }
-    private val title = label("Ask Bubsie", 30, colors.text).apply {
-        typeface = Typeface.createFromAsset(host.assets, "fonts/InstrumentSerif-Regular.ttf")
-    }
     private val answer = label("", 17, colors.text).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -88,7 +65,10 @@ internal class AskDialog(
     private val confirm = button("Confirm", true) { confirm() }.apply { filterTouchesWhenObscured = true }
     private val cancel = button("Cancel") { reset() }
     private val status = label("Checking Gemini Nano…")
-    private val retry = button("Check again") { checkModel(model == Nano.Status.DOWNLOADABLE) }
+    private val settings = button("Gemini Nano settings") {
+        speech.cancel()
+        host.openNanoSettings()
+    }
     private val spoken = option("Speak replies") { on ->
         speech.enable(on) { ready ->
             if (!ready) {
@@ -106,17 +86,10 @@ internal class AskDialog(
     }
 
     init {
-        setTitle("Ask Bubsie")
         window?.apply {
             addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            setBackgroundDrawable(rounded(colors.surface, 24))
         }
-        body.addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(button("Close") { dismiss() })
-        })
         body.addView(label("For ${target.baby}  ·  Recent logs", 15))
         answer.text = "Try “When was the last feed?” or “Log a 90 ml bottle.” Leave out names."
         body.addView(answer, spaced(14))
@@ -124,7 +97,7 @@ internal class AskDialog(
         body.addView(pair(mic, send), spaced(6))
         body.addView(pair(cancel, confirm), spaced(4))
         body.addView(status, spaced(8))
-        body.addView(retry)
+        body.addView(settings, spaced(6))
         body.addView(spoken)
         if (target.night) {
             spoken.text = "Night mode · replies are silent"
@@ -136,47 +109,24 @@ internal class AskDialog(
             body.addView(label("Permitted Android assistants can read ${target.baby}’s care summaries and suggest changes. Review every change here."))
             body.addView(tests, spaced(8))
         } else body.addView(label("AppFunctions needs Android 16 or later."))
-        setContentView(scroll)
         setOnDismissListener {
             scope.cancel()
             speech.close()
-            if (nano.isInitialized()) nano.value.close()
             input.text.clear()
             closed()
         }
         setOnShowListener {
-            window?.setLayout(minOf(dp(440), host.resources.displayMetrics.widthPixels - dp(32)), -2)
             render()
             offer()
-            checkModel(false)
+            app.nano.observe(scope) { model ->
+                status.text = when (model) {
+                    is NanoState.Ready -> if (speech.available) "Gemini Nano is ready on this phone."
+                        else "Type a request. On-device speech is unavailable."
+                    else -> model.description(context)
+                }
+                render()
+            }
         }
-    }
-
-    private fun dp(size: Int) = (size * host.resources.displayMetrics.density).roundToInt()
-    private fun spaced(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
-    private fun rounded(fill: Int, radius: Int = 14) = GradientDrawable().apply {
-        setColor(fill)
-        cornerRadius = dp(radius).toFloat()
-    }
-
-    private fun label(message: String, size: Int = 14, color: Int = colors.muted) = TextView(context).apply {
-        typeface = font
-        textSize = size.toFloat()
-        text = message
-        setTextColor(color)
-        setLineSpacing(dp(2).toFloat(), 1f)
-    }
-
-    private fun button(name: String, primary: Boolean = false, click: () -> Unit) = Button(context).apply {
-        text = name
-        isAllCaps = false
-        typeface = font
-        textSize = 15f
-        minHeight = dp(48)
-        setPadding(dp(10), 0, dp(10), 0)
-        setTextColor(if (primary && !dark) colors.onPrimary else colors.text)
-        background = rounded(if (primary && !dark) colors.primary else if (primary) colors.line else colors.raised)
-        setOnClickListener { click() }
     }
 
     private fun option(name: String, click: (Boolean) -> Unit) = CheckBox(context).apply {
@@ -201,16 +151,15 @@ internal class AskDialog(
     private fun render() {
         val listening = speech.listening
         val idle = !busy && !listening && !requestingMic && change == null
-        val ready = idle && model == Nano.Status.READY
-        input.isEnabled = idle
+        val ready = idle && app.nano.current is NanoState.Ready
+        input.isEnabled = ready
         send.available(ready)
         mic.text = if (listening) "Stop" else "Speak"
         mic.available(listening || (ready && speech.available))
         confirm.isVisible = change != null
         confirm.available(!busy)
         cancel.isVisible = !saving && (!idle || followUp != null)
-        retry.isVisible = idle && model != Nano.Status.READY && model != null
-        retry.text = if (model == Nano.Status.DOWNLOADABLE) "Download Gemini Nano" else "Check again"
+        settings.isVisible = idle && followUp == null
         connected.isEnabled = idle
         tests.isVisible = connected.isChecked && idle
         finishSleep.isVisible = app.selection?.sleepActive == true
@@ -225,37 +174,6 @@ internal class AskDialog(
     private fun spokenUnavailable() {
         spoken.isChecked = false
         message("Install an offline English text-to-speech voice to hear replies.")
-    }
-
-    private fun checkModel(download: Boolean) {
-        model = null
-        status.text = if (download) "Downloading Gemini Nano…" else "Checking Gemini Nano…"
-        render()
-        scope.launch {
-            try {
-                if (download) nano.value.download { status.text = it }
-                model = withTimeoutOrNull(15_000) { nano.value.status() } ?: Nano.Status.UNAVAILABLE
-                status.text = when (model) {
-                    Nano.Status.READY -> {
-                        val name = nano.value.name?.let { " ($it)" }.orEmpty()
-                        "Gemini Nano$name is ready on this phone." +
-                            if (speech.available) "" else " Type a request. On-device speech is unavailable."
-                    }
-                    Nano.Status.DOWNLOADABLE -> "Gemini Nano needs a download from Google. Use Wi-Fi."
-                    Nano.Status.DOWNLOADING -> "Android is downloading Gemini Nano."
-                    else -> "Gemini Nano isn’t available. Check AICore and system updates."
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: GenAiException) {
-                model = Nano.Status.UNAVAILABLE
-                status.text = e.guidance()
-            } catch (_: Exception) {
-                model = Nano.Status.UNAVAILABLE
-                status.text = "Couldn’t reach AICore. Check your network and system updates."
-            }
-            render()
-        }
     }
 
     private fun start(block: suspend () -> Unit) {
@@ -330,14 +248,14 @@ internal class AskDialog(
     }
 
     private fun ask(fromSpeech: Boolean = false) {
-        if (model != Nano.Status.READY || busy || speech.listening || change != null) return
+        if (app.nano.current !is NanoState.Ready || busy || speech.listening || change != null) return
         val text = input.text.toString().trim()
         if (text.isBlank()) return message("Type a request or tap Speak.")
         if (text.length > 300) return message("Keep the request under 300 characters.")
         if (followUp == null && !fromSpeech) captured = app.selection ?: return
         start {
             message("Interpreting on this phone…")
-            val request = withTimeoutOrNull(30_000) { nano.value.interpret(text, followUp) }
+            val request = withTimeoutOrNull(30_000) { app.nano.interpret(text, followUp) }
             if (!app.permitted(captured)) return@start dismiss()
             when (request) {
                 null -> message("I couldn’t match one request. Try again without names, or use the log.")

@@ -28,6 +28,7 @@ import java.util.concurrent.Executor
 
 internal interface VoiceHost {
     fun show(activity: BubsieActivity)
+    fun nanoSettings(activity: BubsieActivity): Dialog
     fun pause(activity: BubsieActivity, stopped: Boolean)
     fun microphoneResult(activity: BubsieActivity, granted: Boolean)
     fun update(snapshot: org.json.JSONObject?)
@@ -36,6 +37,16 @@ internal interface VoiceHost {
 
 class BubsieActivity : RuneActivity() {
     private val voice get() = application as? VoiceHost
+    private var modelDialog: Dialog? = null
+
+    @Suppress("unused")
+    fun openNanoSettings() = runOnUiThread {
+        if (isFinishing || isDestroyed || modelDialog?.isShowing == true) return@runOnUiThread
+        modelDialog = voice?.nanoSettings(this)?.also { dialog ->
+            dialog.setOnDismissListener { if (modelDialog === dialog) modelDialog = null }
+            dialog.show()
+        }
+    }
 
     @Suppress("unused")
     fun openAsk() = runOnUiThread {
@@ -100,6 +111,7 @@ class BubsieActivity : RuneActivity() {
 
     override fun onDestroy() {
         picker?.dismiss()
+        modelDialog?.dismiss()
         voice?.pause(this, true)
         pending?.cancel()
         suggestion?.let {

@@ -1,5 +1,20 @@
 # @bubsie/web
 
+## 0.8.0
+
+### Minor Changes
+
+- 74e8f7a: Settings is now a short list that opens separate pages for your account,
+  family, preferences and stations. In the Android app, **Timer notifications**
+  chooses which running timers appear and whether the lock screen shows their
+  details. On iOS 17 or later, **Live Activities** chooses which timers appear
+  on the Lock Screen and Dynamic Island.
+
+### Patch Changes
+
+- d73bc0e: Choose entry dates and times, birthdays and measurement dates with your
+  device’s built-in pickers. Cancelling keeps your draft and relative time.
+
 ## 0.7.0
 
 ### Minor Changes

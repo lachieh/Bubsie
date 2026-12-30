@@ -16,6 +16,7 @@ internal object TimerLayout {
     private const val STACKED_FROM = 84f
     private const val FLAT_FROM = 120f
     private const val WORDS_FROM = 56f
+    private const val LABELLED_FROM = 48f
     private const val READABLE_CLOCK = 20f
     private const val TALLEST_FLAT_CLOCK = 28f
     private const val STATE_WORD = 48f
@@ -28,6 +29,7 @@ internal object TimerLayout {
         val flat = unpadded.height < STACKED_FROM && unpadded.width >= FLAT_FROM
         val tiny = !flat && unpadded.height < STACKED_FROM
         val compact = !flat && height < STACKED_FROM
+        val labelled = !tiny && unpadded.height >= LABELLED_FROM
         val named = unpadded.width >= 84
         val slim = unpadded.width < WORDS_FROM
         val wide = flat && unpadded.width >= 180
@@ -56,7 +58,7 @@ internal object TimerLayout {
             else -> if (resizes) min(42f, height - 52) else 42f
         }
         private val besideClock get() = when {
-            flat -> 12f + 15
+            flat -> 12f + if (labelled) 15 else 0
             tiny -> 10 + done
             compact -> 10 + 16 + done
             else -> 12 + 16 + done
@@ -70,7 +72,7 @@ internal object TimerLayout {
         fun keepsWhatFits(roomier: Plan, clocks: List<Float>) =
             aboveDone >= min(roomier.aboveDone, if (flat && !resizes) TALLEST_FLAT_CLOCK else READABLE_CLOCK) &&
                 (!flat || stateRoom >= min(roomier.stateRoom, STATE_WORD)) &&
-                clocks.none { it <= roomier.clockWidth && it > clockWidth }
+                clocks.none { it - ROUNDING < roomier.clockWidth && it + ROUNDING > clockWidth }
     }
 
     fun plan(

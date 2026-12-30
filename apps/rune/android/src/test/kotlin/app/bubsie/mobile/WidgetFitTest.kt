@@ -3,6 +3,7 @@ package app.bubsie.mobile
 import android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
 import android.content.Context
 import android.graphics.Rect
+import android.os.Build
 import android.util.SizeF
 import android.view.View
 import android.view.View.MeasureSpec
@@ -41,7 +42,7 @@ class WidgetFitTest {
         State(mapOf("sleep" to timer("1:24:05")), listOf(tap("feed", Op.START, false), tap("sleep", Op.FINISH, false), tap("diaper", Op.START, false))),
     )
     private val pixelLauncherSizes = listOf(396 to 117, 293 to 117, 190 to 117, 190 to 248, 349 to 97, 276 to 97, 203 to 97, 203 to 209, 130 to 97, 130 to 209)
-    private val sizes = pixelLauncherSizes + listOf(380 to 97, 276 to 84, 240 to 97, 182 to 248, 130 to 64, 90 to 97)
+    private val sizes = pixelLauncherSizes + listOf(140 to 97, 380 to 97, 276 to 84, 240 to 97, 182 to 248, 130 to 64, 90 to 97)
 
     private fun timer(time: String, paused: Boolean = false): JSONObject {
         val seconds = time.split(':').fold(0L) { total, part -> total * 60 + part.toLong() }
@@ -116,9 +117,10 @@ class WidgetFitTest {
 
     @Test fun aBackdropKeepsEveryBlobClockAndWordThatFitsWithoutIt() {
         val lost = mutableListOf<String>()
-        for ((dpi, text) in listOf(420 to 1f, 450 to 1f, 480 to 1.15f, 560 to 1.3f)) {
+        for ((dpi, text, bolder) in listOf(Triple(420, 1f, 0), Triple(450, 1f, 0), Triple(480, 1f, 300), Triple(480, 1.15f, 0), Triple(560, 1.3f, 0))) {
             RuntimeEnvironment.setQualifiers("${dpi}dpi")
             RuntimeEnvironment.setFontScale(text)
+            if (Build.VERSION.SDK_INT >= 31) context.resources.configuration.fontWeightAdjustment = bolder
             for ((width, height) in sizes) for (name in listOf(false, true)) {
                 val size = SizeF(width.toFloat(), height.toFloat())
                 for ((widget, states) in listOf(stats to listOf(quiet), starter to busy + quiet)) for ((i, state) in states.withIndex()) {
@@ -126,7 +128,7 @@ class WidgetFitTest {
                     val panels = listOf(false, true).map { lay(widget, size, Style(it, name), state) }
                     val (plain, backed) = panels.map(::partsSeenWhole)
                     val less = plain.filter { (part, count) -> (backed[part] ?: 0) < count }
-                    val at = "${widget.javaClass.simpleName} $size name=$name state=$i ${dpi}dpi text=$text"
+                    val at = "${widget.javaClass.simpleName} $size name=$name state=$i ${dpi}dpi text=$text bolder=$bolder"
                     if (less.isNotEmpty()) lost += "$at: $less became ${less.mapValues { backed[it.key] ?: 0 }}"
                     val (full, shown) = panels.map(::labelWidths)
                     if (full.zip(shown).any { (whole, part) -> part < whole * .88f }) lost += "$at: labels $full became $shown"

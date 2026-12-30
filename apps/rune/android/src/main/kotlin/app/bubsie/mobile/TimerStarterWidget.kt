@@ -3,6 +3,7 @@ package app.bubsie.mobile
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -10,7 +11,6 @@ import android.os.SystemClock
 import android.text.TextPaint
 import android.text.format.DateFormat
 import android.text.format.DateUtils
-import android.util.DisplayMetrics
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
@@ -37,18 +37,25 @@ internal class TimerStarterWidget : HomeWidget() {
         fun plan(padding: Float) =
             TimerLayout.plan(space.width - 2 * padding, space.height - 2 * padding, view.actions.size, padding = padding)
         val unpadded = plan(0f)
-        val clocks = clockWidths(context.resources.displayMetrics)
-        return paddings.first { plan(it).keepsWhatFits(unpadded, clocks) }
+        val clocks = clockWidths(context)
+        return paddings.find { plan(it).keepsWhatFits(unpadded, clocks) } ?: 0f
     }
 
-    // Android puts digits on whole pixels, so a clock can be wider than its font says.
-    private fun clockWidths(metrics: DisplayMetrics): List<Float> {
+    // Android puts digits on whole pixels and thickens them for Bold text, so a clock can be wider than its font says.
+    private fun clockWidths(context: Context): List<Float> {
+        val metrics = context.resources.displayMetrics
         val paint = TextPaint().apply {
             typeface = Typeface.SANS_SERIF
+            if (Build.VERSION.SDK_INT >= 31) {
+                val bolder = context.resources.configuration.fontWeightAdjustment
+                if (bolder != Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) {
+                    typeface = Typeface.create(typeface, (typeface.weight + bolder).coerceIn(1, 1000), false)
+                }
+            }
             fontFeatureSettings = "tnum"
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TimerLayout.SMALLEST_CLOCK, metrics).roundToInt().toFloat()
         }
-        return listOf("00:00", "0:00:00", "00:00:00").map { (paint.measureText(it) + 1) / metrics.density }
+        return listOf("00:00", "0:00:00", "00:00:00").map { paint.measureText(it) / metrics.density }
     }
 
     override fun build(frame: Frame, id: Int) = build(frame, taps(frame.context))
@@ -127,8 +134,8 @@ internal class TimerStarterWidget : HomeWidget() {
         }
         val state = states.first()
         card.setContentDescription(R.id.card, if (face is Face.Running && !back) state else "${action.name}, $state")
-        card.setViewVisibility(R.id.state, if (plan.tiny) View.GONE else View.VISIBLE)
-        if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
+        card.setViewVisibility(R.id.state, if (plan.labelled) View.VISIBLE else View.GONE)
+        if (plan.labelled) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
         if (plan.wide) frame.image(card, R.id.icon) { painter.icon(action.kind, 20f, it.ink(action.kind)) }
         if (Build.VERSION.SDK_INT >= 31) {
             if (plan.flat) card.setViewLayoutHeight(R.id.clock_area, plan.flatClock, TypedValue.COMPLEX_UNIT_DIP)

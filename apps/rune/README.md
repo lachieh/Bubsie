@@ -249,10 +249,12 @@ The layout tests compare every size with
 [widget-mockup.txt](android/src/test/resources/widget-mockup.txt), which
 holds the approved design's own answers.
 [WidgetFitTest.kt](android/src/test/kotlin/app/bubsie/mobile/WidgetFitTest.kt)
-draws both widgets at real home screen sizes and fails if the backdrop hides
-or cuts off a blob, clock or word that fits without it. The device tests check
-privacy, spacing and touch targets, and that the widget picker's pictures match
-the widgets. With an emulator or phone connected, run
+draws both widgets at real home screen sizes. It fails if the backdrop hides or
+cuts off a blob, its "ago" line, or any part of a timer card that fits without
+it. A blob may still lose its last line, such as "4 oz · Bottle", to the
+padding. The device tests check privacy, spacing and touch targets, and that
+the widget picker's pictures match the widgets. With an emulator or phone
+connected, run
 
 ```sh
 cd apps/rune/android

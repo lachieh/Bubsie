@@ -102,6 +102,14 @@ class WidgetLayoutTest {
         }
     }
 
+    @Test fun aSideBySideCardDropsItsLabelBeforeItsClockGetsTooSmallToRead() {
+        for (height in 28..83) {
+            val plan = TimerLayout.plan(396f, height.toFloat(), 3, resizes = true)
+            assertEquals("$height", height >= 48, plan.labelled)
+            assertTrue("$height ${plan.flatClock}", plan.flatClock >= min(20f, height - 13f))
+        }
+    }
+
     @Test fun aLoggedCardHasRoomForItsWordAboveUndo() {
         for (width in 114..420 step 10) for (height in 56..400) for (resizes in listOf(false, true)) {
             val plan = TimerLayout.plan(width.toFloat(), height.toFloat(), 3, resizes = resizes)

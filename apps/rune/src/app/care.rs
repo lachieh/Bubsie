@@ -8,6 +8,15 @@ use crate::{
     model::{Details, Event, Feed, Id, Kind, Preferences, Side, duration},
 };
 
+fn toggle(kinds: &mut Vec<Kind>, kind: Kind, order: &[Kind]) {
+    if kinds.contains(&kind) {
+        kinds.retain(|k| *k != kind);
+    } else {
+        kinds.push(kind);
+        kinds.sort_by_key(|kind| order.iter().position(|k| k == kind));
+    }
+}
+
 impl State {
     pub fn preferences(&mut self, change: impl FnOnce(&mut Preferences)) {
         change(&mut self.journal.prefs);
@@ -15,15 +24,13 @@ impl State {
     }
 
     pub fn toggle_action(&mut self, kind: Kind) {
-        let actions = &mut self.journal.prefs.actions;
-        if actions.contains(&kind) {
-            actions.retain(|k| *k != kind);
-        } else {
-            actions.push(kind);
-            actions.sort_by_key(|kind| Kind::ALL.iter().position(|k| k == kind));
-        }
         self.error = None;
-        self.persist();
+        self.preferences(|p| toggle(&mut p.actions, kind, &Kind::ALL));
+    }
+
+    pub fn toggle_timer(&mut self, kind: Kind) {
+        self.error = None;
+        self.preferences(|p| toggle(&mut p.timers, kind, &Kind::TIMED));
     }
 
     pub fn baby_form(&mut self, id: Option<Id>) {

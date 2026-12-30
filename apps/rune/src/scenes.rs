@@ -2,11 +2,12 @@
 use chrono::{Days, Local, TimeDelta, TimeZone};
 
 use crate::{
-    app::{Confirm, History, Page, Period, State},
+    app::{Confirm, History, Page, Period, Setting, State},
     model::{
         Baby, Details, Event, Feed, Household, Id, Kind, Measurement, Profile, Side, Theme, User,
         midnight,
     },
+    platform::Os,
     reports::sunday,
 };
 
@@ -173,14 +174,41 @@ pub const SCENES: &[Scene] = &[
         s.journal.growth.clear();
         s.open(Page::Settings);
     }),
+    ("settings-android", |s| on(s, Os::Android, None)),
+    ("settings-ios", |s| on(s, Os::Ios, None)),
+    ("account", |s| {
+        on(s, Os::Desktop, Some(Setting::Account));
+    }),
+    ("family", |s| on(s, Os::Desktop, Some(Setting::Family))),
+    ("preferences", |s| {
+        on(s, Os::Desktop, Some(Setting::Preferences));
+    }),
+    ("stations", |s| on(s, Os::Desktop, Some(Setting::Stations))),
+    ("about", |s| on(s, Os::Desktop, Some(Setting::About))),
+    ("timer-notifications", |s| {
+        on(s, Os::Android, Some(Setting::TimerNotifications));
+    }),
+    ("timer-notifications-blocked", |s| {
+        on(s, Os::Android, Some(Setting::TimerNotifications));
+        s.timers_allowed = Some(false);
+    }),
+    ("live-activities", |s| {
+        on(s, Os::Ios, Some(Setting::LiveActivities));
+    }),
+    ("live-activities-off", |s| {
+        on(s, Os::Ios, Some(Setting::LiveActivities));
+        s.timers_allowed = Some(false);
+    }),
     ("sign-out", |s| {
         today(s);
         s.open(Page::Settings);
+        s.open(Page::Setting(Setting::Account));
         s.open(Page::Confirm(Confirm::SignOut));
     }),
     ("passkeys", |s| {
         today(s);
         s.open(Page::Settings);
+        s.open(Page::Setting(Setting::Account));
         s.open(Page::Passkeys);
         s.passkeys = Some(vec![]);
     }),
@@ -227,6 +255,17 @@ pub const SCENES: &[Scene] = &[
         s.journal.recent.values_mut().for_each(Vec::clear);
     }),
 ];
+
+/// Settings as one OS shows it, whatever this build runs on.
+pub fn on(s: &mut State, os: Os, page: Option<Setting>) {
+    today(s);
+    s.os = os;
+    s.timers_allowed = Some(true);
+    s.open(Page::Settings);
+    if let Some(page) = page {
+        s.open(Page::Setting(page));
+    }
+}
 
 fn setup(s: &mut State) {
     s.page = Page::Family;

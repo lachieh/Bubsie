@@ -4,17 +4,70 @@ use crate::engine::{Inbox, Notice};
 #[allow(unsafe_code)]
 mod android;
 #[cfg(target_os = "android")]
-pub use android::{clear_widget, connect_controls, exchange_widget, passkey, publish_controls};
+pub use android::{
+    clear_widget, connect_controls, exchange_widget, open_settings, passkey, publish_controls,
+};
 #[cfg(target_os = "ios")]
 #[allow(unsafe_code)]
 mod ios;
 #[cfg(target_os = "ios")]
-pub use ios::{exclude_journal_from_backup, passkey};
+pub use ios::{exclude_journal_from_backup, open_settings, passkey};
 
 const CANCELLED: &str = "Passkey cancelled or unavailable. Try again or use an email link.";
 
 #[cfg(target_arch = "wasm32")]
-pub use crate::browser::{Autofill, chime};
+pub use crate::browser::{Autofill, chime, install, installation};
+
+/// Settings asks this at run time instead of using `cfg`, so one machine can
+/// compile, test and preview what every OS adds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Os {
+    Ios,
+    Android,
+    Browser,
+    Desktop,
+}
+
+impl Os {
+    pub const CURRENT: Self = if cfg!(target_os = "ios") {
+        Self::Ios
+    } else if cfg!(target_os = "android") {
+        Self::Android
+    } else if cfg!(target_arch = "wasm32") {
+        Self::Browser
+    } else {
+        Self::Desktop
+    };
+}
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+static TIMERS_ALLOWED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+// The host can answer before Rune is ready for a notice, so Rune reads it.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn set_timers_allowed(allowed: bool) {
+    if let Ok(mut slot) = TIMERS_ALLOWED.lock() {
+        *slot = Some(allowed);
+    }
+}
+
+#[cfg(all(any(target_os = "ios", target_os = "android"), not(test)))]
+pub fn timers_allowed() -> Option<bool> {
+    TIMERS_ALLOWED.lock().ok().and_then(|slot| *slot)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub fn open_settings() -> Option<()> {
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn installation() -> String {
+    String::new()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn install() {}
 
 #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
 pub fn next_prompt() -> i64 {

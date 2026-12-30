@@ -9,13 +9,19 @@ import os
     let timers: [CareTimer.ContentState]
     let preserve: Set<String>
     let edited: Set<String>
+    let kinds: Set<String>
   }
-  private var latest = Snapshot(timers: [], preserve: [], edited: [])
+  private var latest = Snapshot(timers: [], preserve: [], edited: [], kinds: [])
   private var syncing = false
   private var revision = 0
   private init() {
     NotificationCenter.default.addObserver(
       self, selector: #selector(sync), name: UIApplication.didBecomeActiveNotification, object: nil)
+    Task {
+      for await allowed in ActivityAuthorizationInfo().activityEnablementUpdates {
+        bubsie_timers_allowed(allowed)
+      }
+    }
   }
   func receive(_ json: String) {
     guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: Data(json.utf8)) else {
@@ -25,6 +31,7 @@ import os
     sync()
   }
   @objc private func sync() {
+    bubsie_timers_allowed(ActivityAuthorizationInfo().areActivitiesEnabled)
     revision += 1
     guard !syncing else { return }
     syncing = true
@@ -37,6 +44,7 @@ import os
         where !latest.timers.contains(where: { $0.id == activity.attributes.event }) {
           guard current == revision else { break }
           if let scope = activity.content.state.scope, latest.preserve.contains(scope),
+            latest.kinds.contains(activity.content.state.kind),
             !latest.edited.contains(activity.attributes.event)
           {
             continue

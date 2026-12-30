@@ -7,6 +7,12 @@ import UIKit
 @_cdecl("install_shortcuts")
 func installShortcuts() {
   Replay.register()
+  bubsie_register_settings {
+    Task { @MainActor in
+      guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+      await UIApplication.shared.open(url)
+    }
+  }
   bubsie_register { id, pointer in
     guard let pointer else { return }
     let text = String(cString: pointer)

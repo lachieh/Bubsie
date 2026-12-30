@@ -28,8 +28,8 @@ after testing, sign out and tap **Advanced → Use default**.
    that the entry appears exactly once.
 4. Try recording a pumping session and adding a measurement in **Growth**.
    If you have a second device, try finishing a timer there.
-5. Open **Settings → Privacy policy**. With a disposable test account,
-   choose **Delete account**, enter the code from your email and tap
+5. Open **Settings → About Bubsie → Privacy policy**. With a disposable test
+   account, choose **Settings → Account → Delete account**, enter the code from your email and tap
    **Review deletion**. Try **Cancel** first. Confirm only if you want to
    permanently delete the account and its entries.
 
@@ -50,11 +50,12 @@ For a new account, choose **Let’s get started**, enter a fictional name,
 choose a **Birthday** and tap **Start tracking**. On **Home**, tap
 **Diaper** to create an entry. Tap its row under **Last 24 Hours**, select
 **Soiled** in the **Edit entry** sheet and tap **Save**. A second device
-is optional. To try station mode on the same device, open **Settings** and
-select **Use this device as a station**.
+is optional. To try station mode on the same device, open
+**Settings → Stations** and select **Use this device as a station**.
 
-The privacy policy is available before sign-in and in **Settings**.
-To delete the review account, open **Settings → Delete account** and
+The privacy policy is available before sign-in and in
+**Settings → About Bubsie**. To delete the review account, open
+**Settings → Account → Delete account** and
 request a code. Enter the eight digits sent to the review mailbox within
 15 minutes. Tap **Review deletion** and then **Permanently delete account**.
 Signing in again by email will create a new, empty account.

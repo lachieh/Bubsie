@@ -30,28 +30,6 @@ pub fn policy_link(p: Paint) -> El {
         .on_press(|s: &mut State| s.open(Page::Privacy))
 }
 
-pub fn account_links(p: Paint) -> El {
-    rune::col()
-        .w_full()
-        .px(16.)
-        .radius(12.)
-        .fill(p.colors.get("neutral-50"))
-        .child(policy_link(p).w_full().justify_start().px(0.))
-        .child(p.rule())
-        .child(
-            p.button("delete-account", "Delete account")
-                .w_full()
-                .justify_start()
-                .child(
-                    p.label("Delete account", 14., 500., p.danger)
-                        .shrink()
-                        .wrap()
-                        .a11y_hidden(),
-                )
-                .on_press(|s: &mut State| s.open(Page::DeleteAccount)),
-        )
-}
-
 fn policy(p: Paint) -> El {
     let mut page = stack()
         .child(p.title("Privacy policy"))

@@ -26,6 +26,7 @@ impl Request {
                 | Self::DeleteAccount(_)
                 | Self::SaveServer(_)
                 | Self::Verify(_)
+                | Self::VerifyCode { .. }
                 | Self::FinishPairing(_)
                 | Self::FinishPasskey {
                     register: false,
@@ -421,7 +422,7 @@ impl State {
                 if self
                     .last_link
                     .as_ref()
-                    .is_some_and(|(_, end)| *end > previous) =>
+                    .is_some_and(|sent| sent.resend_at() > previous) =>
             {
                 Some(1)
             }
@@ -821,7 +822,7 @@ impl State {
                 self.web = owner.server.web.clone();
                 self.owner = Some(owner);
                 #[cfg(target_arch = "wasm32")]
-                self.resume_browser_link(matches!(request, R::Verify(_)));
+                self.resume_browser_link(matches!(request, R::Verify(_) | R::VerifyCode { .. }));
                 self.journal = local.journal;
                 self.wake_replay();
                 #[cfg(not(target_arch = "wasm32"))]
@@ -832,6 +833,8 @@ impl State {
                 self.pairing = None;
                 self.requests.clear();
                 self.fields = Default::default();
+                self.last_link = None;
+                self.app_link_token = None;
                 self.root(Page::Loading);
                 if let Some(profile) = self.journal.profile.clone() {
                     self.show_profile(profile);
@@ -840,9 +843,21 @@ impl State {
                 }
                 self.refresh();
             }
+            Reply::SignInEmail(mail) => {
+                if matches!(request, R::Restore) {
+                    self.web = mail.web.clone();
+                    self.root(Page::Login);
+                }
+                self.email_sent(mail);
+                if let Some(link) = self.pending_link.take() {
+                    self.open_link(&link);
+                }
+            }
             Reply::ServerSaved(web) => {
                 if web != self.web {
                     self.last_link = None;
+                    self.app_link_token = None;
+                    self.fields.set("sign-in-code", "");
                     self.join = None;
                     self.approve = None;
                     self.destination = None;
@@ -1107,17 +1122,6 @@ impl State {
                     self.open(Page::DeletionCode);
                 }
             }
-            SendLink(email) => {
-                #[cfg(target_arch = "wasm32")]
-                let _ = crate::browser::share_destination(&email);
-                self.fields.set("email", &email);
-                self.last_link = Some((email, self.now + TimeDelta::seconds(30)));
-                if self.page != Page::Mail {
-                    self.open(Page::Mail);
-                } else {
-                    self.toast("Another link is on its way", None);
-                }
-            }
             Archive(id, _, confirmed) => {
                 self.fields.set("archive-name", "");
                 self.root(Page::Loading);
@@ -1234,6 +1238,13 @@ impl State {
             Request::RegisterStation { .. } => self.transfer = None,
             #[cfg(not(target_arch = "wasm32"))]
             Request::MoveStation { .. } => self.transfer = None,
+            Request::VerifyCode { .. } if !error.is_outage() => {
+                self.fields.set("sign-in-code", "");
+            }
+            Request::Verify(_) if self.page == Page::AppLink && !error.is_outage() => {
+                self.app_link_token = None;
+                self.root(Page::Login);
+            }
             Request::DeleteAccount(_) => {
                 self.back();
                 self.fields.set("deletion", "");

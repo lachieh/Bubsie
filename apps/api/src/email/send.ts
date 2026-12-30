@@ -35,20 +35,50 @@ export const sendDeletionCode = async (email: string, code: string) => {
 
 export const sendMagicLinkEmail = async (
   email: string,
-  token: string
+  token: string,
+  challenge?: { code: string; native: boolean }
 ): Promise<void> => {
-  const link = verificationLink(token);
-
+  // Only the app receives the fragment. Proxies and the web server see no token.
+  const url = new URL(
+    challenge?.native ? "/auth/verify" : "/auth/verify/web",
+    config.webUrl
+  );
+  url.hash = new URLSearchParams({ token }).toString();
+  const link = challenge ? url.href : verificationLink(token);
+  const action = challenge?.native
+    ? "Open Bubsie and sign in"
+    : "Sign in to Bubsie";
+  const instruction = challenge?.native
+    ? "If the link opens in a browser, return to the Bubsie app and enter this sign-in code."
+    : "Or enter this sign-in code where you requested it.";
+  const expiry = challenge
+    ? "Use the link or the code once within 15 minutes."
+    : "This link works once and expires in 15 minutes.";
+  const warning =
+    "If you didn’t request this email, you can ignore it. Never share your sign-in details.";
   await transport.sendMail({
     from: config.smtpFrom,
     html: `
-      <h2>Sign in to Bubsie</h2>
-      <p>Click the link below to sign in:</p>
-      <p><a href="${link}">Sign in to Bubsie</a></p>
-      <p>This link expires in 15 minutes.</p>
+      <div style="max-width:420px;margin:24px auto;padding:24px;font:16px/1.5 system-ui,sans-serif;color:#302f29">
+        <h2 style="margin:0 0 24px;font:32px Georgia,serif">Bubsie</h2>
+        <a href="${link}" style="display:inline-block;background:#425c41;color:#fff;text-decoration:none;font-weight:600;padding:14px 24px;border-radius:12px">${action}</a>
+        ${
+          challenge
+            ? `<p style="margin:24px 0 8px">${instruction}</p>
+        <strong style="font:600 32px monospace;letter-spacing:4px">${challenge.code}</strong>`
+            : ""
+        }
+        <p>${expiry}</p>
+        <p style="font-size:14px;color:#615e55">${warning}</p>
+      </div>
     `,
     subject: "Sign in to Bubsie",
-    text: `Click this link to sign in: ${link}\n\nThis link expires in 15 minutes.`,
+    text: [
+      `${action}: ${link}`,
+      ...(challenge ? [instruction, challenge.code] : []),
+      expiry,
+      warning,
+    ].join("\n\n"),
     to: email,
   });
 };

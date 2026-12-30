@@ -5,6 +5,24 @@ const getConfig = vi.hoisted(() => vi.fn());
 vi.mock(import("@/lib/env"), () => ({ getConfig }));
 
 describe("native app associations", () => {
+  it("publishes a single Android target for all configured Play signers", async () => {
+    const certificates = ["aa", "bb", "cc"].map((byte) =>
+      Array.from({ length: 32 }, () => byte).join(":")
+    );
+    getConfig.mockResolvedValue({
+      androidCertificateSha256: certificates.join(", "),
+    });
+    const response = await android();
+    await expect(response.json()).resolves.toMatchObject([
+      {
+        target: {
+          sha256_cert_fingerprints: certificates.map((value) =>
+            value.toUpperCase()
+          ),
+        },
+      },
+    ]);
+  });
   it("does not delegate login or link handling until deployment config is set", async () => {
     getConfig.mockResolvedValue({});
     const androidResponse = await android();

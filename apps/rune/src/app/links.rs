@@ -192,16 +192,35 @@ impl State {
         };
         let path = url.path().trim_end_matches('/');
         match path {
-            "/auth/verify" if value("token").is_some() => {
+            "/auth/verify" | "/auth/verify/web" => {
+                // New links keep the token out of HTTP requests. Invitations and
+                // older sign-in emails still use a query parameter.
+                let fragment = url.fragment().and_then(|f| f.strip_prefix("token="));
+                let legacy = value("token");
+                let Some(token) = fragment
+                    .or(legacy.as_deref())
+                    .and_then(|t| Id::parse_str(t).ok())
+                else {
+                    self.warn("The link is incomplete.");
+                    return;
+                };
+                if fragment.is_some()
+                    && path == "/auth/verify"
+                    && self.os == crate::platform::Os::Browser
+                {
+                    self.app_link_token = self.owner.is_none().then_some(token);
+                    if self.page != Page::AppLink {
+                        self.open(Page::AppLink);
+                    }
+                    return;
+                }
                 if self.owner.is_some() {
                     self.warn("Sign out before opening another sign-in link.");
                     return;
                 }
-                let Some(token) = value("token").and_then(|t| Id::parse_str(&t).ok()) else {
-                    self.warn("The link is incomplete.");
-                    return;
-                };
-                if let Some(join) = value("join") {
+                if fragment.is_none()
+                    && let Some(join) = value("join")
+                {
                     let Some(code) = invite_code(&join) else {
                         self.warn(
                             "This invitation is incomplete. Ask your partner for a new link.",
@@ -210,7 +229,23 @@ impl State {
                     };
                     self.join = Some(code);
                 }
-                self.submit(Request::Verify(token.to_string()));
+                let verify = Request::Verify(token.to_string());
+                // Mail can be delivered before the server finishes its reply.
+                // Keep a single tap queued even if the send later times out.
+                if self
+                    .current
+                    .iter()
+                    .chain(&self.requests)
+                    .any(|r| matches!(r, Request::SendLink(_)))
+                    && !self
+                        .requests
+                        .iter()
+                        .any(|r| matches!(r, Request::Verify(_)))
+                {
+                    self.enqueue(verify);
+                } else {
+                    self.submit(verify);
+                }
             }
             "/auth/approve" => {
                 let Some(code) = value("code").and_then(|code| device_code(&code)) else {

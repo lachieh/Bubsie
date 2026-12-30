@@ -128,7 +128,13 @@ fn screen(s: &State, p: Paint, page: Page, viewport: Viewport) -> El {
     let tab = page.tab();
     let centered = matches!(
         page,
-        Page::Login | Page::Family | Page::Join | Page::Setup | Page::Mail
+        Page::Login
+            | Page::Family
+            | Page::Join
+            | Page::Setup
+            | Page::Mail
+            | Page::PasteLink
+            | Page::AppLink
     );
     let show_back = active
         && s.can_go_back()
@@ -308,6 +314,8 @@ fn body(s: &State, p: Paint, page: Page, height: f32) -> El {
         Page::Loading
         | Page::Login
         | Page::Mail
+        | Page::PasteLink
+        | Page::AppLink
         | Page::Approve
         | Page::Device
         | Page::Redirect => account::page(s, p, height),

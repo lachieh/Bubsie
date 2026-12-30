@@ -17,6 +17,24 @@ pub const SCENES: &[Scene] = &[
         s.page = Page::Login;
         s.journal.prefs.theme = Theme::Light;
     }),
+    ("sign-in-code", |s| {
+        s.page = Page::Login;
+        s.email_sent(crate::storage::SignInEmail {
+            web: s.web.clone(),
+            email: "sam@example.test".into(),
+            request_id: Some(Id::from_u128(7)),
+            sent_at: s.now,
+        });
+    }),
+    ("app-link", |s| {
+        s.os = Os::Browser;
+        s.page = Page::Login;
+        let url = s
+            .web
+            .join(&format!("/auth/verify#token={}", Id::from_u128(8)))
+            .unwrap();
+        s.open_link(url.as_str());
+    }),
     ("advanced", |s| {
         s.page = Page::Login;
         s.journal.prefs.theme = Theme::Light;

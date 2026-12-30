@@ -20,8 +20,11 @@ Enter its web address, tap **Save server**, then close and reopen Bubsie
 before signing in. Check that the address is still there. To switch back
 after testing, sign out and tap **Advanced → Use default**.
 
-1. Sign in by email. Copy the sign-in link before opening it, paste it into
-   Bubsie and tap **Continue**. Create a family and add a baby.
+1. Choose **Continue with email**. Tap **Open Bubsie and sign in** in the
+   email on your iPhone. If it opens in a browser, return to Bubsie and
+   enter the six-digit code. On a second sign-in, close Bubsie while you
+   check your inbox, reopen it and try entering the code directly. Create
+   a family and add a baby.
 2. Log a diaper and tap **Undo**. Start a sleep timer, close and reopen the
    app, then stop it. Check the time in **History**.
 3. Go offline, log another diaper and reopen the app. Reconnect and check
@@ -35,16 +38,15 @@ after testing, sign out and tap **Advanced → Use default**.
 
 Send feedback through TestFlight. Include your device model, iOS version
 and what happened just before the issue. Omit personal details, sign-in
-links, pairing codes and account deletion codes from reports and screenshots.
+links, sign-in codes, pairing codes and deletion codes from reports and screenshots.
 
 ## Beta App Review notes
 
-Bubsie uses a single-use email link for sign-in. There is no password.
-Enter the review email address and tap **Send magic link**. In the inbox,
-press and hold the link and choose **Copy Link**. Return to Bubsie and
-paste the full URL into **Sign-in or invitation link**, then tap
-**Continue**. If you left the screen, choose **Use a link**. Links expire
-after 15 minutes. If a browser already used the link, request a fresh one.
+Bubsie uses passwordless sign-in. Enter the review email address and tap
+**Continue with email**. From the review inbox, tap **Open Bubsie and sign in**
+or enter the six-digit code in the app and tap **Sign in**. The link and
+code work once within 15 minutes. If the link opens a browser, close the
+page and use the code in Bubsie.
 
 For a new account, choose **Let’s get started**, enter a fictional name,
 choose a **Birthday** and tap **Start tracking**. On **Home**, tap
@@ -74,7 +76,9 @@ Signing in again by email will create a new, empty account.
   and that confirmation removes it.
 - Enter a monitored feedback email and a review contact’s name, phone and
   email in App Store Connect. Enter the verified privacy policy URL.
-- Provide Apple a working way to receive review sign-in links. Validate it
+- Provide Apple a working demo account and access to its dedicated review
+  inbox, or use the [review environment](../STORE-LAUNCH.md#review-access)
+  once available. Adapt the instructions above to the access provided. Validate it
   with a fresh install using a dedicated test account and fictional data.
   Supply any private access information only in App Store Connect. A saved
   magic link will expire before review.

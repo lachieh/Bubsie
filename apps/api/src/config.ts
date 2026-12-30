@@ -1,15 +1,18 @@
 import { defineConfig } from "@bubsie/standard-config";
 import { z } from "zod";
 
+const fingerprint = "(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}";
+const fingerprints = new RegExp(`^${fingerprint}(?:, *${fingerprint})*$`, "u");
+
 export default defineConfig({
   prefix: "bubsie_api",
   schema: z.object({
     androidCertificateSha256: z
       .string()
-      .regex(/^([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/)
+      .regex(fingerprints)
       .optional()
       .describe(
-        "SHA-256 fingerprint of the trusted Bubsie Android signing certificate"
+        "Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates"
       ),
     databaseUrl: z.string().describe("PostgreSQL connection string"),
     jwtSecret: z.string().min(16).describe("Secret key for signing JWTs"),

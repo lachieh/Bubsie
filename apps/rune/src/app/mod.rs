@@ -25,7 +25,7 @@ use crate::{
         midnight,
     },
     reports::{Metric, history_start, sunday},
-    storage::Owner,
+    storage::{Owner, SignInEmail},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,6 +79,8 @@ pub enum Page {
     Loading,
     Login,
     Mail,
+    PasteLink,
+    AppLink,
     Device,
     Approve,
     Redirect,
@@ -212,7 +214,8 @@ pub struct State {
     pub timers_allowed: Option<bool>,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     autofill: Option<crate::platform::Autofill>,
-    last_link: Option<(String, Instant)>,
+    last_link: Option<SignInEmail>,
+    app_link_token: Option<Id>,
     deletion_resend_at: Option<Instant>,
     pub range: Option<Period>,
     cached_ranges: VecDeque<Period>,
@@ -296,6 +299,7 @@ impl Default for State {
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
             autofill: None,
             last_link: None,
+            app_link_token: None,
             deletion_resend_at: None,
             range: None,
             cached_ranges: VecDeque::new(),
@@ -488,6 +492,16 @@ impl State {
             Page::Approve => self.approve = None,
             Page::Confirm(Confirm::ArchiveName(_)) => self.fields.set("archive-name", ""),
             Page::DeletionCode => self.fields.set("deletion", ""),
+            Page::Mail => {
+                self.fields.set("sign-in-code", "");
+                self.fields.set("link", "");
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(engine) = &self.engine {
+                    engine.remember_email(None);
+                }
+            }
+            Page::PasteLink => self.fields.set("link", ""),
+            Page::AppLink => self.app_link_token = None,
             Page::Device => {
                 self.pairing = None;
                 self.transfer = None;
@@ -648,11 +662,11 @@ impl State {
     }
 
     pub fn resend_delay(&self) -> Option<i64> {
-        let (recipient, allowed_at) = self.last_link.as_ref()?;
-        if !recipient.eq_ignore_ascii_case(self.fields.get("email")) {
+        let sent = self.last_link.as_ref()?;
+        if sent.email != self.fields.get("email").to_lowercase() {
             return None;
         }
-        let ms = (*allowed_at - self.now).num_milliseconds().max(0);
+        let ms = (sent.resend_at() - self.now).num_milliseconds().max(0);
         Some((ms + 999) / 1000)
     }
 
@@ -700,11 +714,60 @@ impl State {
         }
         if self.resend_delay().is_some_and(|seconds| seconds > 0) {
             if self.page != Page::Mail {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(engine) = &self.engine {
+                    engine.remember_email(self.last_link.as_ref());
+                }
                 self.open(Page::Mail);
             }
             return;
         }
         self.submit(Request::SendLink(email));
+    }
+
+    pub(crate) fn email_sent(&mut self, mail: SignInEmail) {
+        #[cfg(target_arch = "wasm32")]
+        let _ = crate::browser::share_destination(&mail.email);
+        self.fields.set("email", &mail.email);
+        self.fields.set("sign-in-code", "");
+        self.fields.set("link", "");
+        self.last_link = Some(mail);
+        if self.page == Page::Mail {
+            self.toast("Check your inbox for a new email", None);
+        } else {
+            self.open(Page::Mail);
+        }
+    }
+
+    pub fn sign_in_request(&self) -> Option<Id> {
+        self.last_link.as_ref()?.request_id
+    }
+
+    pub fn verify_code(&mut self) {
+        if self.page != Page::Mail || self.owner.is_some() || self.busy() {
+            return;
+        }
+        let Some(request_id) = self.sign_in_request() else {
+            return;
+        };
+        let code = self
+            .fields
+            .get("sign-in-code")
+            .replace(char::is_whitespace, "");
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+            self.warn("Enter the six digits from your sign-in email.");
+            return;
+        }
+        self.submit(Request::VerifyCode { request_id, code });
+    }
+
+    pub fn continue_in_browser(&mut self) {
+        if self.page == Page::AppLink
+            && self.owner.is_none()
+            && let Some(token) = self.app_link_token
+        {
+            self.submit(Request::Verify(token.to_string()));
+        }
     }
 
     pub fn verify_link(&mut self) {

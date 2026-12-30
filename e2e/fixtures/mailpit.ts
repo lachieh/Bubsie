@@ -62,7 +62,7 @@ export async function getMessageById(
 
 /**
  * Extract the magic link token from a Mailpit email.
- * Looks for /auth/verify?token=<uuid> in the email body.
+ * Accept old email links and the fragment used by the current app.
  */
 export async function extractMagicLinkToken(
   email: string
@@ -71,12 +71,10 @@ export async function extractMagicLinkToken(
   const detail = await getMessageById(messages[0].ID);
 
   const body = detail.HTML || detail.Text;
-  const match = body.match(/\/auth\/verify\?token=([0-9a-f-]{36})/);
+  const match = body.match(/\/auth\/verify(?:\/web)?[?#]token=([0-9a-f-]{36})/);
 
   if (!match) {
-    throw new Error(
-      `Could not find magic link token in email body:\n${body.slice(0, 500)}`
-    );
+    throw new Error("Could not find a magic link in the email");
   }
 
   return { token: match[1] };

@@ -4,5 +4,5 @@
 
 apiUrl: http://localhost:4000/graphql
 # Optional for native app links and passkeys. See apps/rune/README.md.
-# androidCertificateSha256: "32 colon-separated hexadecimal bytes"
+# androidCertificateSha256: "32 colon-separated hex bytes per fingerprint, separated by commas"
 # appleTeamId: "10-character Apple Developer Team ID"

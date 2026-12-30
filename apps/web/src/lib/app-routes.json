@@ -3,6 +3,7 @@
   "/auth/device",
   "/auth/login",
   "/auth/verify",
+  "/auth/verify/web",
   "/dashboard",
   "/dashboard/growth",
   "/dashboard/join",

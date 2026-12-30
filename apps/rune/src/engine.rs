@@ -51,11 +51,17 @@ pub struct Engine {
     notices: Receiver<Notice>,
     pub inbox: Inbox,
     #[cfg(not(target_arch = "wasm32"))]
-    jobs: Sender<Request>,
+    jobs: Sender<Job>,
 
     #[cfg(target_arch = "wasm32")]
     api: std::rc::Rc<std::cell::Cell<Option<Api>>>,
     vault: Vault,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+enum Job {
+    Request(Request),
+    RememberEmail(Option<crate::storage::SignInEmail>),
 }
 
 impl Engine {
@@ -69,8 +75,15 @@ impl Engine {
             let sink = inbox.clone();
             let credentials = vault.clone();
             std::thread::spawn(move || {
-                let mut api = Api::new(credentials);
-                for request in requests {
+                let mut api = Api::new(credentials.clone());
+                for job in requests {
+                    let request = match job {
+                        Job::Request(request) => request,
+                        Job::RememberEmail(mail) => {
+                            credentials.remember_email(mail.as_ref());
+                            continue;
+                        }
+                    };
                     let result = pollster::block_on(api.run(&request));
                     if let Some(offset) = api.clock_offset.take() {
                         sink.deliver(Notice::Clock(offset));
@@ -99,7 +112,7 @@ impl Engine {
 
     pub fn start(&self, request: Request) {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.jobs.send(request).is_err() {
+        if self.jobs.send(Job::Request(request)).is_err() {
             self.inbox
                 .deliver(Notice::Response(Box::new(Err(Error::Unavailable))));
         }
@@ -114,6 +127,11 @@ impl Engine {
                 inbox.deliver(Notice::Response(Box::new(result)));
             });
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn remember_email(&self, mail: Option<&crate::storage::SignInEmail>) {
+        let _ = self.jobs.send(Job::RememberEmail(mail.cloned()));
     }
 
     pub fn store(&self, revision: u64, local: Local) -> bool {

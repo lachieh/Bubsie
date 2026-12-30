@@ -1,24 +1,94 @@
-import { randomUUID } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 
 import { db, magicLinks, users } from "@bubsie/db";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 
-import { sendMagicLinkEmail, sendPartnerInviteEmail } from "../email/send";
-import type { AuthTokens } from "./session";
-import { issueAuthTokens } from "./session";
+import { sendMagicLinkEmail, sendPartnerInviteEmail } from "../email/send.js";
+import { config } from "../env.js";
+import { refuse } from "../schema/errors.js";
+import type { AuthTokens } from "./session.js";
+import { issueAuthTokens } from "./session.js";
 
+const LIFETIME = 15 * 60_000;
+const RESEND_DELAY = 30_000;
+const MAX_EMAILS = 5;
+const MAX_ATTEMPTS = 5;
+const CODE = /^\d{6}$/u;
+const uuid = z.uuid();
+const codeDigest = (id: string, code: string) =>
+  createHmac("sha256", config.jwtSecret)
+    .update(`sign-in:${id}:${code}`)
+    .digest();
+const tokenDigest = (token: string) =>
+  createHash("sha256").update(token).digest("hex");
+
+// Older apps only understand a link. They keep their original URL and Boolean reply.
 export const requestMagicLink = async (email: string): Promise<boolean> => {
   const token = randomUUID();
-  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-
   await db.insert(magicLinks).values({
-    email: email.toLowerCase(),
-    expiresAt,
-    token,
+    email,
+    expiresAt: new Date(Date.now() + LIFETIME),
+    token: tokenDigest(token),
+  });
+  await sendMagicLinkEmail(email, token);
+  return true;
+};
+
+export const requestEmailSignIn = async (email: string, native: boolean) => {
+  const id = randomUUID();
+  const token = randomUUID();
+  const code = randomInt(1_000_000).toString().padStart(6, "0");
+  await db.transaction(async (tx) => {
+    // First-time caregivers have no user row to lock during simultaneous requests.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext('email-sign-in'), hashtext(${email}))`
+    );
+    const now = Date.now();
+    const recent = await tx
+      .select({ createdAt: magicLinks.createdAt, usedAt: magicLinks.usedAt })
+      .from(magicLinks)
+      .where(
+        and(
+          eq(magicLinks.email, email),
+          isNotNull(magicLinks.codeHash),
+          gt(magicLinks.createdAt, new Date(now - LIFETIME))
+        )
+      )
+      .limit(MAX_EMAILS);
+    if (recent.length >= MAX_EMAILS)
+      throw refuse("Too many sign-in emails. Try again in 15 minutes.");
+    if (
+      recent.some(
+        (row) => !row.usedAt && now - row.createdAt.getTime() < RESEND_DELAY
+      )
+    )
+      throw refuse(
+        "Check your email or wait 30 seconds before requesting another code."
+      );
+    await tx.insert(magicLinks).values({
+      codeHash: codeDigest(id, code).toString("hex"),
+      createdAt: new Date(now),
+      email,
+      expiresAt: new Date(now + LIFETIME),
+      id,
+      token: tokenDigest(token),
+    });
   });
 
-  await sendMagicLinkEmail(email.toLowerCase(), token);
-  return true;
+  try {
+    await sendMagicLinkEmail(email, token, { code, native });
+  } catch {
+    await db.delete(magicLinks).where(eq(magicLinks.id, id));
+    throw refuse("Couldn’t send your sign-in email. Please try again.");
+  }
+  return id;
 };
 
 export const invitePartner = async (
@@ -26,28 +96,32 @@ export const invitePartner = async (
   inviteCode: string
 ): Promise<boolean> => {
   const token = randomUUID();
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
   await db.insert(magicLinks).values({
     email: email.toLowerCase(),
-    expiresAt,
-    token,
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    token: tokenDigest(token),
   });
-
   await sendPartnerInviteEmail(email.toLowerCase(), token, inviteCode);
   return true;
 };
 
-export const verifyMagicLink = (token: string): Promise<AuthTokens | null> =>
+type Proof = { token: string } | { code: string; requestId: string };
+
+const redeem = (proof: Proof): Promise<AuthTokens | null> =>
   db.transaction(async (tx) => {
+    // Links sent before the migration stored the UUID itself.
+    const lookup =
+      "token" in proof
+        ? inArray(magicLinks.token, [tokenDigest(proof.token), proof.token])
+        : eq(magicLinks.id, proof.requestId);
     const [link] = await tx
       .select({ email: magicLinks.email, id: magicLinks.id })
       .from(magicLinks)
-      .where(eq(magicLinks.token, token));
+      .where(lookup);
     if (!link) return null;
 
-    // Take locks in the same order as account deletion. An in-flight link
-    // must still exist after the user lock is acquired to create a session.
+    // Account deletion locks the user first. Re-read the request under lock
+    // so concurrent taps, codes and deletion all agree on one outcome.
     const findAccount = () =>
       tx
         .select({ email: users.email, id: users.id })
@@ -55,19 +129,31 @@ export const verifyMagicLink = (token: string): Promise<AuthTokens | null> =>
         .where(eq(users.email, link.email))
         .for("update");
     const [existing] = await findAccount();
+    const target = eq(magicLinks.id, link.id);
+    const [challenge] = await tx
+      .select()
+      .from(magicLinks)
+      .where(and(target, isNull(magicLinks.usedAt)))
+      .for("update");
     const now = new Date();
-    const [consumed] = await tx
-      .update(magicLinks)
-      .set({ usedAt: now })
-      .where(
-        and(
-          eq(magicLinks.id, link.id),
-          isNull(magicLinks.usedAt),
-          gt(magicLinks.expiresAt, now)
+    if (!challenge || challenge.expiresAt <= now) return null;
+    if ("code" in proof) {
+      if (!challenge.codeHash || challenge.codeAttempts >= MAX_ATTEMPTS)
+        return null;
+      if (
+        !timingSafeEqual(
+          codeDigest(link.id, proof.code),
+          Buffer.from(challenge.codeHash, "hex")
         )
-      )
-      .returning({ id: magicLinks.id });
-    if (!consumed) return null;
+      ) {
+        await tx
+          .update(magicLinks)
+          .set({ codeAttempts: challenge.codeAttempts + 1 })
+          .where(target);
+        return null;
+      }
+    }
+    await tx.update(magicLinks).set({ usedAt: now }).where(target);
     if (existing) return issueAuthTokens(existing, tx);
 
     await tx
@@ -77,3 +163,11 @@ export const verifyMagicLink = (token: string): Promise<AuthTokens | null> =>
     const [created] = await findAccount();
     return issueAuthTokens(created, tx);
   });
+
+export const verifyMagicLink = (token: string) =>
+  uuid.safeParse(token).success ? redeem({ token }) : null;
+
+export const verifySignInCode = (requestId: string, code: string) =>
+  uuid.safeParse(requestId).success && CODE.test(code)
+    ? redeem({ code, requestId })
+    : null;

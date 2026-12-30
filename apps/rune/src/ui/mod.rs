@@ -362,17 +362,16 @@ fn notice(s: &State, p: Paint, page: Page) -> (Option<El>, f32) {
     (alert, clearance)
 }
 
+fn android_voice(s: &State) -> bool {
+    cfg!(feature = "android-voice")
+        && s.os == crate::platform::Os::Android
+        && !s.journal.prefs.station
+}
+
 fn header(s: &State, p: Paint, page: Page) -> El {
     const BUTTON: f32 = 44.;
     let name = s.baby().map_or("Bubsie", |baby| &baby.name);
     let station = page == Page::Station;
-    let ask = cfg!(feature = "android-voice")
-        && s.os == crate::platform::Os::Android
-        && page == Page::Home
-        && s.ready()
-        && !s.journal.prefs.station;
-    // Reserve the wider set of controls on both sides of the centered name.
-    let side = if ask { 2. * BUTTON } else { BUTTON };
     let (key, title) = if station {
         ("station-settings", "Station settings")
     } else {
@@ -396,7 +395,7 @@ fn header(s: &State, p: Paint, page: Page) -> El {
     bar = bar.child(
         p.serif(name, 24., p.fg)
             .min_h(32.)
-            .max_w(p.width - 2. * (side + 1.))
+            .max_w(p.width - 2. * (BUTTON + 1.))
             .align(rune::Align::Center)
             .truncate()
             .role("heading")
@@ -410,11 +409,27 @@ fn header(s: &State, p: Paint, page: Page) -> El {
             1.92,
         ));
     }
-    if ask {
+    if station || !android_voice(s) {
+        let night = s.journal.prefs.night_mode;
+        bar = bar.child(
+            p.button("night-mode", "Night mode")
+                .role("switch")
+                .checked(night)
+                .size(BUTTON, BUTTON)
+                .absolute(0., 24.)
+                .child(glyph(
+                    if night { "sun" } else { "sleep" },
+                    20.,
+                    if night { p.fg } else { p.subtle },
+                    Stroke::Thin,
+                ))
+                .on_press(State::toggle_night_mode),
+        );
+    } else if s.ready() {
         bar = bar.child(
             p.button("ask-bubsie", "Ask Bubsie")
                 .size(BUTTON, BUTTON)
-                .absolute(p.width - side, 24.)
+                .absolute(0., 24.)
                 .child(glyph("microphone", 20., p.subtle, Stroke::Thin))
                 .on_press(|s: &mut State| {
                     if crate::platform::open_ask().is_none() {
@@ -423,22 +438,7 @@ fn header(s: &State, p: Paint, page: Page) -> El {
                 }),
         );
     }
-    let night = s.journal.prefs.night_mode;
     bar.child(
-        p.button("night-mode", "Night mode")
-            .role("switch")
-            .checked(night)
-            .size(BUTTON, BUTTON)
-            .absolute(0., 24.)
-            .child(glyph(
-                if night { "sun" } else { "sleep" },
-                20.,
-                if night { p.fg } else { p.subtle },
-                Stroke::Thin,
-            ))
-            .on_press(State::toggle_night_mode),
-    )
-    .child(
         p.button(key, title)
             .size(BUTTON, BUTTON)
             .absolute(p.width - BUTTON, 24.)

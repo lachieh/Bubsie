@@ -44,7 +44,11 @@ fn hub(s: &State, p: Paint) -> El {
     let Some(profile) = &s.journal.profile else {
         return p.help("Loading profile…");
     };
-    let mut device = vec![preferences::nav(s, p)];
+    let mut device = Vec::new();
+    if super::android_voice(s) {
+        device.push(preferences::night_mode(s, p));
+    }
+    device.push(preferences::nav(s, p));
     device.extend(os::rows(s, p));
     device.push(stations::nav(p));
     stack()

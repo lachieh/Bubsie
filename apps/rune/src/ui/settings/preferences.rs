@@ -1,7 +1,12 @@
 use rune::{El, Tx, col, row};
 
 use super::parts::*;
-use crate::{State, app::Setting, model::Theme, ui::kit::*};
+use crate::{
+    State,
+    app::Setting,
+    model::Theme,
+    ui::{android_voice, kit::*},
+};
 
 pub(super) fn nav(s: &State, p: Paint) -> El {
     let prefs = &s.journal.prefs;
@@ -10,13 +15,31 @@ pub(super) fn nav(s: &State, p: Paint) -> El {
         prefs.unit(),
         if prefs.imperial { "lb / in" } else { "kg / cm" },
         match prefs.theme {
-            _ if prefs.night_mode => "Night mode",
+            _ if prefs.night_mode && !android_voice(s) => "Night mode",
             Theme::Auto => "Auto appearance",
             Theme::Light => "Light",
             Theme::Dark => "Dark",
         }
     );
     setting_row(p, "settings", Setting::Preferences, &value)
+}
+
+pub(super) fn night_mode(s: &State, p: Paint) -> El {
+    let voice = android_voice(s);
+    let detail = if voice {
+        "Dim the app and mute chimes, alerts and spoken replies."
+    } else {
+        "Dim the app and silence alerts. Feel a tap when you log on supported devices."
+    };
+    switch_row(
+        p,
+        "night-mode-preference",
+        voice.then_some("sleep"),
+        "Night mode",
+        Some(detail),
+        s.journal.prefs.night_mode,
+    )
+    .on_press(State::toggle_night_mode)
 }
 
 pub(super) fn volume(s: &State, p: Paint, station: bool) -> El {
@@ -95,18 +118,7 @@ pub(super) fn page(s: &State, p: Paint) -> El {
     col()
         .w_full()
         .gap(8.)
-        .child(
-            switch(
-                p,
-                "night-mode-preference",
-                "Night mode",
-                Some(
-                    "Dim the app and silence alerts. Feel a tap when you log on supported devices.",
-                ),
-                prefs.night_mode,
-            )
-            .on_press(State::toggle_night_mode),
-        )
+        .children((!android_voice(s)).then(|| night_mode(s, p)))
         .child(volume(s, p, false))
         .child(preference(p, "Height & weight unit", None, units))
         .child(preference(p, "Sounds", Some(sound_detail), sounds))

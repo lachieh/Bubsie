@@ -10,7 +10,7 @@ pub(super) fn rows(s: &State, p: Paint) -> Vec<El> {
         timers::summary(s)
     };
     let mut rows = vec![setting_row(p, "bell", Setting::TimerNotifications, &value)];
-    if cfg!(feature = "android-voice") && !s.journal.prefs.station {
+    if crate::ui::android_voice(s) {
         rows.push(
             item(p, "device", "Gemini Nano", "On-device model and storage").on_press(
                 |s: &mut State| {

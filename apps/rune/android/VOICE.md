@@ -22,7 +22,7 @@ and sync to the configured server. Other caregivers can see those changes.
    test package and certificate. Create or select a baby and let the logs load.
 4. Open **Settings → This device → Gemini Nano**. If the phone needs files,
    choose **Download Gemini Nano** on Wi-Fi. Wait for **Ready on this phone**.
-5. On Home, tap the microphone to the left of **Settings** to open
+5. Tap the microphone at the top left of any main tab to open
    **Ask Bubsie**. Check the baby's name.
    Tap **Speak** or type and tap **Ask**. Open **Quick answers** for direct
    journal lookups. **Settings** contains spoken replies, connected app access
@@ -99,8 +99,10 @@ guides.
 
 Type a short English request and tap **Ask**. To try the same request by
 voice, tap **Speak** and allow the microphone. **Stop** finishes transcription.
-**Cancel** discards the turn. **Settings → Speak replies** needs an installed offline
-English voice. Bubsie's Night mode always silences spoken replies.
+**Cancel** discards the turn. **Ask Bubsie → Settings → Speak replies** needs
+an installed offline English voice. To silence replies, chimes and alerts,
+open **Settings** at the top right of a main tab and turn on **Night mode**
+under **This device**.
 
 - Check the name under **Ask Bubsie**. If the selected baby is Robin, try
   “When did Robin last poop?” Bubsie replaces the selected baby's full
@@ -204,7 +206,7 @@ these commands from the repository root.
 
 ```sh
 cd apps/rune/android
-./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=13
+./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=15
 ```
 
 The ARM64 APK at `build/outputs/apk/voice/Bubsie-voice.apk` uses the local

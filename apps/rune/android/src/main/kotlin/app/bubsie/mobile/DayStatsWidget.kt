@@ -36,8 +36,8 @@ internal class DayStatsWidget : HomeWidget() {
         fun Sequence<Float>.prefer(test: (Float) -> Boolean) = filter(test).ifEmpty { this }
         return paddings
             .prefer { plan(it).height >= min(plan(0f).height, StatsLayout.READABLE_BLOB) }
-            .prefer { it >= 3 }
             .prefer { plan(it).count == plan(0f).count }
+            .prefer { it >= 3 }
             .prefer { saysWhen(plan(it)) }
             .first()
     }

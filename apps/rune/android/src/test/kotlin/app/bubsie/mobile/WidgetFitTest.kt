@@ -2,6 +2,7 @@ package app.bubsie.mobile
 
 import android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Build
 import android.util.SizeF
@@ -15,6 +16,7 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,8 +33,9 @@ import kotlin.math.roundToInt
 @Config(sdk = [30, 34])
 class WidgetFitTest {
     private class State(val timers: Map<String, JSONObject>, val taps: List<Tap>)
+    private data class Phone(val dpi: Int, val text: Float = 1f, val bolder: Int = 0, val language: String = "en")
 
-    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private lateinit var context: Context
     private val stats = DayStatsWidget()
     private val starter = TimerStarterWidget()
     private val quiet = State(emptyMap(), emptyList())
@@ -42,7 +45,10 @@ class WidgetFitTest {
         State(mapOf("sleep" to timer("1:24:05")), listOf(tap("feed", Op.START, false), tap("sleep", Op.FINISH, false), tap("diaper", Op.START, false))),
     )
     private val pixelLauncherSizes = listOf(396 to 117, 293 to 117, 190 to 117, 190 to 248, 349 to 97, 276 to 97, 203 to 97, 203 to 209, 130 to 97, 130 to 209)
-    private val sizes = pixelLauncherSizes + listOf(140 to 97, 380 to 97, 276 to 84, 240 to 97, 182 to 248, 130 to 64, 90 to 97)
+    private val sizes = pixelLauncherSizes + listOf(140 to 97, 380 to 97, 276 to 84, 240 to 97, 182 to 248, 130 to 64, 90 to 97, 349 to 57)
+    private val phones = listOf(
+        Phone(400), Phone(420), Phone(450), Phone(480, bolder = 300), Phone(480, text = 1.15f), Phone(480, language = "bn"), Phone(560, text = 1.3f),
+    )
 
     private fun timer(time: String, paused: Boolean = false): JSONObject {
         val seconds = time.split(':').fold(0L) { total, part -> total * 60 + part.toLong() }
@@ -58,6 +64,16 @@ class WidgetFitTest {
             override fun present(facts: String?, now: Long, seen: Long, hidden: Boolean) = facts!!
             override fun tokens() = sharedDesign
         }
+        use(Phone(420))
+    }
+
+    private fun use(phone: Phone) {
+        RuntimeEnvironment.setQualifiers("${phone.language}-${phone.dpi}dpi")
+        val app = RuntimeEnvironment.getApplication()
+        context = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
+            fontScale = phone.text
+            if (Build.VERSION.SDK_INT >= 31) fontWeightAdjustment = phone.bolder
+        })
     }
 
     private fun view(state: State): WidgetView {
@@ -117,10 +133,8 @@ class WidgetFitTest {
 
     @Test fun aBackdropKeepsEveryBlobClockAndWordThatFitsWithoutIt() {
         val lost = mutableListOf<String>()
-        for ((dpi, text, bolder) in listOf(Triple(420, 1f, 0), Triple(450, 1f, 0), Triple(480, 1f, 300), Triple(480, 1.15f, 0), Triple(560, 1.3f, 0))) {
-            RuntimeEnvironment.setQualifiers("${dpi}dpi")
-            RuntimeEnvironment.setFontScale(text)
-            if (Build.VERSION.SDK_INT >= 31) context.resources.configuration.fontWeightAdjustment = bolder
+        for (phone in phones) {
+            use(phone)
             for ((width, height) in sizes) for (name in listOf(false, true)) {
                 val size = SizeF(width.toFloat(), height.toFloat())
                 for ((widget, states) in listOf(stats to listOf(quiet), starter to busy + quiet)) for ((i, state) in states.withIndex()) {
@@ -128,7 +142,7 @@ class WidgetFitTest {
                     val panels = listOf(false, true).map { lay(widget, size, Style(it, name), state) }
                     val (plain, backed) = panels.map(::partsSeenWhole)
                     val less = plain.filter { (part, count) -> (backed[part] ?: 0) < count }
-                    val at = "${widget.javaClass.simpleName} $size name=$name state=$i ${dpi}dpi text=$text bolder=$bolder"
+                    val at = "${widget.javaClass.simpleName} $size name=$name state=$i $phone"
                     if (less.isNotEmpty()) lost += "$at: $less became ${less.mapValues { backed[it.key] ?: 0 }}"
                     val (full, shown) = panels.map(::labelWidths)
                     if (full.zip(shown).any { (whole, part) -> part < whole * .88f }) lost += "$at: labels $full became $shown"
@@ -138,8 +152,13 @@ class WidgetFitTest {
         assertEquals("${lost.size} losses", "", lost.joinToString("\n"))
     }
 
+    @Test fun aVeryShortCardShowsItsClockInsteadOfALabel() {
+        val shown = lay(starter, SizeF(380f, 44f), Style(), busy[0]).shown().map { it.id }
+        assertTrue(R.id.clock in shown)
+        assertFalse(R.id.state in shown)
+    }
+
     @Test fun aMessageOnACardIsNeverCutOff() {
-        RuntimeEnvironment.setQualifiers("420dpi")
         for ((width, height) in pixelLauncherSizes) for (backdrop in listOf(false, true)) for (name in listOf(false, true)) for (state in busy) {
             val panel = lay(starter, SizeF(width.toFloat(), height.toFloat()), Style(backdrop, name), state)
             val cut = panel.shown().filter { it.id == R.id.logged && !fits(it) }
@@ -149,7 +168,6 @@ class WidgetFitTest {
 
     @Config(sdk = [34])
     @Test fun aBackdropLeavesAVisibleGapAndStillSaysWhen() {
-        RuntimeEnvironment.setQualifiers("420dpi")
         for ((width, height) in pixelLauncherSizes) for (name in listOf(false, true)) {
             val size = SizeF(width.toFloat(), height.toFloat())
             val at = "$width x $height name=$name"

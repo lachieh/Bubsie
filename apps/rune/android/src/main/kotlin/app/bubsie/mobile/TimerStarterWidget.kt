@@ -55,7 +55,7 @@ internal class TimerStarterWidget : HomeWidget() {
             fontFeatureSettings = "tnum"
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TimerLayout.SMALLEST_CLOCK, metrics).roundToInt().toFloat()
         }
-        return listOf("00:00", "0:00:00", "00:00:00").map { paint.measureText(it) / metrics.density }
+        return listOf(0L, 3_600, 36_000).map { paint.measureText(DateUtils.formatElapsedTime(it)) / metrics.density }
     }
 
     override fun build(frame: Frame, id: Int) = build(frame, taps(frame.context))

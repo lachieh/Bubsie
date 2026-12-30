@@ -7,10 +7,12 @@ export default defineConfig({
   schema: z.object({
     androidCertificateSha256: z
       .string()
-      .regex(/^([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/)
+      .regex(
+        /^([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}(,([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2})*$/
+      )
       .optional()
       .describe(
-        "SHA-256 fingerprint of the trusted Bubsie Android signing certificate"
+        "SHA-256 fingerprints of the trusted Bubsie Android signing certificates, separated by commas"
       ),
     appleTeamId: z
       .string()

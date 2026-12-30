@@ -46,10 +46,15 @@ Only people on the list can join, up to 100.
 
 ## 4. Turn on verified links and passkeys
 
-Copy the SHA-256 fingerprint of the **app signing key certificate** from
-**App integrity**. The upload key's fingerprint won't work. Set it as
+Under **Protected with Play → App signing**, copy the SHA-256 fingerprints of
+the classical key, the post-quantum key and the previous key. Android 17
+checks the new pair and older versions check a classical key, so all three are
+needed. The Digital Asset Links snippet on that page lists only one. The
+upload key's fingerprint won't work.
+
+Join the three with commas, no spaces. Set them as
 `BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256` on the production web app and
-`BUBSIE_API_ANDROID_CERTIFICATE_SHA256` on the API, and restart both.
+`BUBSIE_API_ANDROID_CERTIFICATE_SHA256` on the API, then deploy both.
 [assetlinks.json](https://bubsie.app/.well-known/assetlinks.json) should
 then list `app.bubsie.mobile`. Until it does, passkeys don't work in the
 Play build and email links open the browser.

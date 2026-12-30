@@ -15,4 +15,16 @@ describe("passkey origins", () => {
       "android:apk-key-hash:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
     ]);
   });
+  it("allows every certificate Play signs the app with", () => {
+    const [older, newer] = ["00", "ff"].map((byte) =>
+      Array.from({ length: 32 }, () => byte).join(":")
+    );
+    expect(
+      passkeyOrigins("https://example.test", `${older},${newer}`)
+    ).toStrictEqual([
+      "https://example.test",
+      `android:apk-key-hash:${"A".repeat(43)}`,
+      `android:apk-key-hash:${"_".repeat(42)}8`,
+    ]);
+  });
 });

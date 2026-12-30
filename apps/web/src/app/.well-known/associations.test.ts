@@ -16,10 +16,12 @@ describe("native app associations", () => {
     });
   });
   it("binds app links and passkeys to the deployed Bubsie apps", async () => {
-    const certificate = Array.from({ length: 32 }, () => "ab").join(":");
+    const [older, newer] = ["ab", "cd"].map((byte) =>
+      Array.from({ length: 32 }, () => byte).join(":")
+    );
     getConfig.mockResolvedValue({
       appleTeamId: "ABCDE12345",
-      androidCertificateSha256: certificate,
+      androidCertificateSha256: `${older},${newer}`,
     });
     const appIDs = ["ABCDE12345.app.bubsie.mobile"];
     const appleResponse = await apple();
@@ -56,7 +58,9 @@ describe("native app associations", () => {
         target: {
           namespace: "android_app",
           package_name: "app.bubsie.mobile",
-          sha256_cert_fingerprints: [certificate.toUpperCase()],
+          sha256_cert_fingerprints: [older, newer].map((certificate) =>
+            certificate?.toUpperCase()
+          ),
         },
       },
     ]);

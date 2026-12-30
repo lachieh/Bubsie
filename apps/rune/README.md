@@ -417,13 +417,13 @@ Both apps use `app.bubsie.mobile`. The web service returns empty association
 lists until configured. Set these optional environment variables on the
 installation serving the app, then restart the services.
 
-| Variable                                | Value                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------- |
-| `BUBSIE_WEB_APPLE_TEAM_ID`              | The signing team’s 10-character Apple Developer Team ID                               |
-| `BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256` | The Android app signing certificate SHA-256 fingerprint, 32 colon-separated hex bytes |
-| `BUBSIE_API_ANDROID_CERTIFICATE_SHA256` | The same fingerprint, used to verify the Android passkey origin                       |
+| Variable                                | Value                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| `BUBSIE_WEB_APPLE_TEAM_ID`              | The signing team’s 10-character Apple Developer Team ID                         |
+| `BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256` | The Android app signing certificates’ SHA-256 fingerprints, separated by commas |
+| `BUBSIE_API_ANDROID_CERTIFICATE_SHA256` | The same fingerprints, used to verify the Android passkey origin                |
 
-Use the Play app signing certificate for Play-distributed builds. Keep
+For Play-distributed builds, list every app signing certificate Play shows. Keep
 debug certificates out of production. The iOS signer derives `applinks`
 and `webcredentials` from `BUBSIE_MOBILE_WEB_URL`. Check that the host
 matches `BUBSIE_API_WEB_URL` and the Android `webHost` setting. Serve

@@ -14,7 +14,9 @@ export const GET = async () => {
       target: {
         namespace: "android_app",
         package_name: "app.bubsie.mobile",
-        sha256_cert_fingerprints: [androidCertificateSha256.toUpperCase()],
+        sha256_cert_fingerprints: androidCertificateSha256
+          .toUpperCase()
+          .split(","),
       },
     },
   ]);

@@ -7,6 +7,7 @@ use crate::engine::{Inbox, Notice};
 use jni::{
     JNIEnv, JavaVM,
     objects::{GlobalRef, JObject, JString, JValue, WeakRef},
+    sys::jboolean,
 };
 
 static JVM: OnceLock<JavaVM> = OnceLock::new();
@@ -150,6 +151,22 @@ pub fn dismiss(id: i64) {
     }
 }
 
+pub fn open_settings() -> Option<()> {
+    let activity = ACTIVITY.lock().ok()?.clone()?;
+    let mut env = JVM.get()?.attach_current_thread().ok()?;
+    let result = env.with_local_frame(2, |env| -> jni::errors::Result<bool> {
+        let Some(host) = activity.upgrade_local(env)? else {
+            return Ok(false);
+        };
+        env.call_method(host, "openNotificationSettings", "()V", &[])?;
+        Ok(true)
+    });
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+    result.ok()?.then_some(())
+}
+
 static CONTROL_CLASS: OnceLock<GlobalRef> = OnceLock::new();
 static CONTROLS: Mutex<Option<Inbox>> = Mutex::new(None);
 
@@ -184,6 +201,18 @@ pub extern "system" fn Java_app_bubsie_mobile_Controls_send(
         && let Some(inbox) = CONTROLS.lock().ok().and_then(|slot| slot.clone())
     {
         inbox.deliver(Notice::Control(value.into()));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bubsie_mobile_Controls_timersAllowed(
+    _: JNIEnv,
+    _: JObject,
+    allowed: jboolean,
+) {
+    super::set_timers_allowed(allowed != 0);
+    if let Some(inbox) = CONTROLS.lock().ok().and_then(|slot| slot.clone()) {
+        inbox.wake();
     }
 }
 

@@ -367,11 +367,19 @@ pub(super) mod bridge {
     }
     static REQUESTS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
     static REPLIES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
-    const EMPTY: &str = r#"{"edited":[],"preserve":[],"timers":[]}"#;
+    const EMPTY: &str = r#"{"edited":[],"kinds":[],"preserve":[],"timers":[]}"#;
     static LAST: Mutex<(u64, String)> = Mutex::new((0, String::new()));
     #[unsafe(no_mangle)]
     extern "C" fn bubsie_register(callback: Callback) {
         let _ = CALLBACK.set(callback);
+    }
+    #[cfg(target_os = "ios")]
+    #[unsafe(no_mangle)]
+    extern "C" fn bubsie_timers_allowed(allowed: bool) {
+        crate::platform::set_timers_allowed(allowed);
+        if let Some(wake) = WAKE.get() {
+            wake();
+        }
     }
     #[unsafe(no_mangle)]
     unsafe extern "C" fn bubsie_action(id: u64, action: *const c_char, value: *const c_char) {
@@ -768,7 +776,11 @@ pub(super) mod bridge {
                         .map(|b| scope(b.id)),
                 );
             }
-            for (baby, e) in s.care_timers() {
+            for (baby, e) in s
+                .care_timers()
+                .into_iter()
+                .filter(|(_, e)| s.journal.prefs.timers.contains(&e.kind()))
+            {
                 let side = match e.details {
                     Details::Pump { side, .. } => Some(side),
                     _ => breast(&e),
@@ -796,7 +808,8 @@ pub(super) mod bridge {
         } else {
             controls["scope"].as_str().map(str::to_owned)
         };
-        json!({"timers":timers, "preserve":preserve, "edited":edited,
+        let kinds: Vec<_> = s.journal.prefs.timers.iter().map(|k| k.label()).collect();
+        json!({"timers":timers, "preserve":preserve, "edited":edited, "kinds":kinds,
                "replayPending":s.replay_pending(),
                "commands":{"scope":scope, "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }

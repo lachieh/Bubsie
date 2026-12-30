@@ -7,6 +7,8 @@ use crate::{
     model::Kind,
 };
 
+const SETTINGS_HEIGHT: f32 = 720.;
+
 pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
     Some(match page {
         Page::Entry if s.entry.original.is_some() => "Edit entry",
@@ -25,7 +27,8 @@ pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
         Page::Baby(Some(_)) => "Edit baby",
         Page::Calendar => "Choose a week",
         Page::PickDate => "Choose a date",
-        Page::Settings => "Profile",
+        Page::Settings => "Settings",
+        Page::Setting(page) => page.title(),
         Page::Confirm(Confirm::Resolve(_)) => "Discard local changes?",
         Page::Confirm(Confirm::SignOut) => "Sign out?",
         Page::Confirm(Confirm::Archive(_) | Confirm::ArchiveName(_)) => "Remove child?",
@@ -38,14 +41,20 @@ pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
 }
 
 fn close(s: &mut State) {
-    s.back();
+    if s.page.in_settings() {
+        s.close_settings();
+    } else {
+        s.back();
+    }
 }
 
-pub(super) fn view(s: &State, p: Paint, page: Page, viewport: Viewport) -> El {
+/// `nested` settings pages offer Back beside Close.
+pub(super) fn view(s: &State, p: Paint, page: Page, nested: bool, viewport: Viewport) -> El {
     let [top, right, bottom, left] = viewport.safe;
     // The warning and typed name are consecutive steps in the same sheet.
     let sheet = match page {
         Page::Confirm(Confirm::ArchiveName(id)) => Page::Confirm(Confirm::Archive(id)),
+        _ if page.in_settings() => Page::Settings,
         _ => page,
     };
     let keyboard = if s.page == page {
@@ -131,7 +140,7 @@ pub(super) fn view(s: &State, p: Paint, page: Page, viewport: Viewport) -> El {
         && !s.entry.asking_amount();
     let body_padding = match page {
         Page::Measurement(_) => 28.,
-        Page::Settings | Page::StationSettings => 24.,
+        _ if page.in_settings() => 24.,
         Page::Entry if s.entry.quick => 4.,
         _ => 16.,
     };
@@ -153,6 +162,10 @@ pub(super) fn view(s: &State, p: Paint, page: Page, viewport: Viewport) -> El {
         .corners([16., 16., 0., 0.])
         .fill(p.panel)
         .shadow(10., 18., rune::Color::srgb(0).alpha(0.12));
+    if page.in_settings() {
+        // Hold one height so Back and Close stay put between pages.
+        panel = panel.min_h(height.min(SETTINGS_HEIGHT));
+    }
     if !viewport.reduced_motion {
         panel = panel
             .transition(Transition::move_edge(Edge::Bottom).combined(Transition::opacity()))
@@ -188,34 +201,49 @@ pub(super) fn view(s: &State, p: Paint, page: Page, viewport: Viewport) -> El {
             .child(status),
         None => heading,
     };
-    panel = panel
-        .child(
-            spread()
-                .w(p.width)
-                .pt(if compact { 0. } else { 8. })
-                .pb(if compact { 0. } else { 16. })
-                .child(heading)
-                .child(
-                    p.button("close", "Close")
-                        .size(44., 44.)
-                        .radius(22.)
-                        .child(glyph("close", 20., p.weak, Stroke::Bold))
-                        .on_press(close)
-                        .disable_if(s.busy()),
-                ),
-        )
-        .child(
-            col()
-                .key(format!("scroll-{page:?}"))
-                .w_full()
-                .shrink()
-                .min_h(0.)
-                .items_center()
-                .scroll(ScrollSpec::default())
-                .scroll_margin_sides([4., 0., reveal_bottom, 0.])
-                .pb(body_padding + clearance)
-                .child(body(s, p, page, height).w(if variants { width } else { p.width })),
+    let mut bar = spread()
+        .w(p.width)
+        .pt(if compact { 0. } else { 8. })
+        .pb(if compact { 0. } else { 16. });
+    if nested {
+        bar = bar.child(
+            p.button("back", "Back")
+                .size(44., 44.)
+                .radius(22.)
+                .ml(-14.)
+                .mr(-6.)
+                .child(glyph("back", 20., p.weak, Stroke::Bold))
+                .on_press(|s: &mut State| {
+                    s.back();
+                })
+                .disable_if(s.busy()),
         );
+    }
+    let heading = if nested { heading.grow(1.) } else { heading };
+    panel = panel.child(
+        bar.child(heading).child(
+            p.button("close", "Close")
+                .size(44., 44.)
+                .radius(22.)
+                .child(glyph("close", 20., p.weak, Stroke::Bold))
+                .on_press(close)
+                .disable_if(s.busy()),
+        ),
+    );
+    let mut content = col()
+        .key(format!("scroll-{page:?}"))
+        .w_full()
+        .shrink()
+        .min_h(0.)
+        .items_center()
+        .scroll(ScrollSpec::default())
+        .scroll_margin_sides([4., 0., reveal_bottom, 0.])
+        .pb(body_padding + clearance)
+        .child(body(s, p, page, height).w(if variants { width } else { p.width }));
+    if page.in_settings() {
+        content = content.grow(1.);
+    }
+    panel = panel.child(content);
     if let Some(alert) = alert {
         panel = panel.child(alert);
     }

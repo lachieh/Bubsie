@@ -174,8 +174,11 @@ async function openSheet(trigger: Locator, name: string) {
   return waitForSheet(trigger.page(), name);
 }
 
-async function openSetting(page: Page, name: string) {
-  await openSheet(button(page, "Settings"), "Profile");
+type SettingsPage = "Account" | "Family" | "Preferences";
+
+async function openSetting(page: Page, name: string, inside?: SettingsPage) {
+  await openSheet(button(page, "Settings"), "Settings");
+  if (inside) await openSheet(await scrollToButton(page, inside), inside);
   return scrollToButton(page, name);
 }
 
@@ -183,7 +186,7 @@ async function signOut(
   page: Page,
   label: "Sign out" | "Sign out and discard" = "Sign out"
 ) {
-  await (await openSetting(page, "Sign out")).click();
+  await (await openSetting(page, "Sign out", "Account")).click();
   const dialog = await waitForSheet(page, "Sign out?", "alertdialog");
   await dialog.getByRole("button", { name: label, exact: true }).click();
 }
@@ -275,7 +278,9 @@ test(
       page.getByRole("button", { name: "History", pressed: true })
     ).toHaveCount(1);
     await press(button(page, "Settings"));
-    await waitForSheet(page, "Profile");
+    await waitForSheet(page, "Settings");
+    await press(button(page, "Account"));
+    await waitForSheet(page, "Account");
     const signOut = button(page, "Sign out");
     await expect(async () => {
       if (isMobile) await page.keyboard.press("PageDown");
@@ -288,7 +293,7 @@ test(
     await press(signOut);
     await waitForSheet(page, "Sign out?", "alertdialog");
     await press(button(page, "Cancel"));
-    await expect(heading(page, "Profile")).toBeVisible();
+    await expect(heading(page, "Account")).toBeVisible();
   }
 );
 
@@ -776,7 +781,7 @@ test("the canvas, selected theme and browser chrome follow the saved preference"
 }) => {
   await openLog(page);
   const activeColor = page.locator('meta[name="theme-color"][media="all"]');
-  await (await openSetting(page, "Light")).click();
+  await (await openSetting(page, "Light", "Preferences")).click();
   await expect(button(page, "Light")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
   await expect(activeColor).toHaveAttribute("content", "#f8f1e7");
@@ -784,7 +789,7 @@ test("the canvas, selected theme and browser chrome follow the saved preference"
   await expect(activeColor).toHaveAttribute("content", "#0e0b05");
   await reloadRune(page);
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
-  await openSetting(page, "Dark");
+  await openSetting(page, "Dark", "Preferences");
   await expect(button(page, "Dark")).toHaveAttribute("aria-pressed", "true");
   await expect(activeColor).toHaveAttribute("content", "#0e0b05");
 });
@@ -1370,7 +1375,7 @@ test("an invited caregiver joins the same log and can undo a quick entry", async
 }) => {
   await openLog(page);
   await button(page, "Diaper").click();
-  await openSheet(button(page, "Settings"), "Profile");
+  await openSheet(await openSetting(page, "Family"), "Family");
   const email = `partner-${randomUUID()}@example.test`;
   await enter(page, "Partner's email", email);
   await button(page, "Send invite").click();
@@ -1527,7 +1532,9 @@ test("the growth chart announces each reading as the keyboard moves between date
   page,
 }) => {
   await openLog(page);
-  await (await openSetting(page, "kg and cm")).click();
+  await (await openSetting(page, "kg and cm", "Preferences")).click();
+  await button(page, "Back").click();
+  await waitForSheet(page, "Settings");
   await openSheet(await scrollToButton(page, "Edit River"), "Edit baby");
   await openSheet(button(page, "Birthday"), "Choose a date");
   await expect(button(page, "Next day")).toBeDisabled();
@@ -1535,7 +1542,7 @@ test("the growth chart announces each reading as the keyboard moves between date
   await button(page, "Use date").click();
   await enter(page, "Birth weight (kg)", "3.25");
   await button(page, "Save").click();
-  await waitForSheet(page, "Profile");
+  await waitForSheet(page, "Settings");
   await button(page, "Close").click();
   await button(page, "Growth").click();
   await expect(
@@ -1649,14 +1656,13 @@ test(
       });
     }
     await openLog(page);
-    await openSheet(await openSetting(page, "Passkeys"), "Passkeys");
+    await openSheet(await openSetting(page, "Passkeys", "Account"), "Passkeys");
     await field(page, "Name (optional)").click();
     await page.keyboard.type("Test device");
     await button(page, "Add passkey").click();
     await expect(button(page, "Remove Test device")).toBeVisible({
       timeout: 15000,
     });
-    await button(page, "Close").click();
     await button(page, "Close").click();
     // The virtual authenticator automatically accepts a matching suggestion.
     // Exercise the explicit button first on a browser without suggestions.
@@ -1673,7 +1679,7 @@ test(
     });
     await signOut(page);
     await expect(button(page, "Diaper")).toBeEnabled({ timeout: 15000 });
-    await openSheet(await openSetting(page, "Passkeys"), "Passkeys");
+    await openSheet(await openSetting(page, "Passkeys", "Account"), "Passkeys");
     await button(page, "Remove Test device").click();
     await waitForSheet(page, "Remove this passkey?", "alertdialog");
     await button(page, "Remove passkey").click();
@@ -1708,7 +1714,7 @@ test("a caregiver can review, cancel and permanently delete a Rune account in Se
   const second = await context.newPage();
   await openRune(second);
   await expect(button(second, "Diaper")).toBeEnabled();
-  await (await openSetting(page, "Delete account")).click();
+  await (await openSetting(page, "Delete account", "Account")).click();
   await expect(heading(page, "Delete account")).toBeVisible();
   await (await scrollToButton(page, "Send deletion code")).click();
   await expect(heading(page, "Check your email")).toBeVisible();
@@ -1794,7 +1800,7 @@ test("Rune restores a removed child and their history", async ({
   await button(page, "Diaper").click();
   const entry = button(page, /^Edit Diaper at /u);
   await expect(entry).toHaveCount(1);
-  await (await openSetting(page, "Remove River")).click();
+  await (await openSetting(page, "Remove River", "Family")).click();
   const dialog = await waitForSheet(page, "Remove child?", "alertdialog");
   await expect(dialog).toContainText("Remove River");
   await page.screenshot({ path: testInfo.outputPath("rune-confirm.png") });

@@ -47,6 +47,17 @@ pub fn exclude_journal_from_backup(directory: &std::path::Path) -> Option<()> {
     .ok()
 }
 
+static SETTINGS: std::sync::OnceLock<extern "C" fn()> = std::sync::OnceLock::new();
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bubsie_register_settings(open: extern "C" fn()) {
+    let _ = SETTINGS.set(open);
+}
+
+pub fn open_settings() -> Option<()> {
+    SETTINGS.get().map(|open| open())
+}
+
 struct Prompt {
     anchor: Retained<UIWindow>,
     inbox: Inbox,

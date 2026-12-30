@@ -678,7 +678,8 @@ fn removing_the_last_child_opens_restore_and_restoring_reselects_it() {
     profile.archived_babies.push(baby.clone());
     reply(&mut s, Request::Profile, Reply::Profile(profile.clone()));
     assert_eq!(s.journal.selected, None);
-    assert_eq!(s.page, Page::Settings);
+    assert_eq!(s.page, Page::Setting(Setting::Family));
+    assert_eq!(s.trail(), [Page::Settings]);
     assert!(!s.journal.recent.contains_key(&baby.id));
     profile.archived_babies.clear();
     profile.my_babies.push(baby.clone());
@@ -786,6 +787,41 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
     assert!(s.control(&paused));
     assert!(!s.control(&paused));
     assert!(s.journal.paused.is_empty());
+}
+
+#[test]
+fn a_hidden_timer_leaves_notifications_and_live_activities_but_keeps_running() {
+    use crate::app::shortcuts::bridge::activity_snapshot;
+    let mut s = signed_in();
+    s.shortcut("sleep", "");
+    s.shortcut("breast", "left");
+    let shown = |s: &State| {
+        let android = s.shown_controls()["timers"].as_object().unwrap().len();
+        let ios: serde_json::Value = serde_json::from_str(&activity_snapshot(s)).unwrap();
+        (android, ios["timers"].as_array().unwrap().len())
+    };
+    assert_eq!(shown(&s), (2, 2));
+    let finish = s.controls()["sleep"]["finish"].as_str().unwrap().to_owned();
+    s.toggle_timer(Kind::Sleep);
+    assert_eq!(shown(&s), (1, 1));
+    let ios: serde_json::Value = serde_json::from_str(&activity_snapshot(&s)).unwrap();
+    assert_eq!(ios["kinds"], serde_json::json!(["Feed", "Pump"]));
+    assert_eq!(ios["timers"][0]["kind"], "Feed");
+    assert_eq!(s.events().iter().filter(|e| e.running()).count(), 2);
+    assert!(s.shown_controls()["sleep"]["finish"].is_string());
+    assert!(s.control(&finish), "A tap already on its way still counts");
+    assert_eq!(s.events().iter().filter(|e| e.running()).count(), 1);
+    s.toggle_timer(Kind::Feed);
+    s.toggle_timer(Kind::Pump);
+    assert_eq!(shown(&s), (0, 0));
+}
+
+#[test]
+fn preferences_saved_before_timer_settings_keep_every_timer_visible() {
+    let saved = r#"{"ounces":true,"station":false,"actions":["feed"]}"#;
+    let prefs: crate::model::Preferences = serde_json::from_str(saved).unwrap();
+    assert_eq!(prefs.timers, Kind::TIMED);
+    assert!(!prefs.lock_screen_details);
 }
 
 #[test]

@@ -102,8 +102,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 ..viewport
             },
         ));
-        for layer in rest.iter().copied().chain([s.page]) {
-            root = root.child(sheet::view(s, p, layer, viewport));
+        let sheets: Vec<_> = rest.iter().copied().chain([s.page]).collect();
+        for (i, &layer) in sheets.iter().enumerate() {
+            let settings = |page: Option<&Page>| page.is_some_and(|page| page.in_settings());
+            if layer.in_settings() && settings(sheets.get(i + 1)) {
+                continue;
+            }
+            let nested = layer.in_settings() && i > 0 && settings(sheets.get(i - 1));
+            root = root.child(sheet::view(s, p, layer, nested, viewport));
         }
         root
     } else {
@@ -314,6 +320,7 @@ fn body(s: &State, p: Paint, page: Page, height: f32) -> El {
             privacy::page(s, p)
         }
         Page::Settings
+        | Page::Setting(_)
         | Page::Licenses
         | Page::Passkeys
         | Page::StationSettings

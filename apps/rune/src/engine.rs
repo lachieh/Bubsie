@@ -35,6 +35,11 @@ impl Inbox {
         std::sync::Arc::ptr_eq(&self.wake, &other.wake)
     }
 
+    #[cfg(target_os = "android")]
+    pub fn wake(&self) {
+        (self.wake)();
+    }
+
     pub fn deliver(&self, notice: Notice) {
         if self.sender.send(notice).is_ok() {
             (self.wake)();

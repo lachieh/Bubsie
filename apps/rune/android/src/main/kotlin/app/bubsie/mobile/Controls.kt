@@ -65,6 +65,7 @@ internal object Controls {
 
     private external fun bind()
     private external fun send(command: String)
+    private external fun timersAllowed(allowed: Boolean)
 
     private fun init(context: Context) {
         generation++
@@ -80,6 +81,16 @@ internal object Controls {
         bind()
         app.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Care timers", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) }
+        )
+        reportPermission()
+    }
+
+    // Android can block the whole app or only this channel.
+    fun reportPermission() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(CHANNEL)
+        timersAllowed(
+            manager.areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
         )
     }
 
@@ -194,8 +205,9 @@ internal object Controls {
             }
         }
         if (!manager.areNotificationsEnabled()) return
+        val hide = redact && !state.optBoolean("lockScreenDetails")
         for (tag in timers.keys()) {
-            manager.notify(tag, 1, notification(timers.getJSONObject(tag), redact))
+            manager.notify(tag, 1, notification(timers.getJSONObject(tag), hide))
         }
     }
 
@@ -213,7 +225,10 @@ internal object Controls {
         } else {
             val side = if (event.isNull("side")) "" else " · " + event.getString("side")
             builder.setContentTitle(event.getString("baby") + " · " + event.getString("title") + side)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setVisibility(
+                    if (state.optBoolean("lockScreenDetails")) Notification.VISIBILITY_PUBLIC
+                    else Notification.VISIBILITY_PRIVATE
+                )
                 .setPublicVersion(notification(event, true))
             if (paused) builder.setContentText("Paused · " + event.getString("elapsed"))
             else builder.setWhen(event.getLong("start")).setShowWhen(true).setUsesChronometer(true)

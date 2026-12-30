@@ -477,10 +477,6 @@ pub(super) static ICON_PATHS: LazyLock<HashMap<String, String>> = LazyLock::new(
             "phone",
             "M9 3h6a2 2 0 012 2v10a2 2 0 01-2 2H9a2 2 0 01-2-2V5a2 2 0 012-2zM11 19h2",
         ),
-        (
-            "profile-passkey",
-            "M15 7a4 4 0 11-8 0 4 4 0 018 0zM11 13l-4 4v3h3l1-1h2v-2h2v-2l1-1-4-4",
-        ),
         ("share", "M12 3v12M7 8l5-5 5 5M5 11H4v10h16V11h-1"),
         ("mail", "M3 5h18v14H3zM3 6l9 7 9-7"),
         (
@@ -488,6 +484,18 @@ pub(super) static ICON_PATHS: LazyLock<HashMap<String, String>> = LazyLock::new(
             "M8 11h8a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3zM8 11V8a4 4 0 0 1 8 0v3",
         ),
         ("undo", "M8.5 5L4.5 9l4 4M5 9h9.5a5 5 0 0 1 0 10H10"),
+        (
+            "bell",
+            "M6 9.5a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5M10 19.5a2.2 2.2 0 0 0 4 0",
+        ),
+        (
+            "info",
+            "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11.5V16M12 8h.01",
+        ),
+        (
+            "shield",
+            "M12 3.5l7 2.5v5.5c0 4.4-2.9 7.6-7 9-4.1-1.4-7-4.6-7-9V6zM9.2 12l2 2 3.6-3.8",
+        ),
         (
             "user",
             "M7 8a5 5 0 1 1 10 0 5 5 0 1 1-10 0M3 21c0-8 18-8 18 0",

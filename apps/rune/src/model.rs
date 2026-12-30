@@ -85,6 +85,7 @@ impl Kind {
         Self::Note,
     ];
     pub const HOME: [Self; 3] = [Self::Feed, Self::Sleep, Self::Diaper];
+    pub const TIMED: [Self; 3] = [Self::Sleep, Self::Feed, Self::Pump];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -482,6 +483,10 @@ pub struct Preferences {
     pub theme: Theme,
     pub station: bool,
     pub actions: Vec<Kind>,
+    /// The running timers this device shows outside the app.
+    pub timers: Vec<Kind>,
+    /// Android only. iOS decides what its Lock Screen shows.
+    pub lock_screen_details: bool,
 }
 
 pub const ML_PER_OZ: f64 = 29.5735;
@@ -500,6 +505,8 @@ impl Default for Preferences {
             theme: Theme::Auto,
             station: false,
             actions: vec![Kind::Feed, Kind::Diaper, Kind::Sleep],
+            timers: Kind::TIMED.to_vec(),
+            lock_screen_details: false,
         }
     }
 }

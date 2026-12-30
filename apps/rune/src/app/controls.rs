@@ -108,9 +108,27 @@ impl State {
         data
     }
 
+    /// The controls Android draws. `control` still accepts commands for a hidden
+    /// timer, so a tap that raced with the setting is not lost.
+    #[cfg(any(target_os = "android", test))]
+    pub(crate) fn shown_controls(&self) -> Value {
+        let prefs = &self.journal.prefs;
+        let mut data = self.controls();
+        if let Some(timers) = data.get_mut("timers").and_then(Value::as_object_mut) {
+            timers.retain(|key, _| {
+                prefs
+                    .timers
+                    .iter()
+                    .any(|kind| key.rsplit('/').next() == Some(kind.key()))
+            });
+        }
+        data["lockScreenDetails"] = json!(prefs.lock_screen_details);
+        data
+    }
+
     #[cfg(any(target_os = "android", test))]
     pub(super) fn control_update(&self, receipts: &[(String, bool)]) -> Value {
-        let mut data = self.controls();
+        let mut data = self.shown_controls();
         data["receipts"] = json!(receipts);
         if let Some(owner) = &self.owner {
             data["account"] = json!(format!("{} {}", owner.user, owner.server.web));

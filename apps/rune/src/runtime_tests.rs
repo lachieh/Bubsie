@@ -3,8 +3,9 @@ use rune::{BackGestureEvent, Env, Key, Runtime, TouchPhase, a11y::Action};
 
 use crate::{
     State,
-    app::Page,
+    app::{Page, Setting},
     model::Kind,
+    platform::Os,
     scenes,
     storage::{Owner, Server},
     ui,
@@ -96,6 +97,100 @@ fn android_back_dismisses_one_surface_and_releases_the_home_screen() {
     rt.frame(0.);
     assert_eq!(rt.state.page, Page::Home);
     assert!(!rt.back_gesture(BackGestureEvent::Committed));
+}
+
+#[test]
+fn settings_pages_share_one_sheet_and_back_climbs_a_page_at_a_time() {
+    let mut rt = screen(390., 844., scenes::today);
+    rt.click_by_role("button", "Settings");
+    rt.frame(0.5);
+    let sheet = rt.find_by_role("dialog", "Settings").unwrap().rect;
+    assert!(rt.find_by_role("button", "Back").is_err());
+    rt.click_by_role("button", "Account");
+    rt.frame(0.5);
+    assert_eq!(rt.find_by_role("dialog", "Account").unwrap().rect, sheet);
+    assert!(rt.find_by_role("dialog", "Settings").is_err());
+    rt.click_by_role("button", "Passkeys");
+    rt.frame(0.5);
+    rt.find_by_role("dialog", "Passkeys").unwrap();
+    assert!(rt.back_gesture(BackGestureEvent::Committed));
+    rt.frame(0.5);
+    rt.find_by_role("dialog", "Account").unwrap();
+    rt.click_by_role("button", "Back");
+    rt.frame(0.5);
+    rt.find_by_role("dialog", "Settings").unwrap();
+    rt.click_by_role("button", "Account");
+    rt.frame(0.5);
+    rt.click_by_role("button", "Close");
+    rt.frame(0.5);
+    assert_eq!(rt.state.page, Page::Home);
+    assert!(!rt.state.can_go_back());
+}
+
+#[test]
+fn closing_settings_opened_from_a_station_returns_to_the_station() {
+    let mut rt = screen(390., 844., |s| {
+        scenes::today(s);
+        s.station(true);
+        s.open(Page::StationSettings);
+    });
+    rt.update(|_, tx| tx.scroll_to_bottom_instant("scroll-StationSettings"));
+    rt.frame(0.5);
+    rt.click_by_role("button", "All settings");
+    rt.frame(0.5);
+    rt.click_by_role("button", "Preferences");
+    rt.frame(0.5);
+    rt.click_by_role("button", "Close");
+    rt.frame(0.5);
+    assert_eq!(rt.state.page, Page::Station);
+}
+
+#[test]
+fn each_os_adds_only_its_own_settings() {
+    for (os, allowed, shown) in [
+        (Os::Android, Some(true), Some("Timer notifications")),
+        (Os::Ios, Some(true), Some("Live Activities")),
+        (Os::Ios, None, None),
+        (Os::Browser, None, None),
+        (Os::Desktop, None, None),
+    ] {
+        let mut rt = screen(390., 844., scenes::today);
+        rt.update(|s, _| {
+            s.os = os;
+            s.timers_allowed = allowed;
+            s.open(Page::Settings);
+        });
+        rt.frame(0.5);
+        for name in ["Timer notifications", "Live Activities"] {
+            assert_eq!(
+                rt.find_by_role("button", name).is_ok(),
+                shown == Some(name),
+                "{name} on {os:?}"
+            );
+        }
+        for name in ["Account", "Family", "Preferences", "Stations"] {
+            rt.find_by_role("button", name).unwrap();
+        }
+    }
+}
+
+#[test]
+fn choosing_which_timers_show_updates_the_summary_and_a_block_disables_the_choice() {
+    let mut rt = screen(390., 844., |s| {
+        scenes::on(s, Os::Android, Some(Setting::TimerNotifications));
+    });
+    rt.click_by_role("switch", "Feed");
+    rt.click_by_role("switch", "Show details when locked");
+    rt.frame(0.1);
+    let prefs = &rt.state.journal.prefs;
+    assert_eq!(prefs.timers, vec![Kind::Sleep, Kind::Pump]);
+    assert!(prefs.lock_screen_details);
+    rt.update(|s, _| s.timers_allowed = Some(false));
+    rt.frame(0.1);
+    rt.find_by_role("button", "Turn on notifications").unwrap();
+    rt.click_by_role("switch", "Feed");
+    rt.frame(0.1);
+    assert_eq!(rt.state.journal.prefs.timers, vec![Kind::Sleep, Kind::Pump]);
 }
 
 #[test]
@@ -415,9 +510,10 @@ fn a_message_expiring_keeps_the_scrolled_action_under_the_same_finger() {
         rt.update(|s, _| {
             s.toast(message, None);
             s.open(Page::Settings);
+            s.open(Page::Setting(Setting::Account));
         });
         rt.frame(0.02);
-        rt.update(|_, tx| tx.scroll_to_bottom_instant("scroll-Settings"));
+        rt.update(|_, tx| tx.scroll_to_bottom_instant("scroll-Setting(Account)"));
         rt.frame(0.5);
         let [left, top, w, h] = rt.find_by_role("button", "Sign out").unwrap().rect;
         assert!(top > 0. && top + h <= height, "{top} at {width}");

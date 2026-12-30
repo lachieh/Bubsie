@@ -5,7 +5,7 @@ use rune::{ColorScheme, Tx, Waker};
 
 #[cfg(any(test, target_os = "ios"))]
 use super::shortcuts::TimerGap;
-use super::{Page, Period, State, Transfer};
+use super::{Page, Period, Setting, State, Transfer};
 use crate::{
     api::{Error, Reply, Request},
     engine::{Engine, Notice},
@@ -265,6 +265,12 @@ impl State {
                     }
                 }
             }
+        }
+        #[cfg(all(any(target_os = "ios", target_os = "android"), not(test)))]
+        {
+            let allowed = crate::platform::timers_allowed();
+            changed |= self.timers_allowed != allowed;
+            self.timers_allowed = allowed;
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         if !self.can_autofill() {
@@ -726,6 +732,7 @@ impl State {
                     .is_some_and(|p| !p.archived_babies.is_empty())
                 {
                     self.root(Page::Settings);
+                    self.open(Page::Setting(Setting::Family));
                 } else {
                     self.root(Page::Family);
                     self.baby_form(None);

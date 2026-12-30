@@ -40,9 +40,8 @@ class WidgetFitTest {
         State(mapOf("feed" to timer("10:24:05", paused = true), "sleep" to timer("10:24:05")), listOf(tap("diaper", Op.START, true))),
         State(mapOf("sleep" to timer("1:24:05")), listOf(tap("feed", Op.START, false), tap("sleep", Op.FINISH, false), tap("diaper", Op.START, false))),
     )
-    // The Pixel launcher's views on its 4 and 5 column grids, and a few sizes other launchers use.
-    private val pixelSizes = listOf(396 to 117, 293 to 117, 190 to 117, 190 to 248, 349 to 97, 276 to 97, 203 to 97, 203 to 209, 130 to 97, 130 to 209)
-    private val sizes = pixelSizes + listOf(380 to 97, 276 to 84, 240 to 97, 182 to 248, 130 to 64, 90 to 97)
+    private val pixelLauncherSizes = listOf(396 to 117, 293 to 117, 190 to 117, 190 to 248, 349 to 97, 276 to 97, 203 to 97, 203 to 209, 130 to 97, 130 to 209)
+    private val sizes = pixelLauncherSizes + listOf(380 to 97, 276 to 84, 240 to 97, 182 to 248, 130 to 64, 90 to 97)
 
     private fun timer(time: String, paused: Boolean = false): JSONObject {
         val seconds = time.split(':').fold(0L) { total, part -> total * 60 + part.toLong() }
@@ -140,7 +139,7 @@ class WidgetFitTest {
     @Config(sdk = [34])
     @Test fun aBackdropLeavesAVisibleGapAndStillSaysWhen() {
         RuntimeEnvironment.setQualifiers("420dpi")
-        for ((width, height) in pixelSizes) for (name in listOf(false, true)) {
+        for ((width, height) in pixelLauncherSizes) for (name in listOf(false, true)) {
             val size = SizeF(width.toFloat(), height.toFloat())
             val at = "$width x $height name=$name"
             val gap = frame(starter, size, Style(backdrop = true, name = name)).padding

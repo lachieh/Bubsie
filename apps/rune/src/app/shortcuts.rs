@@ -10,6 +10,45 @@ pub(super) enum TimerGap {
 
 const RECONNECT: &str = "Reconnect to Bubsie to check for timers.";
 const DENIED: &str = "Open Bubsie to check access to this baby.";
+const STALE: &str = "Check the latest logs in Bubsie and try again.";
+
+#[derive(PartialEq)]
+enum QuickCare {
+    TimerActive,
+    JustLogged,
+    Ready { kind: Kind, latest: Option<Id> },
+}
+
+impl QuickCare {
+    // A generic button has no rendered profile or event. Bind it to the
+    // cached log before refresh so a slow read can't make a blocked tap valid.
+    fn capture(s: &State, command: &str) -> Option<Self> {
+        let kind = Kind::HOME.into_iter().find(|k| k.key() == command)?;
+        let events = s.events();
+        if kind != Kind::Diaper && s.timer(&events, kind).is_some() {
+            return Some(Self::TimerActive);
+        }
+        if s.just_ended(&events, kind) {
+            return Some(Self::JustLogged);
+        }
+        let latest = events.iter().find(|e| e.kind() == kind).map(|e| e.id);
+        Some(Self::Ready { kind, latest })
+    }
+
+    fn run(&self, s: &mut State, offline: bool) -> String {
+        match self {
+            Self::TimerActive if offline || s.selected_timer_gap().is_some() => RECONNECT.into(),
+            Self::TimerActive => "Finish the current timer first.".into(),
+            Self::JustLogged => "Check the entry just logged in Bubsie.".into(),
+            Self::Ready { kind, .. } => match kind {
+                Kind::Sleep => s.run_shortcut("sleep", "", offline),
+                Kind::Diaper => s.run_shortcut("diaper", "wet", offline),
+                Kind::Feed => s.run_shortcut("quickCare", "feed", offline),
+                _ => STALE.into(),
+            },
+        }
+    }
+}
 
 fn breast(event: &Event) -> Option<Side> {
     match event.details {
@@ -252,6 +291,7 @@ impl State {
         }
         let details = match action {
             "finishSleep" | "switch" => return self.control_timer(action, "", offline),
+            "quickCare" if value == "feed" => super::controls::breastfeed(self.events()),
             "sleep" => Details::Sleep {
                 location: None,
                 quality: None,
@@ -350,6 +390,7 @@ pub(super) mod bridge {
         scope: String,
         household: Id,
         target: Id,
+        control: Option<QuickCare>,
     }
 
     struct Command {
@@ -652,6 +693,19 @@ pub(super) mod bridge {
             {
                 return "Check the selected child in Bubsie and try again.".into();
             }
+            if self.action == "quickCare" {
+                if self.profile == ProfileRead::Rejected {
+                    return DENIED.into();
+                }
+                let Some(control) = self.binding.as_ref().and_then(|b| b.control.as_ref()) else {
+                    return "Open Bubsie and check the selected baby before using this control."
+                        .into();
+                };
+                if self.binding != self.binding(s) {
+                    return STALE.into();
+                }
+                return control.run(s, self.profile == ProfileRead::Unavailable);
+            }
             if self.profile == ProfileRead::Confirmed {
                 return s.shortcut(&self.action, &self.value);
             }
@@ -690,10 +744,16 @@ pub(super) mod bridge {
             if profile.archived_babies.iter().any(|b| b.id == target) {
                 return None;
             }
+            let control = if self.action == "quickCare" {
+                Some(QuickCare::capture(s, &self.value)?)
+            } else {
+                None
+            };
             Some(Binding {
                 scope,
                 household: profile.my_household.as_ref()?.id,
                 target,
+                control,
             })
         }
     }
@@ -848,6 +908,9 @@ pub(super) mod bridge {
             let revision = s.revision;
             let result = command.execute(s);
             if s.revision == revision {
+                if action == "quickCare" && s.toast.as_ref().is_none_or(|t| t.undo.is_none()) {
+                    s.toast(&result, None);
+                }
                 send(id, CString::new(result).unwrap().as_ptr());
             } else {
                 REPLIES.lock().unwrap().push((id, result));

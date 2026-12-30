@@ -1408,6 +1408,196 @@ mod ios_bridge {
         finish(s, Error::Unavailable, Error::Unavailable);
     }
 
+    fn confirm(s: &mut State) {
+        while let Some(request) = s.requests.pop_front() {
+            let response = match request {
+                Request::Profile => Reply::Profile(s.journal.profile.clone().unwrap()),
+                Request::Recent(id) => Reply::Events(s.journal.recent[&id].clone()),
+                _ => panic!("unexpected request"),
+            };
+            super::reply(s, request, response);
+        }
+        assert!(poll(s, false));
+    }
+
+    #[test]
+    fn lock_screen_starts_one_timer_and_logs_one_wet_diaper_per_tap() {
+        use crate::model::{Details, Feed, Side};
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let first = s.journal.selected.unwrap();
+        let mut second = s.baby().unwrap().clone();
+        second.id = Id::new_v4();
+        let baby = second.id;
+        s.journal.profile.as_mut().unwrap().my_babies.push(second);
+        s.journal.selected = Some(baby);
+        s.journal.recent.insert(baby, vec![]);
+        let action = format!("{}/quickCare", s.control_scope(baby).unwrap());
+        for (index, kind) in [Kind::Feed, Kind::Sleep, Kind::Diaper]
+            .into_iter()
+            .enumerate()
+        {
+            let id = 3 * index as u64 + 1;
+            start(&mut s, id, &action, kind.key());
+            submit(id + 1, &action, kind.key());
+            confirm(&mut s);
+            assert!(reply(id).unwrap().contains(kind.label()));
+            start(&mut s, id + 2, &action, kind.key());
+            // A second tap is still a duplicate if the refresh outlasts the guard.
+            s.now += TimeDelta::seconds(4);
+            confirm(&mut s);
+            assert_eq!(s.journal.outbox.len(), index + 1);
+            let event = s.journal.outbox[index].change.event();
+            assert_eq!(event.baby_id, baby);
+            assert_eq!(event.logged_by_id, Some(s.owner.as_ref().unwrap().user));
+            assert_eq!(event.kind(), kind);
+            assert_eq!(event.running(), kind != Kind::Diaper);
+            assert!(s.toast.as_ref().unwrap().undo.is_some());
+        }
+        assert!(matches!(
+            s.journal.outbox[0].change.event().details,
+            Details::Feed {
+                feed: Feed::Breast {
+                    side: Some(Side::Left)
+                },
+                ..
+            }
+        ));
+        assert!(matches!(
+            s.journal.outbox[2].change.event().details,
+            Details::Diaper {
+                wet: true,
+                soiled: false,
+                ..
+            }
+        ));
+        assert!(s.journal.recent[&first].iter().all(|e| e.baby_id == first));
+        assert!(s.replay_pending());
+    }
+
+    #[test]
+    fn lock_screen_does_not_restart_a_timer_finished_during_refresh() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let baby = s.journal.selected.unwrap();
+        let action = format!("{}/quickCare", s.control_scope(baby).unwrap());
+        let mut timer = s
+            .events()
+            .into_iter()
+            .find(|e| e.kind() == Kind::Sleep)
+            .unwrap();
+        let finished = timer.ended_at.take();
+        s.journal.recent.insert(baby, vec![timer.clone()]);
+        start(&mut s, 1, &action, "sleep");
+        timer.ended_at = finished;
+        s.journal.recent.insert(baby, vec![timer]);
+        confirm(&mut s);
+        assert!(s.journal.outbox.is_empty());
+        assert_eq!(s.toast.as_ref().unwrap().text, reply(1).unwrap());
+    }
+
+    #[test]
+    fn lock_screen_rejects_malformed_stale_and_unavailable_actions() {
+        let _guard = test_bridge();
+        for id in 1..=14 {
+            let mut s = signed_in();
+            let baby = s.journal.selected.unwrap();
+            let scope = s.control_scope(baby).unwrap();
+            let (scope, command) = match id {
+                1 => ("", "diaper"),
+                2 => ("wrong", "diaper"),
+                3 => (scope.as_str(), ""),
+                4 => (scope.as_str(), "pump"),
+                5 => (scope.as_str(), "diaper/extra"),
+                _ => (scope.as_str(), "diaper"),
+            };
+            start(&mut s, id, &format!("{scope}/quickCare"), command);
+            match id {
+                6 => s.owner.as_mut().unwrap().server.api = s.web.join("/other").unwrap(),
+                7 => s.journal.prefs.station = true,
+                8 => s
+                    .journal
+                    .profile
+                    .as_mut()
+                    .unwrap()
+                    .household_members
+                    .clear(),
+                9 => {
+                    let child = s.baby().unwrap().clone();
+                    s.journal
+                        .profile
+                        .as_mut()
+                        .unwrap()
+                        .archived_babies
+                        .push(child);
+                }
+                10 => s.journal.selected = None,
+                11 => s.journal.recent.get_mut(&baby).unwrap().clear(),
+                12 => s.owner = None,
+                _ => {}
+            }
+            match id {
+                13 => finish(&mut s, Error::Unauthorized, Error::Unavailable),
+                14 => finish(&mut s, Error::Unavailable, Error::Unauthorized),
+                _ => confirm(&mut s),
+            }
+            assert!(s.journal.outbox.is_empty(), "case {id}");
+            let message = reply(id).unwrap();
+            assert!(!message.is_empty() && !message.contains("logged"));
+            assert!(!message.contains("Olive"));
+            assert!(scope.is_empty() || !message.contains(scope));
+        }
+    }
+
+    #[test]
+    fn lock_screen_cold_restore_checks_timers_and_keeps_a_verified_offline_diaper() {
+        use crate::app::shortcuts::bridge::latest_commands;
+        for before_restore in [true, false] {
+            let _guard = test_bridge();
+            let original = signed_in();
+            let baby = original.journal.selected.unwrap();
+            let scope = original.control_scope(baby).unwrap();
+            let mut s = State {
+                now: original.now,
+                current: Some(Request::Restore),
+                ..Default::default()
+            };
+            let tap = |scope: &str| {
+                for (id, command) in [(1, "sleep"), (2, "feed"), (3, "diaper")] {
+                    submit(id, &format!("{scope}/quickCare"), command);
+                }
+            };
+            if before_restore {
+                tap(&scope);
+                assert!(!poll(&mut s, false));
+            }
+            let local = Local {
+                journal: original.journal.snapshot(),
+                ..Default::default()
+            };
+            let request = s.current.take().unwrap();
+            super::reply(
+                &mut s,
+                request,
+                Reply::SignedIn(original.owner.unwrap(), Box::new(local)),
+            );
+            assert!(!poll(&mut s, true));
+            if !before_restore {
+                let commands = latest_commands();
+                assert!(commands["diaper"].is_null());
+                tap(commands["scope"].as_str().unwrap());
+                assert!(!poll(&mut s, false));
+            }
+            offline(&mut s);
+            assert!(reply(1).unwrap().contains("Reconnect"));
+            assert!(reply(2).unwrap().contains("Reconnect"));
+            assert!(reply(3).unwrap().contains("logged"));
+            assert_eq!(s.journal.outbox.len(), 1);
+            assert_eq!(s.journal.outbox[0].change.event().baby_id, baby);
+            assert!(s.replay_pending());
+        }
+    }
+
     #[test]
     fn scoped_offline_commands_preserve_pending_timers_and_replay() {
         let _guard = test_bridge();
@@ -1554,8 +1744,12 @@ mod ios_bridge {
                 let _ = wake.send(());
             }),
         ));
-        for (id, action) in [(1, "bottle"), (2, "milk")] {
-            start(&mut s, id, &format!("{scope}/{action}"), "80");
+        for (id, action, value) in [
+            (1, "bottle", "80"),
+            (2, "milk", "80"),
+            (3, "quickCare", "diaper"),
+        ] {
+            start(&mut s, id, &format!("{scope}/{action}"), value);
             offline(&mut s);
             assert!(s.saving && reply(id).is_none());
             notice.recv_timeout(Duration::from_secs(5)).unwrap();

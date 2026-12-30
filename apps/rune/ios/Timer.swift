@@ -2,6 +2,10 @@ import ActivityKit
 import AppIntents
 import Foundation
 
+#if !WIDGET
+  import UIKit
+#endif
+
 @available(iOS 17, *)
 struct CareTimer: ActivityAttributes {
   struct ContentState: Codable, Hashable {
@@ -38,20 +42,37 @@ struct TimerButton: LiveActivityIntent {
 
 @available(iOS 18, *)
 struct QuickCare: LiveActivityIntent {
+  enum Action: String { case sleep, diaper, feed }
+
   static let title: LocalizedStringResource = "Quick care"
   static let isDiscoverable = false
   static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
-  @Parameter(title: "Command") var command: String
+  #if compiler(>=6.2)
+    @available(iOS 26, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+  #endif
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+  // WidgetKit can archive a control while the App Group file is locked.
+  // Only the action belongs in the control. Journal.run reads the scope after unlock.
+  @Parameter(title: "Command", default: "") var command: String
   init() {}
-  init(sleep: Bool) {
-    command = SharedControls.commands[sleep ? "sleep" : "diaper"] ?? ""
+  init(_ action: Action) {
+    command = action.rawValue
   }
-  func perform() async throws -> some IntentResult {
-    #if !WIDGET
-      if !command.isEmpty { _ = await Journal.run("widget", command) }
+  @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+    #if WIDGET
+      return .result(dialog: "Open Bubsie to use this control.")
+    #else
+      guard UIApplication.shared.isProtectedDataAvailable else {
+        return .result(dialog: "Unlock your iPhone and try again.")
+      }
+      guard let action = Action(rawValue: command) else {
+        return .result(dialog: "Open Bubsie to refresh this control.")
+      }
+      let answer = await Journal.run("quickCare", action.rawValue)
+      return .result(dialog: "\(answer)")
     #endif
-    return .result()
   }
 }
 

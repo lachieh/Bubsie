@@ -135,5 +135,6 @@ codegen-units = 1
 panic = "abort"
 
 [features]
+android-voice = []
 live-tests = []
 scenes = ["rune/devtools"]

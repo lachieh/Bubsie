@@ -308,7 +308,7 @@ and put `sdkmanager` and `adb` on your path.
 
 ```sh
 rustup target add aarch64-linux-android
-sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"
 pnpm rune:android
 adb install -r apps/rune/android/build/outputs/apk/debug/Bubsie-debug.apk
 ```
@@ -327,6 +327,9 @@ cd apps/rune/android
 The unsigned APK and App Bundle are in `build/outputs/apk/release` and
 `build/outputs/bundle/release`. Sign with the intended distribution key.
 Set `-PwebHost=family.example.com` to change the verified app-link host.
+
+The [Bubsie Voice experiment](android/VOICE.md) has a separate Android
+package. It adds Ask Bubsie, on-device Gemini Nano and two opt-in AppFunctions.
 
 ## iOS
 

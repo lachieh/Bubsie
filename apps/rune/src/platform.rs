@@ -7,6 +7,8 @@ mod android;
 pub use android::{
     clear_widget, connect_controls, exchange_widget, open_settings, passkey, publish_controls,
 };
+#[cfg(all(target_os = "android", feature = "android-voice"))]
+pub use android::{current_host, open_ask, voice_reply};
 #[cfg(target_os = "ios")]
 #[allow(unsafe_code)]
 mod ios;

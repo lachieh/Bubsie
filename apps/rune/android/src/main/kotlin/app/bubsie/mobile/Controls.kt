@@ -24,7 +24,9 @@ import org.json.JSONObject
 internal object Controls {
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            render(intent.action == Intent.ACTION_SCREEN_OFF || locked())
+            val redact = intent.action == Intent.ACTION_SCREEN_OFF || locked()
+            if (redact) (app as? VoiceHost)?.locked()
+            render(redact)
         }
     }
 
@@ -180,6 +182,7 @@ internal object Controls {
             next.optJSONObject("reminders")?.let { Reminders(app).update(it, first) }
             snapshot = value
             state = next
+            (app as? VoiceHost)?.update(next.optJSONObject("voice"))
             render()
             if (first) pending.keys.forEach { send(it) }
         }

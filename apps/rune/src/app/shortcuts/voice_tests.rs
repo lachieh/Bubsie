@@ -273,3 +273,134 @@ fn timers_only_acknowledge_accepted_transitions_and_never_follow_a_replacement()
     saved(&mut s);
     assert!(spoken(4).contains("finished"));
 }
+
+fn android(s: &State, id: u64, action: &str, value: &str, group: &str) {
+    let snapshot = crate::app::shortcuts::bridge::android_snapshot(s);
+    crate::app::shortcuts::bridge::submit_android(
+        id,
+        format!("{}/{action}", snapshot["scope"].as_str().unwrap()),
+        value.to_owned(),
+        snapshot[group].as_str().unwrap().to_owned(),
+        unlocked,
+    );
+}
+
+#[test]
+fn android_requires_a_fresh_profile_and_selected_child_read_even_for_instant_logs() {
+    let _guard = test_bridge();
+    for cause in 0..4 {
+        let mut s = signed_in();
+        let baby = s.journal.selected.unwrap();
+        android(&s, 1, "diaper", "wet", "diaper");
+        android(&s, 2, "lastSide", "UTC", "family");
+        assert!(!poll(&mut s, false));
+        s.requests.clear();
+        if cause == 0 {
+            s.failed(Request::Profile, Error::Unavailable);
+        } else {
+            crate::app::shortcuts::bridge::profile_received();
+        }
+        match cause {
+            0 => crate::app::shortcuts::bridge::recent_received(baby),
+            1 => s.failed(Request::Recent(baby), Error::Unavailable),
+            2 => (), // A superseded read isn't a verified response.
+            _ => {
+                crate::app::shortcuts::bridge::recent_received(baby);
+                s.journal
+                    .profile
+                    .as_mut()
+                    .unwrap()
+                    .my_household
+                    .as_mut()
+                    .unwrap()
+                    .id = Id::new_v4();
+            }
+        }
+        assert!(poll(&mut s, false));
+        rejected(1);
+        rejected(2);
+        assert!(s.journal.outbox.is_empty());
+    }
+}
+
+#[test]
+fn android_checks_what_was_shown_before_confirmation_and_reports_the_saved_nap() {
+    let _guard = test_bridge();
+    let mut s = signed_in();
+    s.now = chrono::Utc::now();
+    s.quick(Kind::Sleep);
+    let mut nap = s.timer(&s.events(), Kind::Sleep).unwrap();
+    nap.version = Some(1);
+    s.journal.outbox.clear();
+    s.journal.recent.insert(nap.baby_id, vec![nap.clone()]);
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Vault::isolated(dir.path().to_owned());
+    s.engine = Some(Engine::new(vault.clone(), std::sync::Arc::new(|| {})));
+
+    assert_eq!(
+        crate::app::shortcuts::bridge::android_snapshot(&s)["sleepActive"],
+        true
+    );
+    android(&s, 1, "finishSleep", "", "sleep");
+    nap.id = Id::new_v4();
+    s.journal.recent.insert(nap.baby_id, vec![nap.clone()]);
+    refresh(&mut s);
+    assert!(rejected(1).contains("changed"));
+    assert!(s.journal.outbox.is_empty());
+
+    s.now += TimeDelta::minutes(73);
+    android(&s, 2, "finishSleep", "", "sleep");
+    refresh(&mut s);
+    assert!(reply(2).is_none());
+    saved(&mut s);
+    assert!(spoken(2).contains("1 hour and 13 minutes"));
+    assert_eq!(
+        crate::app::shortcuts::bridge::android_snapshot(&s)["sleepActive"],
+        false
+    );
+    let stored = vault.read().unwrap().journal;
+    let event = stored.pending(nap.id).unwrap().change.event();
+    assert_eq!(
+        event.ended_at,
+        Some(nap.started_at + TimeDelta::minutes(73))
+    );
+
+    android(&s, 3, "finishSleep", "", "sleep");
+    refresh(&mut s);
+    assert!(rejected(3).contains("isn’t running"));
+    assert_eq!(s.journal.outbox.len(), 1);
+}
+
+#[test]
+fn android_feed_and_pump_finishes_only_touch_the_requested_timer() {
+    let _guard = test_bridge();
+    let mut s = signed_in();
+    s.now = chrono::Utc::now();
+    let dir = tempfile::tempdir().unwrap();
+    s.engine = Some(Engine::new(
+        Vault::isolated(dir.path().to_owned()),
+        std::sync::Arc::new(|| {}),
+    ));
+    for (index, (action, value, group)) in [
+        ("breast", "right", "feed"),
+        ("pump", "", "pump"),
+        ("finishFeed", "", "feed"),
+        ("finishPump", "", "pump"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = index as u64 + 1;
+        s.now += TimeDelta::minutes(1);
+        android(&s, id, action, value, group);
+        refresh(&mut s);
+        assert!(reply(id).is_none());
+        saved(&mut s);
+        assert!(spoken(id).contains("Saved on this phone"));
+        assert_eq!(s.timer(&s.events(), Kind::Feed).is_some(), index < 2);
+        assert_eq!(
+            s.timer(&s.events(), Kind::Pump).is_some(),
+            (1..=2).contains(&index)
+        );
+    }
+}

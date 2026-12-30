@@ -1,0 +1,95 @@
+# Test Ask Bubsie on Android
+
+**Use a test family.** Bubsie Voice installs alongside Bubsie and has separate
+local storage. Actions you confirm write to the selected child's real journal
+and sync to the configured server. Other caregivers can see those changes.
+
+## Set up a Pixel 9 Pro XL
+
+1. Update Android, Google Play system components and Android AICore. Use
+   Android 16 (API 36) or newer to try both paths. The APK and ML Kit Prompt
+   API support API 26 and up. On-device speech input needs Android 12 (API 31)
+   and a compatible English recognizer. [Google lists the Pixel 9 Pro XL for
+   Gemini Nano 3](https://developers.google.com/ml-kit/genai). Availability
+   depends on the phone's AICore configuration and downloaded model.
+2. Open the APK from Files. Allow installation from that source if prompted.
+   Open **Bubsie Voice** (`app.bubsie.mobile.voice`). For self-hosting, choose
+   **Advanced → Server URL → Save server** before signing in. The default is
+   `https://bubsie.app`.
+3. Choose **Send magic link**. Copy the email link before opening it, paste
+   it into **Sign-in or invitation link** in Bubsie Voice and tap **Continue**.
+   The normal app's verified links and passkey associations may not cover this
+   test package and certificate. Create or select a baby and let the logs load.
+4. From Home, tap **Ask Bubsie** under the date. Check the name. If offered,
+   choose **Download Gemini Nano** on Wi-Fi. Use **Check again** after an
+   update or download. An unavailable model leaves the Android function tests
+   available on Android 16 and up.
+
+## Try Nano
+
+Type a short English request and tap **Ask**. To try the same request by
+voice, tap **Speak** and allow the microphone. **Stop** finishes transcription.
+**Cancel** discards the turn. **Speak replies** needs an installed offline
+English voice. Bubsie's Night mode always silences spoken replies.
+
+- Ask “When did she last eat?”, “Which side was last?”, “How many diapers
+  today?”, “How long have the timers been running?”, “How was last night?”
+  or “What did I miss?” The last question covers activity since your last
+  entry. Answers use the recent journal window of 100 entries plus active
+  timers and local edits.
+- Try “Log a bottle”, then “90 ml”. Check the amount and child. Tap **Cancel**
+  and check Home. Repeat with **Confirm** to save. Volumes require a unit
+  and must convert to 1–2,000 whole ml. Ounces are US fluid ounces.
+- Start **Sleep** on Home and allow it to sync. Ask “She just woke up.
+  How long was that nap?” Review the single finish action. After confirmation
+  the receipt uses the saved interval. A paused sleep keeps its pause time.
+- Also try logging a wet, soiled or mixed diaper, starting sleep, nursing
+  left or right, switching sides, starting a pump, finishing a feed or pump,
+  or logging pumped milk. Ask for one action at a time. Leave out names and
+  backdated times. Check every proposal because the model can misinterpret
+  a request.
+
+The [ML Kit Prompt API](https://developers.google.com/ml-kit/genai/prompt/android)
+uses the stable model and typed output when AICore advertises that capability.
+Otherwise Nano returns strictly validated JSON. The model receives the request
+and any missing-field prompt. Rust computes answers from records. Bubsie
+doesn't retain audio or transcripts, send them to the server or fall back to
+cloud inference. A network connection to Bubsie is required to refresh access
+and records. A save receipt means the phone saved the change locally. Check
+the journal before retrying if a request times out or sync fails.
+
+## Try Android AppFunctions without Gemini access
+
+On Android 16 or later, choose **Allow AppFunctions until lock**. This permits
+authorized Android assistants to receive care summaries and propose changes
+for the selected baby. Any external assistant has its own data handling.
+Turn off the switch to revoke access. Locking the phone, changing scope or
+ending the app process also ends the grant.
+
+The test buttons call the registered service through Android's
+`AppFunctionManager`. **Last feed** invokes `CareFunctions#readCare`.
+**Wet diaper** and, during a sleep timer, **Finish sleep** invoke
+`CareFunctions#prepareCare`. The service can't commit an edit. Open
+**Ask Bubsie** to review a proposal within 60 seconds. A change in child,
+account, server, family or relevant timer invalidates the proposal. If
+registration is still pending after installation, wait and try again.
+
+Discovery in the Gemini app requires separate [Google Connected Apps
+access](https://developer.android.com/ai/appfunctions/create-manage-connected-apps)
+and a matching Play build and testers. Sideloading this package tests the
+local paths independently.
+
+## Build
+
+Follow the [Android prerequisites](../README.md#building-for-android) and run
+these commands from the repository root.
+
+```sh
+cd apps/rune/android
+./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=3
+```
+
+The ARM64 APK at `build/outputs/apk/voice/Bubsie-voice.apk` uses the local
+Android debug signing key and an optimized Rust library. The regular debug
+and release packages omit the voice feature, microphone permission, model
+dependencies and AppFunctions service.

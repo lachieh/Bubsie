@@ -197,8 +197,17 @@ pub fn dismiss(id: i64) {
 }
 
 pub fn open_settings() -> Option<()> {
+    open("openNotificationSettings")
+}
+
+#[cfg(feature = "android-voice")]
+pub fn open_ask() -> Option<()> {
+    open("openAsk")
+}
+
+fn open(method: &str) -> Option<()> {
     with_activity(|env, host| {
-        env.call_method(host, "openNotificationSettings", "()V", &[])?;
+        env.call_method(host, method, "()V", &[])?;
         Ok(())
     })
 }
@@ -351,3 +360,8 @@ pub extern "system" fn Java_app_bubsie_mobile_RustCore_present<'a>(
     let view = crate::app::present(facts.as_deref(), now, seen, hidden != 0);
     env.new_string(view).unwrap_or_default()
 }
+
+#[cfg(feature = "android-voice")]
+mod voice;
+#[cfg(feature = "android-voice")]
+pub use voice::{current_host, voice_reply};

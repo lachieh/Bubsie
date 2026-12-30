@@ -401,6 +401,21 @@ fn header(s: &State, p: Paint, page: Page) -> El {
             1.92,
         ));
     }
+    #[cfg(all(target_os = "android", feature = "android-voice"))]
+    if page == Page::Home && s.ready() && !s.journal.prefs.station {
+        bar = bar.child(
+            p.button("ask-bubsie", "Ask Bubsie")
+                .px(16.)
+                .fill(p.panel)
+                .border(1., p.line)
+                .child(p.label("Ask Bubsie", 15., 600., p.fg).a11y_hidden())
+                .on_press(|s: &mut State| {
+                    if crate::platform::open_ask().is_none() {
+                        s.warn("Couldn’t open Ask Bubsie. Try again.");
+                    }
+                }),
+        );
+    }
     let night = s.journal.prefs.night_mode;
     bar.child(
         p.button("night-mode", "Night mode")

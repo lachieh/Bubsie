@@ -1,6 +1,7 @@
 use super::{Details, Event, Id, Kind, Side, State, TimerGap};
 use crate::assistant::{Data, Feed, Log, Query, Timer};
 
+#[cfg(any(test, target_os = "ios"))]
 pub(super) mod background;
 
 const RECONNECT: &str = "Reconnect to Bubsie to check for timers.";
@@ -172,9 +173,14 @@ impl State {
                 .find(|event| Some(event.id) == id)
         } else if self.selected_timer_gap() == Some(&TimerGap::Denied) {
             None
-        } else if action == "finishSleep" {
-            // Finishing a paused nap keeps its original end time.
-            self.timer(&self.events(), Kind::Sleep)
+        } else if matches!(action, "finishSleep" | "finishFeed" | "finishPump") {
+            // Finishing a paused interval keeps its original end time.
+            let kind = match action {
+                "finishFeed" => Kind::Feed,
+                "finishPump" => Kind::Pump,
+                _ => Kind::Sleep,
+            };
+            self.timer(&self.events(), kind)
         } else {
             self.timer(&self.events(), Kind::Feed)
                 .filter(Event::running)
@@ -224,6 +230,7 @@ impl State {
 
     fn run_shortcut(&mut self, action: &str, value: &str, offline: bool) -> String {
         if action == "widget" {
+            #[cfg(any(test, target_os = "ios"))]
             if value.split('/').nth(1) == Some("home") {
                 return self.run_home_action(value, offline);
             }
@@ -288,7 +295,9 @@ impl State {
             return DENIED.into();
         }
         let details = match action {
-            "finishSleep" | "switch" => return self.control_timer(action, "", offline),
+            "finishSleep" | "finishFeed" | "finishPump" | "switch" => {
+                return self.control_timer(action, "", offline);
+            }
             "quickCare" if value == "feed" => super::controls::breastfeed(self.events()),
             "sleep" => Details::Sleep {
                 location: None,
@@ -465,7 +474,10 @@ pub(super) mod bridge {
     ) {
         // Swift lends both null-terminated strings for the duration of this call.
         let copy = |p| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
-        let action = copy(action);
+        push(id, copy(action), copy(value), voice);
+    }
+
+    fn push(id: u64, action: String, value: String, voice: Option<voice::Request>) {
         let (scope, action) = match action.split_once('/') {
             Some((scope, action)) => (Some(scope.to_owned()), action.to_owned()),
             None => (None, action),
@@ -474,7 +486,7 @@ pub(super) mod bridge {
             id,
             scope,
             action,
-            value: copy(value),
+            value,
             queued: std::time::Instant::now(),
             refresh_started: false,
             selected: None,
@@ -488,8 +500,23 @@ pub(super) mod bridge {
             wake();
         }
     }
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(crate) fn submit_android(
+        id: u64,
+        action: String,
+        value: String,
+        guard: String,
+        allowed: extern "C" fn(u64) -> bool,
+    ) {
+        #[cfg(all(target_os = "android", feature = "android-voice"))]
+        let _ = CALLBACK.set(crate::platform::voice_reply);
+        let mut request = voice::Request::new(allowed);
+        request.android_guard = Some(guard);
+        push(id, action, value, Some(request));
+    }
+
     #[unsafe(no_mangle)]
-    pub(in crate::app) extern "C" fn bubsie_cancel(id: u64) {
+    pub(crate) extern "C" fn bubsie_cancel(id: u64) {
         REQUESTS.lock().unwrap().retain(|command| command.id != id);
         REPLIES
             .lock()
@@ -885,6 +912,21 @@ pub(super) mod bridge {
             .collect()
     }
 
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(in crate::app) fn recent_received(id: Id) {
+        update_reads(|command| {
+            if command.selected == Some(id)
+                && let Some(voice) = &mut command.voice
+            {
+                voice.recent_confirmed = true;
+            }
+        });
+    }
+
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(in crate::app) use voice::android_snapshot;
+
+    #[cfg(any(test, target_os = "ios"))]
     pub(in crate::app) fn activity_snapshot(s: &State) -> String {
         let mut timers = vec![];
         let mut preserve = vec![];
@@ -939,7 +981,7 @@ pub(super) mod bridge {
                "commands":{"scope":scope, "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }
 
-    pub fn poll(s: &mut State, changed: bool) -> bool {
+    pub fn poll(s: &mut State, _changed: bool) -> bool {
         let Some(send) = CALLBACK.get() else {
             return false;
         };
@@ -952,6 +994,7 @@ pub(super) mod bridge {
         }
         let requests = take_ready(s);
         let handled = !requests.is_empty();
+        #[cfg(any(test, target_os = "ios"))]
         let replay = requests.iter().any(|request| request.id == 0);
         for command in requests {
             let Command {
@@ -994,8 +1037,10 @@ pub(super) mod bridge {
                 send(command.id, message.as_ptr());
             }
         }
+        #[cfg(any(test, target_os = "ios"))]
         let mut last = LAST.lock().unwrap();
-        if !s.saving && (changed || handled || last.0 != s.revision || last.1.is_empty()) {
+        #[cfg(any(test, target_os = "ios"))]
+        if !s.saving && (_changed || handled || last.0 != s.revision || last.1.is_empty()) {
             let snapshot = activity_snapshot(s);
             last.0 = s.revision;
             if replay || last.1 != snapshot {

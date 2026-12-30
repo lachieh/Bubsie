@@ -154,6 +154,10 @@ impl State {
         let mut data = self.shown_controls();
         data["reminders"] = self.reminder_snapshot();
         data["receipts"] = json!(receipts);
+        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+        {
+            data["voice"] = super::shortcuts::bridge::android_snapshot(self);
+        }
         if let Some(owner) = &self.owner {
             data["account"] = json!(format!("{} {}", owner.user, owner.server.web));
         } else if self.account_gone {

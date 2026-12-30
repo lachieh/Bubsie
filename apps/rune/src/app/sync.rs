@@ -392,6 +392,14 @@ impl State {
             let publish = changed || previous_home != self.home_read();
             changed |= super::shortcuts::bridge::poll(self, publish);
         }
+        #[cfg(all(target_os = "android", feature = "android-voice"))]
+        if self
+            .engine
+            .as_ref()
+            .is_some_and(|engine| crate::platform::current_host(&engine.inbox))
+        {
+            changed |= super::shortcuts::bridge::poll(self, changed);
+        }
         #[cfg(target_os = "android")]
         if let Some(engine) = &self.engine
             && self.recovering()
@@ -935,6 +943,12 @@ impl State {
                 self.toast("Server saved", None);
             }
             Reply::Profile(profile) => {
+                #[cfg(all(target_os = "android", feature = "android-voice"))]
+                if matches!(request, R::Profile)
+                    && self.owner.as_ref().is_some_and(|o| o.user == profile.me.id)
+                {
+                    super::shortcuts::bridge::profile_received();
+                }
                 #[cfg(any(test, target_os = "ios"))]
                 {
                     self.home_profile_verified = self
@@ -1042,6 +1056,8 @@ impl State {
                     {
                         #[cfg(any(test, target_os = "ios", target_os = "android"))]
                         let confirmed = self.timer_gaps.remove(&id).is_some();
+                        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+                        super::shortcuts::bridge::recent_received(id);
                         #[cfg(any(test, target_os = "ios"))]
                         self.observe_home(id);
                         #[cfg(not(any(test, target_os = "ios", target_os = "android")))]
@@ -1263,7 +1279,11 @@ impl State {
     }
 
     fn failed(&mut self, request: Request, error: Error) {
-        #[cfg(any(test, target_os = "ios"))]
+        #[cfg(any(
+            test,
+            target_os = "ios",
+            all(target_os = "android", feature = "android-voice")
+        ))]
         super::shortcuts::bridge::read_failed(&request, &error);
         #[cfg(any(test, target_os = "ios"))]
         if matches!(request, Request::Profile) && !error.is_outage() {

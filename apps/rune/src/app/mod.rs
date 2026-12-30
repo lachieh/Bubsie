@@ -6,8 +6,14 @@ mod links;
 mod live;
 mod picker;
 mod reminders;
-#[cfg(any(test, target_os = "ios"))]
+#[cfg(any(
+    test,
+    target_os = "ios",
+    all(target_os = "android", feature = "android-voice")
+))]
 mod shortcuts;
+#[cfg(all(target_os = "android", feature = "android-voice"))]
+pub(crate) use shortcuts::bridge::{bubsie_cancel, submit_android};
 mod sync;
 
 pub use amounts::{AmountDraft, Prompt};

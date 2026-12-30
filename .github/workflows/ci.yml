@@ -130,8 +130,9 @@ jobs:
         working-directory: apps/rune/android
         run: |
           rustup target add aarch64-linux-android
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
-          ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug assembleRelease bundleRelease
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"
+          ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug assembleRelease bundleRelease \
+            lintVoice testVoiceUnitTest assembleVoice
       - name: Keep the ARM64 test APK and unsigned release bundle
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v6

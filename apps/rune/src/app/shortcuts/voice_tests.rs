@@ -50,6 +50,33 @@ fn saved(s: &mut State) {
 }
 
 #[test]
+fn android_name_checks_only_see_the_verified_profile_and_exclude_the_selected_id() {
+    use crate::app::shortcuts::bridge::android_snapshot;
+    let mut s = signed_in();
+    let mut other = s.baby().unwrap().clone();
+    let profile = s.journal.profile.as_mut().unwrap();
+    other.id = Id::new_v4();
+    profile.my_babies.push(other.clone());
+    other.id = Id::new_v4();
+    other.name = "Archived".into();
+    profile.archived_babies.push(other);
+    let snapshot = android_snapshot(&s);
+    assert_eq!(snapshot["baby"], "Olive");
+    // A second child with the same name must keep that name ambiguous.
+    assert_eq!(
+        snapshot["otherNames"],
+        serde_json::json!(["Olive", "Archived"])
+    );
+    s.journal
+        .profile
+        .as_mut()
+        .unwrap()
+        .household_members
+        .clear();
+    assert!(android_snapshot(&s).is_null());
+}
+
+#[test]
 fn spoken_answers_include_pending_changes_and_use_the_selected_child() {
     let _guard = test_bridge();
     let mut s = signed_in();

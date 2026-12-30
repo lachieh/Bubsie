@@ -75,9 +75,13 @@ internal class NanoController(
         client = null
     }
 
-    suspend fun interpret(input: String, followUp: Care.Missing?, context: String = ""): Care? {
+    suspend fun interpret(request: NanoRequest): Care? {
+        currentCoroutineContext().ensureActive()
         if (current !is NanoState.Ready) return null
-        return client?.interpret(input, followUp, context)
+        val active = client ?: return null
+        val result = active.interpret(request)
+        currentCoroutineContext().ensureActive()
+        return result.takeIf { active === client && current is NanoState.Ready }
     }
 
     fun check(download: Boolean = false) {

@@ -20,8 +20,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 @SuppressLint("SetTextI18n")
@@ -107,7 +109,7 @@ internal class AskDialog(
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         body.addView(label("For ${target.baby}", 15))
-        answer.text = "Try “When was the last poo?” or “How much did she sleep today?” Leave out names."
+        answer.text = "Try “When was the last poo?” or “How much did she sleep today?” You can use the selected baby’s name in questions."
         body.addView(answer, spaced(14))
         body.addView(input, spaced(10))
         body.addView(pair(mic, send), spaced(6))
@@ -197,6 +199,12 @@ internal class AskDialog(
         message("Install an offline English text-to-speech voice to hear replies.")
     }
 
+    private fun checkBaby() {
+        followUp = null
+        history.clear()
+        message("Check the selected baby and ask again. Use only the name shown above, or leave out names.")
+    }
+
     private fun start(block: suspend () -> Unit) {
         if (busy || !app.permitted(target)) return
         host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
@@ -204,11 +212,18 @@ internal class AskDialog(
         busy = true
         render()
         operation = scope.launch {
+            var showShortcuts = false
             try {
                 block()
+            } catch (_: TimeoutCancellationException) {
+                showShortcuts = true
+                message(NANO_TIMEOUT_MESSAGE)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: UnverifiedChild) {
+                checkBaby()
             } catch (e: GenAiException) {
+                showShortcuts = true
                 message(e.guidance())
             } catch (_: Exception) {
                 message(if (saving) "No confirmation. Check the log before retrying."
@@ -216,6 +231,11 @@ internal class AskDialog(
             } finally {
                 saving = false
                 busy = false
+                if (showShortcuts) {
+                    history.clear()
+                    followUp = null
+                    shortcuts.isVisible = true
+                }
                 render()
             }
         }
@@ -275,18 +295,22 @@ internal class AskDialog(
         if (text.isBlank()) return message("Type a request or tap Speak.")
         if (text.length > 300) return message("Keep the request under 300 characters.")
         if (followUp == null && !fromSpeech) captured = app.selection ?: return
+        val prompt = captured.forNano(text) ?: return checkBaby()
+        val named = prompt != text
+        if (named && followUp != null) return checkBaby()
         start {
             message("Interpreting on this phone…")
-            val request = withTimeoutOrNull(35_000) {
-                history.interpret(text, followUp) { context ->
-                    if (app.permitted(captured) && isShowing) app.nano.interpret(text, followUp, context)
+            val request = withTimeout(NANO_TIMEOUT_MS) {
+                history.interpret(prompt, followUp, readOnly = named || readOnlyQuestion(prompt)) { step ->
+                    if (app.permitted(captured) && isShowing) app.nano.interpret(step)
                     else null
                 }
             }
             if (!app.permitted(captured)) return@start dismiss()
             if (request !is Care.Read || request.lookup == null) history.clear()
             when (request) {
-                null -> message("I couldn’t verify what you meant. Try rephrasing, or check the logs below.")
+                null -> message(if (named) "I couldn’t verify that question. To log care, leave out names."
+                    else "I couldn’t verify what you meant. Try rephrasing, or check the logs below.")
                 is Care.Missing -> {
                     followUp = request
                     input.text.clear()
@@ -296,7 +320,9 @@ internal class AskDialog(
                     if (request.lookup != null) {
                         return@start runLookup(request.lookup) { context ->
                             message("Checking the second part of your question…")
-                            val next = withTimeoutOrNull(25_000) { app.nano.interpret(text, null, context) }
+                            val next = withTimeout(NANO_TIMEOUT_MS) {
+                                app.nano.interpret(NanoRequest(prompt, context = context, readOnly = true))
+                            }
                             (next as? Care.Read)?.lookup
                         }
                     }

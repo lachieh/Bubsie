@@ -41,7 +41,7 @@ class HistorySessionTest {
         }
         val attempts = mutableListOf<String>()
         val result = session.interpret(question, null) {
-            attempts.add(it)
+            attempts.add(it.context)
             if (attempts.size == 1) Care.decode("""{"action":"lastFeed","value":"","child":""}""", input = question)
             else prediction(question, latest)
         }

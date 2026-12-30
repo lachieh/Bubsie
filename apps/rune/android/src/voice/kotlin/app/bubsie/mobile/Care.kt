@@ -79,7 +79,10 @@ internal sealed class Care(val action: String) {
         }
 
         // Strict streaming JSON rejects duplicate keys, coercions, trailing text and extra actions.
-        fun decode(output: String, followUp: Missing? = null, input: String = ""): Care? {
+        fun decode(output: String, followUp: Missing? = null, input: String = "") =
+            decodeIntent(output)?.let { validate(it, followUp, input) }
+
+        fun decodeIntent(output: String): CareIntent? {
             val text = output.trim()
             if (text.length !in 1..512) return null
             val json = if (text.startsWith("```json") && text.endsWith("```"))
@@ -96,10 +99,9 @@ internal sealed class Care(val action: String) {
                     }
                     reader.endObject()
                     if (reader.peek() != JsonToken.END_DOCUMENT) return null
-                    val intent = CareIntent(fields["action"] ?: return null,
+                    CareIntent(fields["action"] ?: return null,
                         fields["value"] ?: return null, fields["child"] ?: return null,
                         fields["period"].orEmpty(), fields["then"] ?: "done")
-                    validate(intent, followUp, input)
                 }
             } catch (_: java.io.IOException) {
                 null

@@ -21,8 +21,8 @@ and sync to the configured server. Other caregivers can see those changes.
    The normal app's verified links and passkey associations may not cover this
    test package and certificate. Create or select a baby and let the logs load.
 4. Open **Settings → This device → Gemini Nano**. If the phone needs files,
-   choose **Download Gemini Nano** on Wi-Fi. If it says **Ready on this
-   phone**, you can start immediately.
+   choose **Download Gemini Nano** on Wi-Fi. Once it says **Ready on this
+   phone**, tap **Test Gemini Nano**.
 5. From Home, tap **Ask Bubsie** under the date. Check the baby's name.
    **Gemini Nano settings** opens the same controls. The AppFunctions tests
    work independently on Android 16 and up, even with Nano turned off.
@@ -49,6 +49,19 @@ the app info screen. If **Open AICore** is available, check its **Settings →
 Manage AI models** screen. Some phones have no per-model removal option.
 Clearing all AICore data can affect other apps.
 
+## Check the model separately
+
+**Ready on this phone** means Android reports that the model is available.
+**Test Gemini Nano** asks it “When did the baby last poop?” and checks whether
+it chooses the latest dirty diaper lookup. The test runs the same interpreter
+as Ask Bubsie, without a microphone, a child's name or any journal access.
+It only passes when Nano selects the correct lookup. Keep Bubsie open until
+it finishes. If it fails, report the message including any ML Kit number.
+You don't need to share your logs.
+
+Use a compatible physical device to check inference. An emulator can run the
+rest of the app even when ML Kit reports Gemini Nano unavailable.
+
 ## Try Nano
 
 Type a short English request and tap **Ask**. To try the same request by
@@ -56,6 +69,11 @@ voice, tap **Speak** and allow the microphone. **Stop** finishes transcription.
 **Cancel** discards the turn. **Speak replies** needs an installed offline
 English voice. Bubsie's Night mode always silences spoken replies.
 
+- Check the name under **Ask Bubsie**. If the selected baby is Robin, try
+  “When did Robin last poop?” Bubsie replaces the selected baby's full
+  display name with “the baby” on this phone before asking Nano. A name
+  can't switch children. If the name matches another baby in the profile,
+  check the selection and ask without a name. Leave names out of changes.
 - Ask “Look at full logs, when was most recent poo?” Mixed diapers count
   as dirty. Compare the result with History. Within two minutes, in the same
   dialog, ask “When did she last poo before that?”
@@ -65,8 +83,8 @@ English voice. Bubsie's Night mode always silences spoken replies.
   first sleep after it. An instantaneous bottle uses its logged time.
 - Use **Check logs without Nano** to run the same journal tools directly for
   a dirty diaper, a sleep comparison or the gap after a bottle. This also
-  works when the phone lacks Nano. If the buttons work but the same typed
-  question fails, report the wording and which answer you received.
+  works when the phone lacks Nano. Compare **Last dirty diaper** with both
+  the typed question and History to check the journal separately.
 - Try “When did she last eat?”, “Which side was last?”, “How many diapers
   today?”, “How long have the timers been running?”, “How was last night?”
   or “What did I miss?” The last question covers activity since your last
@@ -88,7 +106,10 @@ The [ML Kit Prompt API](https://developers.google.com/ml-kit/genai/prompt/androi
 uses the stable model and typed output when AICore advertises that capability.
 Otherwise Nano returns strictly validated JSON. Bubsie manages the tool calls
 so that Nano 3 phones can use them. Nano proposes one operation. Bubsie
-checks it against the question and can ask Nano to try again once for a read.
+checks it against the question. If the prediction doesn't match, the request
+is too large or the output format fails, Bubsie can try once more with a
+shorter read-only JSON request. A reported policy block, cancellation,
+quota limit or service failure stops the request. No retry can log care.
 A paired question can request one more read, never a write. Nano receives
 the question, any missing-field prompt, and for a second lookup only the tool
 description and a number or whether a match was found. It never gets the
@@ -144,7 +165,7 @@ these commands from the repository root.
 
 ```sh
 cd apps/rune/android
-./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=11
+./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=12
 ```
 
 The ARM64 APK at `build/outputs/apk/voice/Bubsie-voice.apk` uses the local

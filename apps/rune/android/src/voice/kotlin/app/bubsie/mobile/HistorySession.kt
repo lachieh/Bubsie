@@ -1,6 +1,7 @@
 package app.bubsie.mobile
 
 import android.os.SystemClock
+import com.google.mlkit.genai.common.GenAiException
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -16,23 +17,32 @@ internal class HistorySession(private val clock: () -> Long = SystemClock::elaps
     suspend fun interpret(
         input: String,
         followUp: Care.Missing?,
-        generate: suspend (String) -> Care?,
+        readOnly: Boolean = readOnlyQuestion(input),
+        generate: suspend (NanoRequest) -> Care?,
     ): Care? {
-        if (followUp != null) return generate("")
+        if (followUp != null) return generate(NanoRequest(input, followUp, readOnly = readOnly))
         val prior = previous?.let {
             "The previous result was a $it. For 'before that' use action previous, value $it, period all."
         }.orEmpty()
-        val first = generate(prior)?.withHistory()
+        var failure: GenAiException? = null
+        val first = try {
+            generate(NanoRequest(input, context = prior, readOnly = readOnly))?.withHistory()
+        } catch (e: GenAiException) {
+            if (!e.canRetryAsJson()) throw e
+            failure = e
+            null
+        }
         if (first != null && validStart(input, first)) return first
         // A failed prediction can only be retried as a read. Never repair into a write.
-        val retry = generate("""
-            $prior
-            Retry a READ only. Match the exact subject and time range. No logging.
-            Poo/poop means soiled, including mixed diapers. When means latest, how many means count.
-            Compare two periods with then=compare. A time gap starts with latest and then=after.
-            Choose unknown for unsupported requests.
-        """.trimIndent())?.withHistory() as? Care.Read ?: return null
-        return retry.takeIf { validStart(input, it) }
+        val retry = generate(NanoRequest(
+            input,
+            context = "$prior READ only. Match subject and period. When means latest, how many means count.",
+            readOnly = true,
+            plainJson = true,
+        ))?.withHistory() as? Care.Read
+        if (retry != null && validStart(input, retry)) return retry
+        if (failure != null) throw failure
+        return null
     }
 
     // Older model output may still use the summary tool for a feed.

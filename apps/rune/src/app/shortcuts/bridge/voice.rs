@@ -48,8 +48,17 @@ pub(in crate::app) fn android_snapshot(s: &State) -> serde_json::Value {
     };
     let events = s.events();
     let stamp = |action| guard(s, &events, action);
+    let other_names: Vec<_> = s
+        .journal
+        .profile
+        .iter()
+        .flat_map(|p| p.my_babies.iter().chain(&p.archived_babies))
+        .filter(|baby| Some(baby.id) != s.journal.selected)
+        .map(|baby| &baby.name)
+        .collect();
     json!({
         "scope": scope, "family": stamp("read"),
+        "otherNames": other_names,
         "baby": s.baby().map(|b| &b.name), "night": s.journal.prefs.night_mode,
         "sleepActive": s.timer(&events, Kind::Sleep).is_some(),
         "sleep": stamp("sleep"), "feed": stamp("breast"),

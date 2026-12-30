@@ -17,12 +17,27 @@ internal class Selection(snapshot: JSONObject) {
     val scope = snapshot.getString("scope")
     val family = snapshot.getString("family")
     val baby = snapshot.getString("baby")
+    private val otherNames = snapshot.optJSONArray("otherNames")?.let { names ->
+        List(names.length()) { names.getString(it) }.toSet()
+    }.orEmpty()
     val night = snapshot.getBoolean("night")
     val sleepActive = snapshot.getBoolean("sleepActive")
     private val guards = listOf("sleep", "feed", "pump", "diaper").associateWith(snapshot::getString)
 
     fun same(other: Selection?) =
-        other != null && scope == other.scope && family == other.family && baby == other.baby
+        other != null && scope == other.scope && family == other.family && baby == other.baby &&
+            otherNames == other.otherNames
+
+    // Names never select a child. Match whole display names locally and refuse
+    // a sibling or an ambiguous match even if the model would omit the name.
+    fun forNano(input: String): String? {
+        fun name(value: String) = Regex(
+            """(?<![\p{L}\p{M}\p{N}-])${Regex.escape(value.trim())}(?![\p{L}\p{M}\p{N}-])""",
+            RegexOption.IGNORE_CASE,
+        )
+        if (baby.isBlank() || otherNames.any { it.isNotBlank() && name(it).containsMatchIn(input) }) return null
+        return name(baby).replace(input, "the baby")
+    }
 
     fun guard(change: Care.Write) = guards.getValue(change.group)
 }

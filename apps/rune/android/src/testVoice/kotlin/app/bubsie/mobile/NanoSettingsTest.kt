@@ -14,6 +14,7 @@ import androidx.core.view.isVisible
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.GenAiException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.runTest
@@ -38,6 +39,7 @@ class NanoSettingsTest {
         var downloads = 0
         var checks = 0
         var closed = false
+        var generate: suspend (NanoRequest) -> Care? = { error("Unexpected inference") }
         val events = Channel<DownloadStatus>(Channel.UNLIMITED)
         override val name = "nano-v3"
         override suspend fun status(): Nano.Status {
@@ -45,7 +47,7 @@ class NanoSettingsTest {
             return available
         }
         override fun download() = events.receiveAsFlow().also { downloads++ }
-        override suspend fun interpret(input: String, followUp: Care.Missing?, context: String) = error("Unexpected inference")
+        override suspend fun interpret(request: NanoRequest) = generate(request)
         override fun close() { closed = true }
     }
 
@@ -166,15 +168,10 @@ class NanoSettingsTest {
         reopened.check(download = true)
         testScheduler.runCurrent()
         assertEquals(NanoState.Off, reopened.current)
-        assertNull(reopened.interpret("Test", null))
+        assertNull(reopened.interpret(NanoRequest("Test")))
     }
 
-    @Test fun settingsShowRealByteEventsAndSendStorageManagementToAndroid() = runTest {
-        val ai = "com.google.android.aicore"
-        shadowOf(context.packageManager).installPackage(PackageInfo().apply {
-            packageName = ai
-            applicationInfo = ApplicationInfo().apply { packageName = ai }
-        })
+    private fun openSettings(model: NanoController): Pair<Activity, NanoSettings> {
         WidgetCore.core = object : Core {
             override fun tokens(): String {
                 val palette = """{"surface":0,"surface-raised":0,"neutral-800":0,"neutral-600":0,"neutral-200":0,"primary-500":0}"""
@@ -183,21 +180,74 @@ class NanoSettingsTest {
             override fun present(facts: String?, now: Long, seen: Long, hidden: Boolean) = error("Unexpected journal call")
         }
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val model = NanoController(this, prefs) { client }
         val dialog = NanoSettings(activity, model, false)
-        val looper = shadowOf(Looper.getMainLooper())
+        dialog.show()
+        shadowOf(Looper.getMainLooper()).idle()
+        return activity to dialog
+    }
+
+    private fun NanoSettings.views(): Sequence<View> {
         fun children(view: View): Sequence<View> = sequence {
             yield(view)
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) yieldAll(children(view.getChildAt(i)))
             }
         }
-        val views = children(dialog.window!!.decorView)
-        fun click(name: String) = views.filterIsInstance<TextView>().first { it.isVisible && it.text == name }.performClick()
-        dialog.show()
-        looper.idle()
+        return children(window!!.decorView)
+    }
+
+    @Test fun settingsProbeRequiresTheCorrectPredictionAndStopsWhenDisabled() = runTest {
+        client.available = Nano.Status.READY
+        val model = NanoController(this, prefs) { client }
+        val (_, dialog) = openSettings(model)
+        val looper = shadowOf(Looper.getMainLooper())
         testScheduler.runCurrent()
         looper.idle()
+        val views = dialog.views().filterIsInstance<TextView>().filter { it.isVisible }
+        val test = views.first { it.text == "Test Gemini Nano" }
+        fun runProbe(): List<String> {
+            test.performClick()
+            looper.idle()
+            return views.map { it.text.toString() }.toList()
+        }
+        client.generate = { request ->
+            assertEquals("When did the baby last poop?", request.input)
+            assertTrue(request.readOnly)
+            request.validate(CareIntent("latest", "soiled", ""))
+        }
+        assertTrue(runProbe().any { it.startsWith("Passed.") })
+        client.generate = { Care.Read("lookup", Lookup("latest", "feed")) }
+        assertTrue(runProbe().any { it.contains("couldn’t verify") })
+        client.generate = { throw GenAiException(Exception("private detail"), GenAiException.ErrorCode.BUSY) }
+        val busy = runProbe()
+        assertTrue(busy.any { it.contains("ML Kit 9") })
+        assertFalse(busy.any { it.contains("private detail") })
+        var cancelled = false
+        client.generate = { try { awaitCancellation() } finally { cancelled = true } }
+        runProbe()
+        assertFalse(test.isEnabled)
+        model.enable(false)
+        looper.idle()
+        assertTrue(cancelled)
+        assertFalse(test.isVisible)
+        dialog.dismiss()
+        looper.idle()
+    }
+
+    @Test fun settingsShowRealByteEventsAndSendStorageManagementToAndroid() = runTest {
+        val ai = "com.google.android.aicore"
+        shadowOf(context.packageManager).installPackage(PackageInfo().apply {
+            packageName = ai
+            applicationInfo = ApplicationInfo().apply { packageName = ai }
+        })
+        val model = NanoController(this, prefs) { client }
+        val (activity, dialog) = openSettings(model)
+        val looper = shadowOf(Looper.getMainLooper())
+        val views = dialog.views()
+        fun click(name: String) = views.filterIsInstance<TextView>().first { it.isVisible && it.text == name }.performClick()
+        testScheduler.runCurrent()
+        looper.idle()
+        assertFalse(views.filterIsInstance<TextView>().any { it.isVisible && it.text == "Test Gemini Nano" })
         click("Download Gemini Nano")
         client.events.send(DownloadStatus.DownloadStarted(10_000_000))
         client.events.send(DownloadStatus.DownloadProgress(4_000_000))

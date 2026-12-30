@@ -93,10 +93,15 @@ internal fun Lookup.canStart(input: String): Boolean {
     return true
 }
 
-internal fun consistentWith(input: String, request: Care): Boolean {
+internal fun readOnlyQuestion(input: String): Boolean {
     val text = input.lowercase()
-    if (request !is Care.Read) return !question.containsMatchIn(text) && !earlier.containsMatchIn(text) &&
-        "yesterday" !in text && !fullHistory.containsMatchIn(text)
+    return question.containsMatchIn(text) || earlier.containsMatchIn(text) ||
+        "yesterday" in text || fullHistory.containsMatchIn(text)
+}
+
+internal fun consistentWith(input: String, request: Care): Boolean {
+    if (request !is Care.Read) return !readOnlyQuestion(input)
+    val text = input.lowercase()
     val mentioned = topics.filterValues { it.containsMatchIn(text) }.keys.toMutableSet()
     if ("soiled" in mentioned || "wet" in mentioned) mentioned.remove("diaper")
     if ("bottle" in mentioned || "nursing" in mentioned) mentioned.remove("feed")
@@ -121,8 +126,12 @@ internal fun consistentWith(input: String, request: Care): Boolean {
     if (days.isNotEmpty() && lookup.period !in days) return false
     if (days.size == 2 && lookup.subject == "sleep" && !quantity.containsMatchIn(text) &&
         lookup.operation != "duration") return false
-    if (days.isEmpty() && fullHistory.containsMatchIn(text) && lookup.period != "all") return false
-    timeSpan.find(text)?.destructured?.let { (n, unit) ->
+    val span = timeSpan.find(text)
+    // A model-supplied "today" can hide the most recent event. Require
+    // evidence of a time window before narrowing a latest-event search.
+    if (days.isEmpty() && lookup.period != "all" &&
+        (fullHistory.containsMatchIn(text) || (lookup.operation == "latest" && span == null))) return false
+    span?.destructured?.let { (n, unit) ->
         val number = n.toIntOrNull() ?: listOf("", "one", "two", "three", "four", "five", "six", "seven").indexOf(n)
         if (lookup.period != "$number${unit.first()}") return false
     }

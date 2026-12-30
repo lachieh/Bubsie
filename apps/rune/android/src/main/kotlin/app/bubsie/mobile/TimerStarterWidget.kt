@@ -36,8 +36,9 @@ internal class TimerStarterWidget : HomeWidget() {
     override fun padding(context: Context, view: WidgetView, space: SizeF): Float {
         fun plan(padding: Float) =
             TimerLayout.plan(space.width - 2 * padding, space.height - 2 * padding, view.actions.size, padding = padding)
+        val unpadded = plan(0f)
         val clocks = clockWidths(context.resources.displayMetrics)
-        return paddings.first { plan(it).keepsWhatFits(plan(0f), clocks) }
+        return paddings.first { plan(it).keepsWhatFits(unpadded, clocks) }
     }
 
     // Android puts digits on whole pixels, so a clock can be wider than its font says.

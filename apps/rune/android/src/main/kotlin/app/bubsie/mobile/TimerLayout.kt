@@ -88,9 +88,10 @@ internal object TimerLayout {
             else Box(0f, 0f, min(width, 220f), min(132f, (height - gaps) / total))
         val unpadded = card(wholeWidth, wholeHeight, gaps)
         val gap = if (padding > 0 && unpadded.width < WORDS_FROM) GAP / 2 else GAP
-        val card = card(width, height, gap * (total - 1))
-        val usedWidth = if (row) card.width * total + gap * (total - 1) else card.width
-        val usedHeight = if (row) card.height else card.height * total + gap * (total - 1)
+        val usedGaps = gap * (total - 1)
+        val card = card(width, height, usedGaps)
+        val usedWidth = if (row) card.width * total + usedGaps else card.width
+        val usedHeight = if (row) card.height else card.height * total + usedGaps
         val left = (width - usedWidth) / 2
         val first = top + (height - usedHeight) / 2
         return Plan(row, gap, card.width, card.height, List(total) { i ->

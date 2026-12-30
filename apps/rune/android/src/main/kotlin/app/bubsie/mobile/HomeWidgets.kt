@@ -75,7 +75,11 @@ internal class Frame(
      * so gaps and edges stay exact when that is less than it reported.
      */
     fun group(row: Boolean, box: Box, cells: List<RemoteViews>, gap: Float = StatsLayout.GAP): RemoteViews {
-        val layout = if (!row) R.layout.widget_column else if (gap < StatsLayout.GAP) R.layout.widget_row_close else R.layout.widget_row
+        val layout = when {
+            !row -> R.layout.widget_column
+            gap < StatsLayout.GAP -> R.layout.widget_row_close
+            else -> R.layout.widget_row
+        }
         val group = RemoteViews(context.packageName, layout)
         place(group, R.id.group, box)
         cells.forEach { group.addView(R.id.group, it) }
@@ -117,7 +121,7 @@ internal abstract class HomeWidget : AppWidgetProvider() {
     abstract val usual: SizeF
     abstract fun build(frame: Frame, id: Int): RemoteViews
     abstract fun padding(context: Context, view: WidgetView, space: SizeF): Float
-    protected val paddings = generateSequence(StatsLayout.GAP) { it - .5f }.takeWhile { it >= 0 }.toList()
+    protected val paddings = generateSequence(StatsLayout.GAP) { it - .5f }.takeWhile { it >= 0 }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = HomeWidgets.redraw(context)
 

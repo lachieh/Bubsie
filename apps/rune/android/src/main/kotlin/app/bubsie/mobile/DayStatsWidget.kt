@@ -33,10 +33,13 @@ internal class DayStatsWidget : HomeWidget() {
         val painter = WidgetPainter(context, WidgetCore.design, 1f)
         fun plan(padding: Float) = StatsLayout.plan(space.width - 2 * padding, space.height - 2 * padding, texts.size)
         fun saysWhen(plan: StatsLayout.Plan) = StatsLayout.fit(texts, plan.width, plan.height, WidgetCore.design.shapes, painter).lines > 0
-        val readable = paddings.filter { plan(it).height >= min(plan(0f).height, StatsLayout.READABLE_BLOB) }
-        val visible = readable.filter { it >= 3 }.ifEmpty { readable }
-        val complete = visible.filter { plan(it).count == plan(0f).count }.ifEmpty { visible }
-        return complete.find { saysWhen(plan(it)) } ?: complete.first()
+        fun Sequence<Float>.prefer(test: (Float) -> Boolean) = filter(test).ifEmpty { this }
+        return paddings
+            .prefer { plan(it).height >= min(plan(0f).height, StatsLayout.READABLE_BLOB) }
+            .prefer { it >= 3 }
+            .prefer { plan(it).count == plan(0f).count }
+            .prefer { saysWhen(plan(it)) }
+            .first()
     }
 
     override fun build(frame: Frame, id: Int): RemoteViews {

@@ -60,6 +60,27 @@ pub const SCENES: &[Scene] = &[
         today(s);
         s.os = Os::Android;
     }),
+    // The same afternoon as `today`, for store images shown side by side.
+    ("today-nap", |s| {
+        today(s);
+        s.journal.prefs.theme = Theme::Dark;
+        let baby_id = s.journal.selected.unwrap();
+        s.journal.recent.get_mut(&baby_id).unwrap().insert(
+            0,
+            Event {
+                paused: false,
+                version: None,
+                logged_by_id: None,
+                created_at: None,
+                id: Id::from_u128(399),
+                baby_id,
+                started_at: s.now - TimeDelta::seconds(353),
+                ended_at: None,
+                details: Details::inferred(Kind::Sleep, &[]),
+            },
+        );
+        s.range = None;
+    }),
     ("night", |s| {
         today(s);
         s.journal.prefs.night_mode = true;

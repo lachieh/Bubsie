@@ -22,6 +22,7 @@
     "rune:web": "node apps/rune/scripts/web.mjs",
     "rune:check-links": "node apps/rune/scripts/check-links.mjs",
     "rune:ios": "python3 apps/rune/scripts/ios.py",
+    "rune:store-images": "node apps/rune/scripts/store-images.mjs",
     "rune:testflight-link": "node apps/rune/scripts/testflight.mjs",
     "rune:android": "cd apps/rune/android && ./gradlew assembleDebug",
     "icons": "node scripts/render-icons.mjs"

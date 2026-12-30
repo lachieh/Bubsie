@@ -72,7 +72,7 @@ internal class WidgetPainter(context: Context, private val design: Design, priva
         drawRoundRect(left, top, left + width, top + height, radius, radius, paint)
     }
 
-    fun nameWidth(baby: String, width: Float) = width(shortened(baby, width), Type.STRONG, 12f) + 18
+    private fun nameWidth(baby: String, width: Float) = width(shortened(baby, width), Type.STRONG, 12f) + 18
 
     private fun shortened(baby: String, width: Float) = ellipsize(baby, Type.STRONG, 12f, width - 18)
 

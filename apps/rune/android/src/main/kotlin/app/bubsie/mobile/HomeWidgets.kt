@@ -23,10 +23,8 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.edit
 import org.json.JSONObject
-import java.util.TimeZone
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -46,11 +44,20 @@ internal class Look(val now: Palette, val night: Palette?) {
     }
 }
 
+internal data class Style(val backdrop: Boolean = false, val name: Boolean = false)
+
 internal class Frame(
-    val context: Context, val view: WidgetView, val look: Look, val width: Float, val height: Float,
+    val context: Context, val view: WidgetView, val look: Look, size: SizeF, val style: Style,
     val hidden: Boolean, val tap: PendingIntent, val copies: Int,
 ) {
-    val top = if (view.baby == null) 0f else StatsLayout.NAME
+    val baby = view.baby.takeIf { style.name }
+    val top = if (baby == null) 0f else StatsLayout.NAME
+
+    private val narrowest = TimerLayout.narrowestRow(context.resources.configuration.fontScale)
+    private val spare = min(size.width - narrowest, size.height - top - TimerLayout.SHORTEST)
+    val padding = if (style.backdrop) (spare / 2).coerceIn(0f, StatsLayout.GAP) else 0f
+    val width = size.width - 2 * padding
+    val height = size.height - 2 * padding
 
     /** Pixels per dp that keep every copy of the drawings inside the system's limit for one update. */
     fun painter(pages: Int = 1): WidgetPainter {
@@ -61,7 +68,7 @@ internal class Frame(
     }
 
     fun place(views: RemoteViews, id: Int, box: Box) {
-        fun px(dp: Float) = (dp * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(0)
+        fun px(dp: Float) = ((dp + padding) * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(0)
         views.setViewPadding(id, px(box.left), px(box.top), px(width - box.right), px(height - box.bottom))
     }
 
@@ -95,29 +102,21 @@ internal class Frame(
         }
     }
 
-    fun begin(views: RemoteViews, backdrop: Boolean, content: Box, painter: WidgetPainter) {
+    fun begin(views: RemoteViews, painter: WidgetPainter) {
         views.setOnClickPendingIntent(android.R.id.background, tap)
-        views.setViewVisibility(R.id.backdrop, if (backdrop) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.backdrop, if (style.backdrop) View.VISIBLE else View.GONE)
         tint(views, R.id.backdrop) { it.surface }
-        views.setViewVisibility(R.id.baby_name, if (view.baby == null) View.GONE else View.VISIBLE)
-        if (view.baby == null) {
-            views.setImageViewBitmap(R.id.baby_name, null)
-            views.setContentDescription(R.id.baby_name, "")
-            place(views, R.id.backdrop, content)
-        } else {
-            image(views, R.id.baby_name) { painter.name(view.baby, width, it) }
-            views.setContentDescription(R.id.baby_name, view.baby)
-            val name = painter.nameWidth(view.baby, width)
-            val left = min(content.left, (width - name) / 2)
-            val right = max(content.right, (width + name) / 2)
-            place(views, R.id.backdrop, Box(left, 0f, right - left, content.bottom))
-        }
+        views.setViewVisibility(R.id.baby_name, if (baby == null) View.GONE else View.VISIBLE)
+        views.setContentDescription(R.id.baby_name, baby.orEmpty())
+        place(views, R.id.baby_name, Box(0f, 0f, width, height))
+        if (baby == null) views.setImageViewBitmap(R.id.baby_name, null)
+        else image(views, R.id.baby_name) { painter.name(baby, width, it) }
     }
 }
 
 internal abstract class HomeWidget : AppWidgetProvider() {
     abstract val usual: SizeF
-    abstract fun build(frame: Frame, id: Int, backdrop: Boolean): RemoteViews
+    abstract fun build(frame: Frame, id: Int): RemoteViews
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = HomeWidgets.redraw(context)
 
@@ -139,6 +138,7 @@ internal object HomeWidgets {
     private const val STALE = 25 * 60_000L
     private const val ASK_AGAIN = 60_000L
     private const val UNLOCK = 10_000L
+    private val KEPT = listOf("backdrop", "name", "page")
     private val widgets = listOf(DayStatsWidget(), TimerStarterWidget())
     private val main = Handler(Looper.getMainLooper())
     val drawing: ExecutorService = Executors.newSingleThreadExecutor()
@@ -148,22 +148,33 @@ internal object HomeWidgets {
 
     fun store(context: Context) = context.getSharedPreferences("home-widgets", Context.MODE_PRIVATE)
 
-    fun backdrop(context: Context, id: Int) = store(context).getBoolean("backdrop-$id", false)
-    fun setBackdrop(context: Context, id: Int, on: Boolean) = store(context).edit { putBoolean("backdrop-$id", on) }
+    fun style(context: Context, id: Int, view: WidgetView) = store(context).run {
+        Style(getBoolean("backdrop-$id", false), getBoolean("name-$id", view.several))
+    }
+
+    fun setStyle(context: Context, id: Int, view: WidgetView, style: Style) = store(context).edit {
+        putBoolean("backdrop-$id", style.backdrop)
+        if (style.name != style(context, id, view).name) {
+            if (style.name == view.several) remove("name-$id") else putBoolean("name-$id", style.name)
+        }
+    }
+
     fun page(context: Context, id: Int) = store(context).getInt("page-$id", 0)
     fun setPage(context: Context, id: Int, page: Int) = store(context).edit { putInt("page-$id", page) }
 
     fun forget(context: Context, ids: IntArray) = store(context).edit {
-        for (id in ids) remove("backdrop-$id").remove("page-$id")
+        for (id in ids) for (key in KEPT) remove("$key-$id")
     }
 
     fun restore(context: Context, oldIds: IntArray, newIds: IntArray) {
         // Read everything first. An old id can be another widget's new one.
-        val saved = oldIds.map { backdrop(context, it) to page(context, it) }
-        forget(context, oldIds)
-        saved.zip(newIds.asList()).forEach { (settings, id) ->
-            setBackdrop(context, id, settings.first)
-            setPage(context, id, settings.second)
+        val saved = store(context).all
+        forget(context, oldIds + newIds)
+        store(context).edit {
+            for ((old, new) in oldIds.zip(newIds)) for (key in KEPT) when (val value = saved["$key-$old"]) {
+                is Boolean -> putBoolean("$key-$new", value)
+                is Int -> putInt("$key-$new", value)
+            }
         }
         redraw(context)
     }
@@ -213,20 +224,21 @@ internal object HomeWidgets {
         schedule(context, view, placed.keys, locked)
     }
 
-    fun preview(context: Context, widget: HomeWidget, id: Int, size: SizeF, backdrop: Boolean): RemoteViews {
+    fun preview(context: Context, widget: HomeWidget, id: Int, size: SizeF, style: Style): RemoteViews {
         val view = view(context, context.locked())
-        return widget.build(frame(context, view, size, context.locked(), WIDGET_CATEGORY_HOME_SCREEN, 1), id, backdrop)
+        return widget.build(frame(context, view, size, style, context.locked(), WIDGET_CATEGORY_HOME_SCREEN, 1), id)
     }
+
+    /** Launchers can lay out fewer pixels than they report. The Pixel launcher's rows are 5% shorter. */
+    fun tight(size: SizeF) = SizeF(size.width, size.height * .95f)
 
     private fun draw(context: Context, widget: HomeWidget, id: Int, options: Bundle, locked: Boolean): RemoteViews {
         val category = options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)
         val view = view(context, !WidgetPolicy.showDetails(category, locked))
         val sizes = sizes(options).ifEmpty { listOf(widget.usual) }
-        val backdrop = backdrop(context, id)
-        fun build(size: SizeF, copies: Int) = widget.build(frame(context, view, size, locked, category, copies), id, backdrop)
-        // Launchers can lay out fewer pixels than they report. The Pixel launcher's rows are 5% shorter.
-        // Android 12 picks by the view's real size, so offer text that fits both.
-        fun tight(size: SizeF) = SizeF(size.width, size.height * .95f)
+        val style = style(context, id, view)
+        fun build(size: SizeF, copies: Int) = widget.build(frame(context, view, size, style, locked, category, copies), id)
+        // Android 12 picks by the view's real size, not the reported one.
         if (Build.VERSION.SDK_INT >= 31) {
             val copies = sizes.size + 2
             return RemoteViews(buildMap {
@@ -240,7 +252,9 @@ internal object HomeWidgets {
         return if (drawn.size == 1) drawn[0] else RemoteViews(drawn[1], drawn[0])
     }
 
-    fun frame(context: Context, view: WidgetView, size: SizeF, locked: Boolean, category: Int, copies: Int): Frame {
+    fun frame(
+        context: Context, view: WidgetView, size: SizeF, style: Style, locked: Boolean, category: Int, copies: Int,
+    ): Frame {
         val hidden = !WidgetPolicy.showDetails(category, locked)
         val recover = locked && category == WIDGET_CATEGORY_HOME_SCREEN && context.store().getString("snapshot", "{}") != "{}"
         val tap = if (recover) {
@@ -249,7 +263,7 @@ internal object HomeWidgets {
         } else {
             open(context)
         }
-        return Frame(context, view, Look.of(context, view), size.width, size.height, hidden, tap, copies)
+        return Frame(context, view, Look.of(context, view), size, style, hidden, tap, copies)
     }
 
     fun open(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -270,7 +284,7 @@ internal object HomeWidgets {
     }
 
     private fun outdated(context: Context, view: WidgetView) =
-        !view.current || context.store().getString("zone", null) != TimeZone.getDefault().id
+        !view.current || context.store().getString("saved-under", null) != context.zoneAndInstall()
 
     private fun askForUpdate(context: Context, view: WidgetView) {
         val saved = context.store()

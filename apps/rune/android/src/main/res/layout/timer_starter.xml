@@ -2,7 +2,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
     android:clipToOutline="true" tools:targetApi="31">
-    <ImageView android:id="@+id/backdrop" style="@style/WidgetShape" android:src="@drawable/card_fill" android:visibility="gone"/>
+    <ImageView android:id="@+id/backdrop" style="@style/WidgetShape" android:src="@drawable/backdrop_24" android:visibility="gone"/>
     <ImageView android:id="@+id/baby_name" style="@style/WidgetName"/>
     <FrameLayout android:id="@+id/buttons" android:layout_width="match_parent" android:layout_height="match_parent"/>
 </FrameLayout>

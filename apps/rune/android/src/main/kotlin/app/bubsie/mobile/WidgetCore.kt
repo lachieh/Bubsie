@@ -67,6 +67,7 @@ internal class Stat(json: JSONObject) {
 internal class WidgetView(json: JSONObject, val fresh: Boolean) {
     val scope = json.string("scope")
     val baby = json.string("baby")
+    val several = json.getBoolean("several")
     val current = json.getBoolean("current")
     val darkWhenLight = json.getJSONArray("dark").getBoolean(0)
     val darkWhenDark = json.getJSONArray("dark").getBoolean(1)

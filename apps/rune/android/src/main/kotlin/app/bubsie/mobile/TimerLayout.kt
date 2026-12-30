@@ -11,6 +11,11 @@ internal class Box(val left: Float, val top: Float, val width: Float, val height
 internal object TimerLayout {
     const val GAP = 8f
     const val TOUCH = 44f
+    const val SHORTEST = 64f
+    const val SMALLEST_CLOCK = 8f
+    private const val HOUR_CLOCK_EMS = 3.35f
+
+    fun narrowestRow(fontScale: Float) = 3 * (HOUR_CLOCK_EMS * SMALLEST_CLOCK * fontScale + 10) + 2 * GAP
 
     class Plan(val row: Boolean, val width: Float, val height: Float, val buttons: List<Box>) {
         val flat = height < 84 && width >= 120
@@ -37,8 +42,14 @@ internal object TimerLayout {
 
         val stateRoom get() = if (flat) width - if (wide) 124 else 66 else width - 10
         val clockPadding get() = if (flat || slim) 0f else 6f
-        fun loggedSize(length: Int) = min(min(largestDigits.toFloat(), 17f), (if (flat) stateRoom else width - 22) / (length * .62f))
-        val tinyDone get() = max(30f, (height - 10) * .46f)
+        val doneInLayoutFile get() = if (tiny) 30f else 42f
+        val done get() = if (tiny) max(doneInLayoutFile, (height - 10) * .46f) else min(doneInLayoutFile, height - 52)
+        fun clockRoom(done: Float) = max(10f, height - if (flat) 10f else done + if (tiny) 10 else 28)
+        fun twoLineSize(done: Float) = min(12f, clockRoom(done) / 2.5f).takeIf { !tiny && it >= 9.6f }
+        fun loggedSize(length: Int, done: Float): Float {
+            val wide = (if (flat) stateRoom else width - 22) / (length * .62f)
+            return min(min(largestDigits.toFloat(), 17f), min(wide, clockRoom(done) / 1.25f))
+        }
     }
 
     fun plan(width: Float, height: Float, total: Int, top: Float = 0f): Plan {

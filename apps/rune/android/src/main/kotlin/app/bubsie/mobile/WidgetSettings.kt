@@ -35,7 +35,8 @@ import kotlin.math.roundToInt
 /** Android 12 opens this from the widget's menu, older versions on placement. */
 class WidgetSettings : Activity() {
     private var id = AppWidgetManager.INVALID_APPWIDGET_ID
-    private var backdrop = false
+    private lateinit var view: WidgetView
+    private lateinit var style: Style
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -43,8 +44,8 @@ class WidgetSettings : Activity() {
         // Leaving without saving must not place the widget on older Android, and changes nothing on newer.
         setResult(RESULT_CANCELED, result())
         val widget = HomeWidgets.owner(this, id) ?: return finish()
-        backdrop = state?.getBoolean(BACKDROP) ?: HomeWidgets.backdrop(this, id)
-        val view = HomeWidgets.view(this, true)
+        view = HomeWidgets.view(this, locked())
+        style = state?.run { Style(getBoolean(BACKDROP), getBoolean(NAME)) } ?: HomeWidgets.style(this, id, view)
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         val dark = if (night) view.darkWhenDark else view.darkWhenLight
         show(widget, if (dark) WidgetCore.design.dark else WidgetCore.design.light, dark)
@@ -52,13 +53,14 @@ class WidgetSettings : Activity() {
 
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
-        state.putBoolean(BACKDROP, backdrop)
+        state.putBoolean(BACKDROP, style.backdrop)
+        state.putBoolean(NAME, style.name)
     }
 
     private fun result() = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
 
     private fun save() {
-        HomeWidgets.setBackdrop(this, id, backdrop)
+        HomeWidgets.setStyle(this, id, view, style)
         HomeWidgets.redraw(this)
         setResult(RESULT_OK, result())
         finish()
@@ -69,24 +71,23 @@ class WidgetSettings : Activity() {
         setTitle(title)
         val size = previewSize(widget)
         val preview = Preview(this)
-        fun paint() = preview.show(HomeWidgets.preview(this, widget, id, size, backdrop), size)
+        fun paint() = preview.show(HomeWidgets.preview(this, widget, id, size, style), size)
         paint()
-        val toggle = Toggle(this, colors, backdrop)
-        val hint = if (widget is DayStatsWidget) R.string.settings_blobs else R.string.settings_buttons
-        val row = LinearLayout(this).apply {
+        fun option(name: Int, hint: Int?, on: Boolean, change: (Boolean) -> Unit) = LinearLayout(this).apply {
+            val toggle = Toggle(context, colors, on)
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(60)
             setPadding(dp(4), dp(14), dp(4), dp(14))
             background = press(colors, 12)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(text(getString(R.string.settings_backdrop), Type.STRONG, 16f, colors.text))
-                addView(text(getString(hint), Type.SMALL, 13f, colors.muted))
+                addView(text(getString(name), Type.STRONG, 16f, colors.text))
+                if (hint != null) addView(text(getString(hint), Type.SMALL, 13f, colors.muted))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
             addView(toggle, LinearLayout.LayoutParams(dp(48), dp(28)))
             setOnClickListener {
-                backdrop = !backdrop
-                toggle.on = backdrop
+                toggle.on = !toggle.on
+                change(toggle.on)
                 paint()
             }
             accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -95,9 +96,15 @@ class WidgetSettings : Activity() {
                     info.className = Switch::class.java.name
                     info.isCheckable = true
                     @Suppress("DEPRECATION")
-                    info.isChecked = backdrop
+                    info.isChecked = toggle.on
                 }
             }
+        }
+        val hint = if (widget is DayStatsWidget) R.string.settings_blobs else R.string.settings_buttons
+        val options = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(option(R.string.settings_backdrop, hint, style.backdrop) { style = style.copy(backdrop = it) })
+            addView(option(R.string.settings_name, null, style.name) { style = style.copy(name = it) })
         }
         val save = Button(this).apply {
             text = getString(R.string.settings_save)
@@ -122,14 +129,14 @@ class WidgetSettings : Activity() {
                     orientation = LinearLayout.VERTICAL
                     addView(heading)
                     addView(View(context), LinearLayout.LayoutParams(wide, 0, 1f))
-                    addView(row)
+                    addView(options)
                     addView(save, LinearLayout.LayoutParams(wide, tall))
                 }, LinearLayout.LayoutParams(dp(300), wide))
             } else {
                 orientation = LinearLayout.VERTICAL
                 addView(heading)
                 addView(preview, LinearLayout.LayoutParams(wide, tall, 1f))
-                addView(row, LinearLayout.LayoutParams(wide, tall).apply { topMargin = dp(8) })
+                addView(options, LinearLayout.LayoutParams(wide, tall).apply { topMargin = dp(8) })
                 addView(save, LinearLayout.LayoutParams(wide, tall))
             }
         }
@@ -169,7 +176,7 @@ class WidgetSettings : Activity() {
         val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).toFloat()
         val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).toFloat()
         if (width <= 0 || height <= 0) return SizeF(min(widget.usual.width, room), widget.usual.height)
-        return SizeF(min(width, room), min(height, tallest))
+        return HomeWidgets.tight(SizeF(min(width, room), min(height, tallest)))
     }
 
     private fun text(value: String, type: Type, size: Float, color: Int) = TextView(this).apply {
@@ -190,6 +197,7 @@ class WidgetSettings : Activity() {
 
     private companion object {
         const val BACKDROP = "backdrop"
+        const val NAME = "name"
     }
 }
 

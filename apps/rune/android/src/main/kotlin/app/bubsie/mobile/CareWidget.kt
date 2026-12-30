@@ -24,6 +24,8 @@ import java.util.UUID
 internal fun Context.store() = getSharedPreferences("care-widget", Context.MODE_PRIVATE)
 internal fun Context.locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+internal fun Context.zoneAndInstall() = "${TimeZone.getDefault().id} ${packageManager.getPackageInfo(packageName, 0).lastUpdateTime}"
+
 class WidgetAction : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -107,7 +109,7 @@ class CareWidget : AppWidgetProvider() {
                     prefs.getString("generation", null) ?: UUID.randomUUID().toString()
                 } else UUID.randomUUID().toString()
                 prefs.edit().putString("snapshot", value).putString("generation", generation)
-                    .putString("zone", TimeZone.getDefault().id)
+                    .putString("saved-under", context.zoneAndInstall())
                     .putLong("observed", System.currentTimeMillis()).apply()
                 refresh(context)
                 HomeWidgets.refreshSoon(context)

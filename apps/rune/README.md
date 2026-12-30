@@ -203,9 +203,11 @@ for eight seconds. Each button logs what it shows. When there's no room for
 that text, TalkBack still reads it. A timer paused from its notification
 stays on the widget, and Done finishes it.
 
-To add a solid backdrop, hold the widget and tap the pencil. Android 11 and
-earlier show this setting while you place the widget, and leaving without
-saving cancels the placement.
+To change how a widget looks, hold it and tap the pencil. **Backdrop** fills
+the widget with a solid background and moves the blobs or buttons in from its
+edges. **Baby’s name** shows whose day it is. It starts off for one baby and on
+for several. Android 11 and earlier show these settings while you place the
+widget, and leaving without saving cancels the placement.
 
 Both widgets follow the selected baby and the app's theme. They hide every
 total, name and timer while the phone is locked, as described above. Between
@@ -236,8 +238,8 @@ syncs they work from the copy the app last saved.
   has not delivered yet. Another baby or an expired session keeps them.
 - An alarm that never wakes the phone redraws Day stats about every five
   minutes. It also catches midnight and the evening theme change. A copy
-  that is 25 minutes old, from yesterday or from another time zone starts
-  Bubsie in the background to save a new one.
+  that is 25 minutes old, from yesterday, from another time zone or from
+  before an update starts Bubsie in the background to save a new one.
 
 [WidgetPathTest.kt](android/src/test/kotlin/app/bubsie/mobile/WidgetPathTest.kt)
 sends taps as a launcher does and answers as Bubsie does, then reads what the

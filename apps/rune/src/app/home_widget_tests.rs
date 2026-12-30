@@ -129,7 +129,6 @@ fn stats_use_the_homepage_wording_and_keep_it_current_without_the_app() {
     assert_eq!(stat(&now, "diaper")["title"], "Diapers");
     assert_eq!(stat(&now, "diaper")["value"], "2");
     assert_eq!(stat(&now, "diaper")["spoken"], "Diapers, 2. 51m ago, Wet");
-    assert_eq!(now["baby"], Value::Null);
     let later = view_at(&saved, s.now + TimeDelta::minutes(62));
     assert_eq!(stat(&later, "feed")["since"], "1h 20m ago");
     assert_eq!(stat(&later, "sleep")["since"], "awake 1h 57m");
@@ -214,15 +213,46 @@ fn an_old_copy_stops_counting_a_timer_that_may_have_ended_elsewhere() {
     assert_eq!(stat(&view, "sleep")["running"], false);
 }
 
-#[test]
-fn hidden_and_signed_out_views_carry_no_family_data() {
-    let mut s = signed_in();
+fn add_baby(s: &mut State) {
     let mut other = s.baby().unwrap().clone();
     other.id = Id::new_v4();
     let profile = s.journal.profile.as_mut().unwrap();
     profile.my_babies.push(other);
+}
+
+#[test]
+fn a_widget_can_name_an_only_baby_and_knows_when_there_are_others() {
+    let mut s = signed_in();
+    let one = view(&s);
+    add_baby(&mut s);
+    let two = view(&s);
+    assert_eq!([&one["baby"], &two["baby"]], ["Olive", "Olive"]);
+    assert_eq!([&one["several"], &two["several"]], [false, true]);
+}
+
+#[test]
+fn a_copy_saved_before_names_were_a_choice_only_names_one_of_several() {
+    let s = signed_in();
+    let mut saved: Value = serde_json::from_str(&facts(&s)).unwrap();
+    saved.as_object_mut().unwrap().remove("several");
+    let two = view_at(&saved.to_string(), s.now);
+    saved["baby"] = Value::Null;
+    let one = view_at(&saved.to_string(), s.now);
+    assert_eq!([&one["several"], &two["several"]], [false, true]);
+    assert_eq!(stat(&one, "feed")["value"], "170 ml");
+}
+
+#[test]
+fn hidden_and_signed_out_views_carry_no_family_data() {
+    let mut s = signed_in();
     s.quick(Kind::Sleep);
-    let saved = facts(&s);
+    carries_no_family_data(&s);
+    add_baby(&mut s);
+    carries_no_family_data(&s);
+}
+
+fn carries_no_family_data(s: &State) {
+    let saved = facts(s);
     let now = s.now.timestamp_millis();
     assert_eq!(view_at(&saved, s.now)["baby"], "Olive");
     let hidden = present(Some(&saved), now, now, true);
@@ -231,6 +261,7 @@ fn hidden_and_signed_out_views_carry_no_family_data() {
         let view: Value = serde_json::from_str(text).unwrap();
         assert_eq!(view["scope"], Value::Null);
         assert_eq!(view["baby"], Value::Null);
+        assert_eq!(view["several"], false);
         for stat in view["stats"].as_array().unwrap() {
             assert_eq!(stat["value"], "—");
             assert_eq!(stat["since"], Value::Null);

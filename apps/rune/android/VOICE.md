@@ -22,7 +22,8 @@ and sync to the configured server. Other caregivers can see those changes.
    test package and certificate. Create or select a baby and let the logs load.
 4. Open **Settings → This device → Gemini Nano**. If the phone needs files,
    choose **Download Gemini Nano** on Wi-Fi. Wait for **Ready on this phone**.
-5. From Home, tap **Ask Bubsie** under the date. Check the baby's name.
+5. On Home, tap the microphone to the left of **Settings** to open
+   **Ask Bubsie**. Check the baby's name.
    Tap **Speak** or type and tap **Ask**. Open **Quick answers** for direct
    journal lookups. **Settings** contains spoken replies, connected app access
    and a shortcut to **Gemini Nano settings**.

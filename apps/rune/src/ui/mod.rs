@@ -363,8 +363,16 @@ fn notice(s: &State, p: Paint, page: Page) -> (Option<El>, f32) {
 }
 
 fn header(s: &State, p: Paint, page: Page) -> El {
+    const BUTTON: f32 = 44.;
     let name = s.baby().map_or("Bubsie", |baby| &baby.name);
     let station = page == Page::Station;
+    let ask = cfg!(feature = "android-voice")
+        && s.os == crate::platform::Os::Android
+        && page == Page::Home
+        && s.ready()
+        && !s.journal.prefs.station;
+    // Reserve the wider set of controls on both sides of the centered name.
+    let side = if ask { 2. * BUTTON } else { BUTTON };
     let (key, title) = if station {
         ("station-settings", "Station settings")
     } else {
@@ -388,7 +396,8 @@ fn header(s: &State, p: Paint, page: Page) -> El {
     bar = bar.child(
         p.serif(name, 24., p.fg)
             .min_h(32.)
-            .max_w((p.width - 90.).max(80.))
+            .max_w(p.width - 2. * (side + 1.))
+            .align(rune::Align::Center)
             .truncate()
             .role("heading")
             .level(1),
@@ -401,14 +410,12 @@ fn header(s: &State, p: Paint, page: Page) -> El {
             1.92,
         ));
     }
-    #[cfg(all(target_os = "android", feature = "android-voice"))]
-    if page == Page::Home && s.ready() && !s.journal.prefs.station {
+    if ask {
         bar = bar.child(
             p.button("ask-bubsie", "Ask Bubsie")
-                .px(16.)
-                .fill(p.panel)
-                .border(1., p.line)
-                .child(p.label("Ask Bubsie", 15., 600., p.fg).a11y_hidden())
+                .size(BUTTON, BUTTON)
+                .absolute(p.width - side, 24.)
+                .child(glyph("microphone", 20., p.subtle, Stroke::Thin))
                 .on_press(|s: &mut State| {
                     if crate::platform::open_ask().is_none() {
                         s.warn("Couldn’t open Ask Bubsie. Try again.");
@@ -421,7 +428,7 @@ fn header(s: &State, p: Paint, page: Page) -> El {
         p.button("night-mode", "Night mode")
             .role("switch")
             .checked(night)
-            .size(44., 44.)
+            .size(BUTTON, BUTTON)
             .absolute(0., 24.)
             .child(glyph(
                 if night { "sun" } else { "sleep" },
@@ -433,8 +440,8 @@ fn header(s: &State, p: Paint, page: Page) -> El {
     )
     .child(
         p.button(key, title)
-            .size(44., 44.)
-            .absolute(p.width - 44., 24.)
+            .size(BUTTON, BUTTON)
+            .absolute(p.width - BUTTON, 24.)
             .child(glyph(
                 if station { "gear" } else { "settings" },
                 20.,

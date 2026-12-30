@@ -37,6 +37,11 @@ pub const SCENES: &[Scene] = &[
         s.fields.setup.as_mut().unwrap().expanded = true;
     }),
     ("today", today),
+    #[cfg(feature = "android-voice")]
+    ("android-voice", |s| {
+        today(s);
+        s.os = Os::Android;
+    }),
     ("night", |s| {
         today(s);
         s.journal.prefs.night_mode = true;

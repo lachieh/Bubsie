@@ -79,6 +79,11 @@ pub fn open_settings() -> Option<()> {
 }
 
 #[cfg(not(all(target_os = "android", feature = "android-voice")))]
+pub fn open_ask() -> Option<()> {
+    None
+}
+
+#[cfg(not(all(target_os = "android", feature = "android-voice")))]
 pub fn open_nano_settings() -> Option<()> {
     None
 }

@@ -146,6 +146,50 @@ fn closing_settings_opened_from_a_station_returns_to_the_station() {
 }
 
 #[test]
+fn ask_bubsie_sits_beside_settings_without_moving_the_home_title() {
+    for width in [320., 390., 448., 768.] {
+        let mut rt = screen(width, 844., scenes::today);
+        rt.set_system_reduced_motion(true);
+        for name in ["Olive", "Alexandria Clementine Rose"] {
+            for scale in [1., 1.5, 2.] {
+                rt.set_system_text_scale(scale);
+                rt.update(|s, _| {
+                    s.journal.profile.as_mut().unwrap().my_babies[0].name = name.into();
+                    s.os = Os::Ios;
+                });
+                rt.frame(0.02);
+                assert!(rt.find_by_role("button", "Ask Bubsie").is_err());
+                let before = rt.find("scroll-Home").unwrap();
+                rt.update(|s, _| s.os = Os::Android);
+                rt.frame(0.02);
+                let ask = rt.find_by_role("button", "Ask Bubsie");
+                assert_eq!(ask.is_ok(), cfg!(feature = "android-voice"));
+                let heading = rt.find_by_role("heading", name).unwrap();
+                let [x, _, w, _] = heading.rect;
+                assert!((x + w / 2. - width / 2.).abs() < 1., "{width} at {scale}×");
+                let [left, _, ink, _] = rt.core().presented_ink_bounds_by_path()[&heading.path];
+                let offset = x + left + ink / 2. - width / 2.;
+                assert!(
+                    offset.abs() < 2.,
+                    "{name} off by {offset} at {width} × {scale}"
+                );
+                assert_eq!(rt.find("scroll-Home").unwrap(), before);
+                if let Ok(ask) = ask {
+                    let [right, top, size, height] =
+                        rt.find_by_role("button", "Settings").unwrap().rect;
+                    assert_eq!(ask.rect, [right - size, top, size, height]);
+                    assert!(size >= 44. && height >= 44.);
+                    assert!(
+                        x + w <= ask.rect[0],
+                        "{name} overlaps Ask at {width} × {scale}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn each_os_adds_only_its_own_settings() {
     for (os, allowed, shown) in [
         (Os::Android, Some(true), Some("Timer notifications")),

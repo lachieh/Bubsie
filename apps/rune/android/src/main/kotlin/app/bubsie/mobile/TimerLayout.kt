@@ -12,11 +12,10 @@ internal object TimerLayout {
     const val GAP = 8f
     const val TOUCH = 44f
     const val SHORTEST = 64f
-    private const val SMALLEST_CLOCK = 8f
-    private const val HOURS_PER_SIZE = 3.35f
+    const val SMALLEST_CLOCK = 8f
+    private const val HOUR_CLOCK_EMS = 3.35f
 
-    /** Three cards in a row that can each show a time like 1:24:05. */
-    fun narrowest(fontScale: Float) = (SMALLEST_CLOCK * fontScale * HOURS_PER_SIZE + 10) * 3 + GAP * 2
+    fun narrowestRow(fontScale: Float) = 3 * (HOUR_CLOCK_EMS * SMALLEST_CLOCK * fontScale + 10) + 2 * GAP
 
     class Plan(val row: Boolean, val width: Float, val height: Float, val buttons: List<Box>) {
         val flat = height < 84 && width >= 120

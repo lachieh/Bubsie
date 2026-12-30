@@ -197,8 +197,7 @@ class HomeWidgetsTest {
         }
     }
 
-    /** What is drawn larger than the space it has, by view and by the text it stands for. */
-    private fun cutOff(panel: View) = panel.shown().filter { view ->
+    private fun viewsCutOff(panel: View) = panel.shown().filter { view ->
         val space = Rect(view.paddingLeft, view.paddingTop, view.width - view.paddingRight, view.height - view.paddingBottom)
         when (view) {
             is TextView -> view.lineCount > 1 || view.layout.getLineWidth(0) > space.width() + 1
@@ -214,7 +213,7 @@ class HomeWidgetsTest {
         for (scale in listOf(1f, 1.15f)) for ((widget, sizes) in listOf(stats to statSizes, starter to starterSizes + (138 to 102) + (203 to 76) + (349 to 84))) {
             val on = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = scale })
             for (size in sizes) for (baby in listOf(null, "River")) for (tap in if (widget is DayStatsWidget) taps.take(1) else taps) {
-                fun cut(backdrop: Boolean) = cutOff(lay(build(widget, facts(baby, asleep = true), size, backdrop = backdrop, taps = tap, on = on), size, on))
+                fun cut(backdrop: Boolean) = viewsCutOff(lay(build(widget, facts(baby, asleep = true), size, backdrop = backdrop, taps = tap, on = on), size, on))
                 val new = cut(true) - cut(false)
                 if (new.isNotEmpty()) worse += "${widget.javaClass.simpleName} $size name=${baby != null} text=$scale tap=${tap.map { it.answer }}: $new"
             }

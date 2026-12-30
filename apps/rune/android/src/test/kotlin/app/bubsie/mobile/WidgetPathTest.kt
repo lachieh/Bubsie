@@ -18,6 +18,7 @@ import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -561,11 +562,12 @@ class WidgetPathTest {
         return (if (backdrop.visibility == View.VISIBLE) inside(backdrop) else Rect()) to content
     }
 
-    @Test fun doneHasTheHeightItsLayoutFileGivesIt() {
+    @Test fun theLayoutFilesMatchTheSizesUsedToFitThem() {
         for ((layout, height) in listOf(R.layout.timer_card to 102f, R.layout.timer_card_short to 102f, R.layout.timer_card_tiny to 60f)) {
             val card = LayoutInflater.from(context).inflate(layout, FrameLayout(context), false)
             val plan = TimerLayout.plan(276f, height, 3)
             assertEquals(plan.doneInLayoutFile, card.findViewById<View>(R.id.done).layoutParams.height.toFloat(), 0f)
+            assertEquals(TimerLayout.SMALLEST_CLOCK, card.findViewById<TextView>(R.id.clock).autoSizeMinTextSize.toFloat(), 0f)
         }
     }
 

@@ -53,7 +53,7 @@ internal class Frame(
     val baby = view.baby.takeIf { style.name }
     val top = if (baby == null) 0f else StatsLayout.NAME
 
-    private val narrowest = TimerLayout.narrowest(context.resources.configuration.fontScale)
+    private val narrowest = TimerLayout.narrowestRow(context.resources.configuration.fontScale)
     private val spare = min(size.width - narrowest, size.height - top - TimerLayout.SHORTEST)
     val padding = if (style.backdrop) (spare / 2).coerceIn(0f, StatsLayout.GAP) else 0f
     val width = size.width - 2 * padding

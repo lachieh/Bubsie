@@ -2,20 +2,21 @@ use super::{Command, DENIED, Id, Kind, ProfileRead, State, answer, json};
 
 pub(super) struct Request {
     allowed: extern "C" fn(u64) -> bool,
-    timer: Option<Id>,
+    timer: Option<(Id, bool)>,
     pub(super) recent_unavailable: bool,
 }
 
-fn target(s: &State, action: &str) -> Option<Id> {
+fn target(s: &State, action: &str) -> Option<(Id, bool)> {
     let kind = match action {
-        "finishSleep" => Kind::Sleep,
-        "switch" => Kind::Feed,
+        "sleep" | "finishSleep" => Kind::Sleep,
+        "breast" | "switch" => Kind::Feed,
+        "pump" => Kind::Pump,
         _ => return None,
     };
     s.events()
         .iter()
-        .find(|event| event.kind() == kind && event.running())
-        .map(|event| event.id)
+        .find(|event| event.kind() == kind && event.active_timer())
+        .map(|event| (event.id, event.paused))
 }
 
 impl Request {
@@ -57,7 +58,7 @@ impl Request {
                 // and starts another at exactly the same time.
                 let since = s.now - chrono::TimeDelta::seconds(10);
                 if action == "switch"
-                    && let Some(timer) = self.timer
+                    && let Some((timer, false)) = self.timer
                 {
                     let events = s.events();
                     if let Some(current) = events.iter().find(|event| event.id == timer)

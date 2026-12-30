@@ -1384,26 +1384,32 @@ test("a pairing request follows the email into a new tab without retaining its t
   expect(storage).not.toContain("ABCDEFGH");
 });
 
+async function invitePartner(page: Page, partner: Page) {
+  await openSheet(await openSetting(page, "Family"), "Family");
+  const email = `partner-${randomUUID()}@example.test`;
+  await enter(page, "Partner's email", email);
+  await button(page, "Send invite").click();
+  await expect(page.getByText("Invitation sent")).toBeVisible();
+  await button(page, "Close").click();
+  await partner.addInitScript(() => {
+    Object.defineProperty(globalThis, "RUNE_AUTOMATION", { value: true });
+  });
+  await openRune(partner, await emailLink(email, page.url()));
+  await expect(heading(partner, "Join your partner")).toBeVisible();
+  await expect(partner).toHaveURL(/\/dashboard$/u);
+  await button(partner, "Join family").click();
+  await expect(button(partner, "Diaper")).toBeEnabled();
+}
+
 test("an invited caregiver joins the same log and can undo a quick entry", async ({
   page,
   browser,
 }) => {
   await openLog(page);
   await button(page, "Diaper").click();
-  await openSheet(await openSetting(page, "Family"), "Family");
-  const email = `partner-${randomUUID()}@example.test`;
-  await enter(page, "Partner's email", email);
-  await button(page, "Send invite").click();
-  await expect(page.getByText("Invitation sent")).toBeVisible();
   const partner = await browser.newPage();
   try {
-    await partner.addInitScript(() => {
-      Object.defineProperty(globalThis, "RUNE_AUTOMATION", { value: true });
-    });
-    await openRune(partner, await emailLink(email, page.url()));
-    await expect(heading(partner, "Join your partner")).toBeVisible();
-    await expect(partner).toHaveURL(/\/dashboard$/u);
-    await button(partner, "Join family").click();
+    await invitePartner(page, partner);
     const diaper = button(partner, /^Edit Diaper at /u);
     await expect(diaper).toHaveCount(1);
     await button(partner, "Diaper").click();
@@ -1452,6 +1458,39 @@ test("native date and time pickers apply only confirmed changes to an entry", as
   await button(page, "Cancel").click();
   await button(page, "Save").click();
   await expect(button(page, /^Edit Diaper at 12:00 AM/u)).toBeVisible();
+});
+
+test("two caregivers see the same nap start, pause, resume and finish without reloading", async ({
+  page,
+  browser,
+}) => {
+  await openLog(page);
+  const partner = await browser.newPage();
+  try {
+    await invitePartner(page, partner);
+    // Both directions must update well before the 30-second fallback refresh.
+    const live = { timeout: 8000 };
+    const sleep = /^Edit Sleep at /u;
+    await button(page, "Sleep").click();
+    await expect(button(page, "Done")).toBeEnabled();
+    await expect(button(partner, "Done")).toBeEnabled(live);
+    await expect(button(partner, sleep)).toHaveAccessibleName(/in progress/u);
+    await button(partner, "Pause").click();
+    await expect(button(page, "Resume")).toBeEnabled(live);
+    await button(page, "Resume").click();
+    await expect(button(partner, "Pause")).toBeEnabled(live);
+    await button(partner, "Done").click();
+    await expect(button(page, "Done")).toHaveCount(0, live);
+    for (const caregiver of [page, partner]) {
+      // Resuming starts a second interval so the break doesn't count as sleep.
+      await expect(button(caregiver, sleep)).toHaveCount(2, live);
+      await expect(
+        button(caregiver, /^Edit Sleep at .*(in progress|Pending)/u)
+      ).toHaveCount(0, live);
+    }
+  } finally {
+    await partner.close();
+  }
 });
 
 test("a running nap can be finished and edited", async ({ page }) => {

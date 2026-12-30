@@ -1,9 +1,5 @@
-use super::State;
-#[cfg(any(target_os = "android", test))]
-use super::TimerAction;
-#[cfg(any(target_os = "android", test))]
-use crate::model::Instant;
-use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
+use super::{State, TimerAction};
+use crate::model::{Baby, Details, Event, Feed, Id, Instant, Kind, Side, elapsed};
 use chrono::TimeDelta;
 use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -112,6 +108,12 @@ impl State {
                             !paused
                                 && e.started_at <= self.now
                                 && e.logged_by_id == Some(profile.me.id)
+                                && self
+                                    .journal
+                                    .local_starts
+                                    .get(&baby.id)
+                                    .and_then(|by_kind| by_kind.get(&kind))
+                                    == Some(&e.id)
                                 && !self.journal.blocked(e.id)
                         );
                     }
@@ -159,7 +161,6 @@ impl State {
         data
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(crate) fn control(&mut self, command: &str) -> bool {
         if matches!(command, "replay" | "refresh") {
             self.wake_replay();
@@ -222,7 +223,6 @@ impl State {
         false
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn entry_anywhere(&self, id: Id) -> Option<Event> {
         self.journal.recent.iter().find_map(|(baby, recent)| {
             let events = self.journal.visible(*baby, recent);
@@ -236,7 +236,6 @@ impl State {
             .any(|e| e.kind() == kind && self.now - e.end(self.now) < TimeDelta::seconds(3))
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn start_segment(
         &mut self,
         id: Id,

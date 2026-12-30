@@ -406,6 +406,9 @@ struct Shortcuts: AppShortcutsProvider {
       SharedControls.commands = commands
       if #available(iOS 18, *) { ControlCenter.shared.reloadAllControls() }
     }
+    if #available(iOS 17, *) {
+      HomeStore.publish(snapshot["home"], scope: commands["scope"])
+    }
     // Storage can be unavailable before first unlock. Keep the retry in that case.
     guard let pending = snapshot["replayPending"] as? Bool else {
       finish(false)

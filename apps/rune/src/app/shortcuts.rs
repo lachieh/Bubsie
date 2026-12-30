@@ -126,7 +126,7 @@ impl State {
         self.timer_gaps.get(&self.journal.selected?)
     }
 
-    fn local_timer(&self, event: &Event) -> bool {
+    pub(super) fn local_timer(&self, event: &Event) -> bool {
         !self.journal.blocked(event.id)
             && self
                 .journal
@@ -170,24 +170,22 @@ impl State {
     }
 
     fn control_timer(&mut self, action: &str, value: &str, offline: bool) -> String {
-        let id = value.parse::<Id>().ok();
-        let timer = self
-            .care_timers()
-            .into_iter()
-            .map(|(_, event)| event)
-            .find(|event| {
-                if action == "stop" || !value.is_empty() {
-                    Some(event.id) == id
-                } else {
-                    Some(event.baby_id) == self.journal.selected
-                        && event.kind()
-                            == if action == "finishSleep" {
-                                Kind::Sleep
-                            } else {
-                                Kind::Feed
-                            }
-                }
-            });
+        let timer = if action == "stop" || !value.is_empty() {
+            // A Live Activity targets the running interval it displayed.
+            let id = value.parse::<Id>().ok();
+            self.care_timers()
+                .into_iter()
+                .map(|(_, event)| event)
+                .find(|event| Some(event.id) == id)
+        } else if self.selected_timer_gap() == Some(&TimerGap::Denied) {
+            None
+        } else if action == "finishSleep" {
+            // Finishing a paused nap keeps its original end time.
+            self.timer(&self.events(), Kind::Sleep)
+        } else {
+            self.timer(&self.events(), Kind::Feed)
+                .filter(Event::running)
+        };
         let Some(timer) = timer else {
             return match self.selected_timer_gap() {
                 Some(TimerGap::Denied) => DENIED,
@@ -233,6 +231,9 @@ impl State {
 
     fn run_shortcut(&mut self, action: &str, value: &str, offline: bool) -> String {
         if action == "widget" {
+            if value.split('/').nth(1) == Some("home") {
+                return self.run_home_action(value, offline);
+            }
             if offline && self.controls()["sleep"]["create"].as_str() == Some(value) {
                 return RECONNECT.into();
             }
@@ -707,7 +708,7 @@ pub(super) mod bridge {
 
     // Restoring recent logs delays control actions, but Swift still needs the
     // current identity to scope an intent arriving during that read.
-    fn verified_scope(s: &State) -> Option<String> {
+    pub(in crate::app) fn verified_scope(s: &State) -> Option<String> {
         let selected = s.journal.selected?;
         let owner = s.owner.as_ref()?;
         let profile = s.journal.profile.as_ref()?;
@@ -931,6 +932,7 @@ pub(super) mod bridge {
         };
         let kinds: Vec<_> = s.journal.prefs.timers.iter().map(|k| k.label()).collect();
         json!({"timers":timers, "preserve":preserve, "edited":edited, "kinds":kinds,
+               "home":s.ios_home(),
                "replayPending":s.replay_pending(),
                "commands":{"scope":scope, "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }

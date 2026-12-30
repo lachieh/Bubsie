@@ -132,6 +132,11 @@ pub struct Journal {
     pub selected: Option<Id>,
     pub recent: HashMap<Id, Vec<Event>>,
     pub growth: HashMap<Id, Vec<Measurement>>,
+    // Automations can log events as this caregiver too. Remember the last
+    // segment started on this phone per child and kind, even after sync.
+    #[cfg(any(target_os = "android", test))]
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub local_starts: HashMap<Id, HashMap<Kind, Id>>,
     pub outbox: Vec<Pending>,
     // Pending timer IDs that disappeared after a confirmed read. Keep
     // replaying their operations, but never redraw them from a late receipt.
@@ -141,7 +146,7 @@ pub struct Journal {
     #[serde(skip_serializing_if = "HashSet::is_empty")]
     pub paused: HashSet<Id>,
     pub skipped_amounts: Vec<Id>,
-    #[cfg(any(target_os = "android", test))]
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub handled_taps: Vec<crate::app::HandledTap>,
 }
@@ -251,6 +256,8 @@ impl Journal {
         }
         self.recent.retain(|id, _| allowed(id));
         self.growth.retain(|id, _| allowed(id));
+        #[cfg(any(target_os = "android", test))]
+        self.local_starts.retain(|id, _| allowed(id));
         self.selected = self
             .selected
             .filter(allowed)
@@ -259,6 +266,15 @@ impl Journal {
     }
 
     pub fn queue(&mut self, change: Change, due: Instant) -> Id {
+        #[cfg(any(target_os = "android", test))]
+        if let Change::Create(timer) = &change
+            && timer.running()
+        {
+            self.local_starts
+                .entry(timer.baby_id)
+                .or_default()
+                .insert(timer.kind(), timer.id);
+        }
         let event = change.event().id;
         let id = Pending::enqueue(&mut self.outbox, change, due);
         // A definitively refused edit did not advance the revision. Keep it

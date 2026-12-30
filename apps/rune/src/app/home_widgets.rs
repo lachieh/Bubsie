@@ -1,15 +1,16 @@
 use std::collections::HashMap;
 
-use chrono::{Datelike, Days, Local, NaiveTime, TimeDelta, TimeZone};
+use chrono::{Datelike, TimeDelta};
+#[cfg(any(target_os = "android", test))]
+use chrono::{Days, Local, NaiveTime, TimeZone};
 use serde::{Deserialize, Serialize};
 use url::form_urlencoded;
 
 use super::State;
+#[cfg(any(target_os = "android", test))]
+use crate::model::{DAYTIME, dark_mode, local_day};
 use crate::{
-    model::{
-        DAYTIME, Day, Details, Event, Id, Instant, Kind, Theme, dark_mode, local_day, midnight,
-        recency,
-    },
+    model::{Day, Details, Event, Id, Instant, Kind, Theme, midnight, recency},
     reports::{NONE, Summary, slept, spoken},
     ui::{concise, detail, running_name, shape_count},
 };
@@ -81,6 +82,7 @@ struct Timer {
     finish: String,
 }
 
+#[cfg(any(target_os = "android", test))]
 #[derive(Serialize)]
 struct View<'a> {
     scope: Option<&'a str>,
@@ -378,6 +380,7 @@ impl Stat {
     }
 }
 
+#[cfg(any(target_os = "android", test))]
 fn next_change(theme: Theme, now: Instant) -> Instant {
     let today = local_day(now);
     let hours = [DAYTIME.start, DAYTIME.end];
@@ -395,6 +398,7 @@ fn next_change(theme: Theme, now: Instant) -> Instant {
         .unwrap_or(now + TimeDelta::hours(1))
 }
 
+#[cfg(any(target_os = "android", test))]
 pub(crate) fn present(facts: Option<&str>, now: i64, seen: i64, hidden: bool) -> String {
     let facts: Option<Facts> = facts.and_then(|text| serde_json::from_str(text).ok());
     let theme = facts.as_ref().map_or(Theme::Auto, |f| f.theme);
@@ -436,6 +440,10 @@ pub(crate) fn present(facts: Option<&str>, now: i64, seen: i64, hidden: bool) ->
     };
     serde_json::to_string(&view).unwrap_or_default()
 }
+
+#[cfg(any(target_os = "ios", test))]
+#[path = "ios_home.rs"]
+mod ios;
 
 #[cfg(test)]
 #[path = "home_widget_tests.rs"]

@@ -209,6 +209,41 @@ fn do_not_deliver_a_deferred_receipt_to_a_different_family() {
 }
 
 #[test]
+fn a_caregiver_pause_invalidates_a_pending_finish_but_a_new_finish_keeps_the_pause_time() {
+    let _guard = test_bridge();
+    let mut s = signed_in();
+    s.quick(Kind::Sleep);
+    let mut nap = s.timer(&s.events(), Kind::Sleep).unwrap();
+    nap.version = Some(1);
+    s.journal.outbox.clear();
+    s.journal.recent.insert(nap.baby_id, vec![nap.clone()]);
+    let dir = tempfile::tempdir().unwrap();
+    s.engine = Some(Engine::new(
+        Vault::isolated(dir.path().to_owned()),
+        std::sync::Arc::new(|| {}),
+    ));
+    start(&s, 1, "finishSleep", "");
+    assert!(!poll(&mut s, false));
+    s.now += TimeDelta::minutes(2);
+    nap.paused = true;
+    nap.ended_at = Some(s.now);
+    nap.version = Some(2);
+    s.journal.recent.insert(nap.baby_id, vec![nap.clone()]);
+    refresh(&mut s);
+    assert!(rejected(1).contains("changed"));
+    assert!(s.journal.outbox.is_empty());
+
+    s.now += TimeDelta::minutes(5);
+    start(&s, 2, "finishSleep", "");
+    refresh(&mut s);
+    saved(&mut s);
+    assert!(spoken(2).contains("finished"));
+    let finished = s.event(nap.id).unwrap();
+    assert!(!finished.active_timer());
+    assert_eq!(finished.ended_at, nap.ended_at);
+}
+
+#[test]
 fn timers_only_acknowledge_accepted_transitions_and_never_follow_a_replacement() {
     let _guard = test_bridge();
     let mut s = signed_in();

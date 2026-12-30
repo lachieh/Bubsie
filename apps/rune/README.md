@@ -175,12 +175,12 @@ If Android is blocking notifications, the page says so and links to the fix.
 
 On Android 16 and later, Bubsie requests a
 [Live Update](https://developer.android.com/develop/ui/views/notifications/live-update)
-for a running feed, sleep or pump timer you started. Allow notifications and
+for a running feed, sleep or pump timer you started on this phone. Allow notifications and
 **Care timers**. If your phone offers **Live updates** in Bubsie's Android
 notification settings, leave it on. Support varies across Android 16 builds.
-Android decides whether to promote the notification. Paused timers, timers
-started by another caregiver and devices without Live Updates keep ordinary
-timer notifications.
+Android decides whether to promote the notification. Paused timers and
+timers started elsewhere, including by automations, keep ordinary timer
+notifications. So do devices without Live Updates.
 
 By default, Bubsie supplies only **Timer** as chip text and switches to an
 ordinary redacted notification when locked. Turn on **Show details when
@@ -368,6 +368,28 @@ check the log before trying again.
 
 Run `sh apps/rune/ios/tests/quick-log.sh` on a Mac with Xcode to test both
 paths with simulated journal replies. Testing the button requires an iPhone.
+
+### Home Screen widgets
+
+On iOS 17 or later, sign in, select a baby and wait for recent logs to load.
+Hold the Home Screen, choose **Edit → Add Widget** and search for Bubsie.
+**Day stats** shows today's totals. Medium and large add recent activity.
+**Timer starter** and large Day stats let you log the diaper shown, start
+a feed or sleep, and tap **Done** on a running timer.
+
+Buttons run in place after local authentication. Bubsie checks the selected
+family and recent logs before saving. During an outage it can queue a diaper for a
+verified family. Starting a timer or finishing a synced timer needs a fresh
+read. Check the app before retrying a tap that didn't update the widget.
+
+WidgetKit schedules updates about five minutes apart. The timeline ends with
+a private placeholder at midnight or after 30 minutes without a fresh read,
+whichever comes first. Open Bubsie to refresh it. iOS controls the exact
+refresh time and redacts sensitive views according to device privacy settings.
+The gallery uses sample data. Both targets need the App Group described below.
+
+On a Mac, run `apps/rune/ios/tests/check-home.sh` from the repository root to
+check the Swift timeline and button requests against a synthetic Rune snapshot.
 
 ### Siri, Shortcuts and timers
 

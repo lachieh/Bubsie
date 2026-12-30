@@ -38,6 +38,8 @@ pub(crate) struct Facts {
     day: Day,
     theme: Theme,
     baby: Option<String>,
+    #[serde(default)]
+    several: bool,
     stats: Vec<Stat>,
     actions: Vec<Action>,
 }
@@ -83,6 +85,7 @@ struct Timer {
 struct View<'a> {
     scope: Option<&'a str>,
     baby: Option<&'a str>,
+    several: bool,
     current: bool,
     dark: [bool; 2],
     next: i64,
@@ -109,13 +112,13 @@ impl State {
         let finished: Vec<_> = events.iter().filter(|e| !e.running()).cloned().collect();
         let finished = Summary::day(self.today(), &finished, self.now).sleep;
         let prefs = &self.journal.prefs;
-        let several = self.journal.profile.as_ref()?.my_babies.len() > 1;
         Some(Facts {
             scope: self.control_scope(baby.id)?,
             clock_offset_ms: self.journal.clock_offset_ms,
             day: self.today(),
             theme: prefs.theme,
-            baby: several.then(|| baby.name.clone()),
+            baby: Some(baby.name.clone()),
+            several: self.journal.profile.as_ref()?.my_babies.len() > 1,
             stats: Kind::HOME
                 .map(|kind| Stat {
                     kind,
@@ -416,6 +419,7 @@ pub(crate) fn present(facts: Option<&str>, now: i64, seen: i64, hidden: bool) ->
     let view = View {
         scope: facts.as_ref().map(|f| f.scope.as_str()),
         baby: facts.as_ref().and_then(|f| f.baby.as_deref()),
+        several: facts.as_ref().is_some_and(|f| f.several),
         current,
         dark: [false, true].map(|system| dark_mode(theme, now, system)),
         next: (next_change(theme, now) - offset).timestamp_millis(),

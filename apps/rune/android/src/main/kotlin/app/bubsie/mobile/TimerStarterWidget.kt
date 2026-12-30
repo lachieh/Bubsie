@@ -20,6 +20,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Date
 import java.util.UUID
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 internal class TimerStarterWidget : HomeWidget() {
@@ -29,9 +30,9 @@ internal class TimerStarterWidget : HomeWidget() {
         if (intent.action == TAP) intent.data?.let { tap(context, it) } else super.onReceive(context, intent)
     }
 
-    override fun build(frame: Frame, id: Int, backdrop: Boolean) = build(frame, backdrop, taps(frame.context))
+    override fun build(frame: Frame, id: Int) = build(frame, taps(frame.context))
 
-    fun build(frame: Frame, backdrop: Boolean, taps: List<Tap>): RemoteViews {
+    fun build(frame: Frame, taps: List<Tap>): RemoteViews {
         val now = HomeWidgets.clock()
         val views = RemoteViews(frame.context.packageName, R.layout.timer_starter)
         val actions = frame.view.actions
@@ -39,7 +40,7 @@ internal class TimerStarterWidget : HomeWidget() {
         val (first, last) = plan.buttons.first() to plan.buttons.last()
         val space = Box(first.left, first.top, last.right - first.left, last.bottom - first.top)
         val painter = frame.painter()
-        frame.begin(views, backdrop, space, painter)
+        frame.begin(views, painter)
         val cells = actions.map { action ->
             val face = if (frame.hidden) Face.Ready else TimerTaps.face(action, taps, frame.view.scope, now, frame.view.fresh)
             if (face == Face.Ready) ready(frame, action, plan, painter) else card(frame, action, face, plan, painter, now)
@@ -106,9 +107,9 @@ internal class TimerStarterWidget : HomeWidget() {
         card.setContentDescription(R.id.card, if (face is Face.Running && !back) state else "${action.name}, $state")
         if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
         if (plan.wide) frame.image(card, R.id.icon) { painter.icon(action.kind, 20f, it.ink(action.kind)) }
-        if (plan.tiny && Build.VERSION.SDK_INT >= 31) {
-            card.setViewLayoutHeight(R.id.done, plan.tinyDone, TypedValue.COMPLEX_UNIT_DIP)
-        }
+        // Before Android 12, Done keeps the height in its layout file.
+        val done = if (Build.VERSION.SDK_INT >= 31) plan.done else if (plan.tiny) 30f else 42f
+        if (!plan.flat && Build.VERSION.SDK_INT >= 31) card.setViewLayoutHeight(R.id.done, done, TypedValue.COMPLEX_UNIT_DIP)
         card.setViewVisibility(R.id.clock, if (logged) View.GONE else View.VISIBLE)
         card.setViewVisibility(R.id.logged, if (logged) View.VISIBLE else View.GONE)
         when (face) {
@@ -136,9 +137,10 @@ internal class TimerStarterWidget : HomeWidget() {
                 card.setContentDescription(R.id.card, "${action.name}, $word, $state")
                 frame.image(card, R.id.logged) {
                     val narrow = lost != null && !plan.named && !plan.flat
-                    if (plan.slim || narrow && plan.tiny) painter.icon(if (lost == null) "check" else "close", 20f, it.text, 2.3f)
+                    val icon = if (lost == null) "check" else "close"
+                    if (plan.slim || narrow && plan.tiny) painter.icon(icon, min(20f, plan.clockRoom(done)), it.text, 2.3f)
                     else if (narrow) painter.label(word.replace(' ', '\n'), 12f, it.text)
-                    else painter.label(word, plan.loggedSize(word.length), it.text)
+                    else painter.label(word, plan.loggedSize(word.length, done), it.text)
                 }
             }
         }

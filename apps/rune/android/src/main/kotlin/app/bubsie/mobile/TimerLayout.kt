@@ -37,8 +37,13 @@ internal object TimerLayout {
 
         val stateRoom get() = if (flat) width - if (wide) 124 else 66 else width - 10
         val clockPadding get() = if (flat || slim) 0f else 6f
-        fun loggedSize(length: Int) = min(min(largestDigits.toFloat(), 17f), (if (flat) stateRoom else width - 22) / (length * .62f))
-        val tinyDone get() = max(30f, (height - 10) * .46f)
+        /** Shorter cards take the room for their clock from Done. */
+        val done get() = if (tiny) max(30f, (height - 10) * .46f) else min(42f, height - 52)
+        fun clockRoom(done: Float) = max(10f, height - if (flat) 10f else done + if (tiny) 10 else 28)
+        fun loggedSize(length: Int, done: Float): Float {
+            val wide = (if (flat) stateRoom else width - 22) / (length * .62f)
+            return min(min(largestDigits.toFloat(), 17f), min(wide, clockRoom(done) / 1.25f))
+        }
     }
 
     fun plan(width: Float, height: Float, total: Int, top: Float = 0f): Plan {

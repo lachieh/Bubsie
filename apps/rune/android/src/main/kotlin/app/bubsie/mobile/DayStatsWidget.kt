@@ -28,12 +28,12 @@ internal class DayStatsWidget : HomeWidget() {
         if (!still) Handler(Looper.getMainLooper()).postDelayed({ HomeWidgets.refreshSoon(context) }, 500)
     }
 
-    override fun build(frame: Frame, id: Int, backdrop: Boolean): RemoteViews {
+    override fun build(frame: Frame, id: Int): RemoteViews {
         val page = HomeWidgets.page(frame.context, id)
-        return build(frame, id, backdrop, page, if (moving == id) page - 1 else page)
+        return build(frame, id, page, if (moving == id) page - 1 else page)
     }
 
-    fun build(frame: Frame, id: Int, backdrop: Boolean, page: Int, from: Int): RemoteViews {
+    fun build(frame: Frame, id: Int, page: Int, from: Int): RemoteViews {
         val views = RemoteViews(frame.context.packageName, R.layout.day_stats)
         val stats = frame.view.stats
         val plan = StatsLayout.plan(frame.width, frame.height - frame.top, stats.size)
@@ -43,8 +43,7 @@ internal class DayStatsWidget : HomeWidget() {
         val left = (plan.span - plan.usedWidth) / 2
         val top = frame.top + (frame.height - frame.top - plan.usedHeight) / 2
         val space = Box(left, top, plan.usedWidth, plan.usedHeight)
-        val right = if (pages > 1 && !frame.hidden) plan.dots + StatsLayout.PILL else space.right
-        frame.begin(views, backdrop, Box(left, top, right - left, plan.usedHeight), painter)
+        frame.begin(views, painter)
         val blobs = stats.mapIndexed { i, stat -> blob(frame, stat, fit.stats[i], plan, painter) }
         fun show(page: Int) = frame.group(plan.row, space, page.mod(pages).let { blobs.subList(it, it + plan.count) })
         fun moving(layout: Int, page: Int) = RemoteViews(frame.context.packageName, layout).apply { addView(R.id.moving, show(page)) }
@@ -63,7 +62,7 @@ internal class DayStatsWidget : HomeWidget() {
         frame.image(views, R.id.dots) { painter.dots(stats, first until first + plan.count, it) }
         val dotsRight = plan.dots + StatsLayout.PILL
         frame.place(views, R.id.dots_area, Box(0f, frame.top, dotsRight, height))
-        val touchRight = min(frame.width, dotsRight + (TimerLayout.TOUCH - StatsLayout.PILL) / 2)
+        val touchRight = min(frame.width + frame.padding, dotsRight + (TimerLayout.TOUCH - StatsLayout.PILL) / 2)
         frame.place(views, R.id.next_area, Box(0f, frame.top, touchRight, height))
         val next = Intent(frame.context, DayStatsWidget::class.java).setAction(NEXT)
             .setData(Uri.parse("bubsie-stats://next/$id")).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)

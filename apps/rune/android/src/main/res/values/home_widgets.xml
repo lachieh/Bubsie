@@ -17,6 +17,9 @@
     <string name="settings_backdrop">Backdrop</string>
     <string name="settings_blobs">Adds a solid background behind the blobs</string>
     <string name="settings_buttons">Adds a solid background behind the buttons</string>
+    <string name="settings_name">Baby’s name</string>
+    <string name="settings_name_blobs">Shows the name above the blobs</string>
+    <string name="settings_name_buttons">Shows the name above the buttons</string>
     <string name="settings_save">Save</string>
     <!-- The launcher divides the real space. It can be smaller than the size it reports. -->
     <style name="WidgetCell">

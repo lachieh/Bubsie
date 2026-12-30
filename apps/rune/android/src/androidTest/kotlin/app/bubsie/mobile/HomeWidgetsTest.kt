@@ -44,8 +44,8 @@ class HomeWidgetsTest {
     private val now = System.currentTimeMillis()
     private val stats = DayStatsWidget()
     private val starter = TimerStarterWidget()
-    private val statSizes = listOf(349 to 140, 349 to 102, 276 to 102, 203 to 102, 130 to 102, 130 to 338, 130 to 220, 130 to 160, 90 to 64)
-    private val starterSizes = listOf(349 to 102, 276 to 102, 203 to 102, 130 to 102, 130 to 338, 130 to 220, 203 to 220, 203 to 64, 130 to 64)
+    private val statSizes = listOf(396 to 117, 349 to 140, 349 to 102, 276 to 102, 203 to 102, 130 to 102, 130 to 338, 130 to 220, 130 to 160, 90 to 64)
+    private val starterSizes = listOf(396 to 117, 349 to 102, 276 to 102, 203 to 102, 130 to 102, 130 to 338, 130 to 220, 203 to 220, 203 to 64, 130 to 64)
 
     private fun facts(
         baby: String? = null, asleep: Boolean = false, pausedFeed: Boolean = false, dark: Boolean = false, now: Long = this.now,
@@ -64,7 +64,7 @@ class HomeWidgetsTest {
         fun timer(minutes: Int, seconds: Long?) = JSONObject().put("id", ID).put("started", minutesAgo(minutes))
             .put("elapsed_seconds", seconds ?: JSONObject.NULL).put("finish", "secret-scope/finish")
         return JSONObject().put("scope", "secret-scope").put("clock_offset_ms", 0).put("day", Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString())
-            .put("theme", if (dark) "Dark" else "Light").put("baby", baby ?: JSONObject.NULL)
+            .put("theme", if (dark) "Dark" else "Light").put("baby", baby ?: JSONObject.NULL).put("several", baby != null)
             .put("stats", JSONArray(listOf(
                 stat("feed", "Fed", "18 oz", 80, 62, "4 oz · Bottle"),
                 stat("sleep", "Sleep", "5h 40m", 135, if (asleep) null else 85, if (asleep) "" else "slept 50m"),
@@ -93,8 +93,10 @@ class HomeWidgetsTest {
     ): RemoteViews {
         val hidden = !WidgetPolicy.showDetails(category, locked)
         val view = WidgetCore.view(facts, now, now, hidden)
-        val frame = HomeWidgets.frame(on, view, SizeF(size.first.toFloat(), size.second.toFloat()), locked, category, 1)
-        return if (widget is DayStatsWidget) widget.build(frame, 1, backdrop, 0, 0) else starter.build(frame, backdrop, taps)
+        val frame = HomeWidgets.frame(
+            on, view, SizeF(size.first.toFloat(), size.second.toFloat()), Style(backdrop, view.several), locked, category, 1,
+        )
+        return if (widget is DayStatsWidget) widget.build(frame, 1, 0, 0) else starter.build(frame, taps)
     }
 
     private fun lay(views: RemoteViews, size: Pair<Int, Int>, on: Context = context): View {
@@ -126,7 +128,8 @@ class HomeWidgetsTest {
     private fun onMain(check: () -> Unit) = instrumentation.runOnMainSync(check)
 
     @Test fun nothingPrivateReachesALockedKeyguardOrUnknownHost() = onMain {
-        val saved = facts(baby = "River", asleep = true, pausedFeed = true)
+        // A signed-out widget turns dark in the evening, so this family's has to as well.
+        val saved = facts(baby = "River", asleep = true, pausedFeed = true).replace("Light", "Auto")
         val taps = listOf(true, false).map { answer -> listOf(logged(answer)) }
         for (widget in listOf(stats, starter)) for (size in listOf(349 to 124, 130 to 102)) for (tap in taps) {
             val home = build(widget, saved, size, taps = tap)
@@ -159,7 +162,7 @@ class HomeWidgetsTest {
         val before = store.getString("snapshot", null)
         fun tap(category: Int, locked: Boolean): PendingIntent {
             val view = WidgetCore.view(null, now, now, true)
-            return HomeWidgets.frame(context, view, SizeF(276f, 102f), locked, category, 1).tap
+            return HomeWidgets.frame(context, view, SizeF(276f, 102f), Style(), locked, category, 1).tap
         }
         try {
             store.edit().putString("snapshot", "{\"scope\":\"x\"}").commit()
@@ -175,28 +178,19 @@ class HomeWidgetsTest {
         }
     }
 
-    @Test fun aBackdropMeetsTheContentAndNeverMovesOrResizesIt() = onMain {
+    @Test fun aBackdropFillsTheWidgetAndKeepsItsContentOffTheEdges() = onMain {
         for ((widget, sizes) in listOf(stats to statSizes + (203 to 160), starter to starterSizes + (276 to 220))) {
             for (size in sizes) for (baby in listOf(null, "River")) {
-                fun content(backdrop: Boolean): List<Pair<Int, Rect>> {
-                    val panel = lay(build(widget, facts(baby, asleep = true), size, backdrop = backdrop), size)
-                    val behind = panel.findViewById<View>(R.id.backdrop)
-                    assertEquals(if (backdrop) View.VISIBLE else View.GONE, behind.visibility)
-                    if (backdrop) {
-                        val edges = Rect()
-                        panel.shown().filter { it.id in listOf(R.id.blob, R.id.fill, R.id.baby_name) }
-                            .forEach { edges.union(bounds(panel, it)) }
-                        panel.shown().firstOrNull { it.id == R.id.dots }?.let { edges.union(bounds(panel, it).right, edges.top) }
-                        val box = bounds(panel, behind).run {
-                            Rect(left + behind.paddingLeft, top + behind.paddingTop, right - behind.paddingRight, bottom - behind.paddingBottom)
-                        }
-                        for ((edge, expected) in listOf(
-                            box.left to edges.left, box.top to edges.top, box.right to edges.right, box.bottom to edges.bottom,
-                        )) assertEquals("$size $baby $box $edges", expected.toFloat(), edge.toFloat(), 2f)
-                    }
-                    return panel.shown().filter { it !== behind }.map { it.id to bounds(panel, it) }.toList()
+                val panel = lay(build(widget, facts(baby, asleep = true), size, backdrop = true), size)
+                val whole = Rect(0, 0, panel.width, panel.height)
+                assertEquals("$size", whole, bounds(panel, panel.findViewById(R.id.backdrop)))
+                val space = if (size.first >= 146 && size.second >= 102) 8 else 4
+                whole.inset((space * density).roundToInt() - 1, (space * density).roundToInt() - 1)
+                for (view in panel.shown().filter { it.id in listOf(R.id.blob, R.id.fill, R.id.baby_name, R.id.dots) }) {
+                    val box = bounds(panel, view)
+                    if (view.id == R.id.baby_name) box.set(box.left + view.paddingLeft, box.top + view.paddingTop, box.right - view.paddingRight, box.bottom - view.paddingBottom)
+                    assertTrue("$size $baby $box $whole", whole.contains(box))
                 }
-                assertEquals("$size", content(false), content(true))
             }
         }
     }
@@ -223,8 +217,9 @@ class HomeWidgetsTest {
 
     @Test fun everyButtonIsAtLeast44dpWhereItsCardIs() = onMain {
         val touch = (44 * density).toInt()
-        for (size in starterSizes) for (taps in listOf(emptyList(), listOf(logged(true)), listOf(logged(false)))) {
-            val panel = lay(build(starter, facts(asleep = true, pausedFeed = true), size, taps = taps), size)
+        val taps = listOf(emptyList(), listOf(logged(true)), listOf(logged(false)))
+        for (size in starterSizes) for (backdrop in listOf(false, true)) for (taps in taps) {
+            val panel = lay(build(starter, facts(asleep = true, pausedFeed = true), size, backdrop = backdrop, taps = taps), size)
             val card = panel.shown().first { it.id == R.id.card }
             val targets = panel.shown().filter { it.hasOnClickListeners() && it.id != android.R.id.background }.toList()
             assertEquals("$size", if (taps.any { it.answer == false }) 4 else 3, targets.size)
@@ -234,8 +229,8 @@ class HomeWidgetsTest {
                 assertNotNull(target.contentDescription)
             }
         }
-        for (size in statSizes.filter { it.first < 276 && it.second < 200 }) {
-            val panel = lay(build(stats, facts(), size), size)
+        for (size in statSizes.filter { it.first < 276 && it.second < 200 }) for (backdrop in listOf(false, true)) {
+            val panel = lay(build(stats, facts(), size, backdrop = backdrop), size)
             val next = panel.shown().first { it.id == R.id.next }
             assertEquals(44 * density, next.width.toFloat(), 1.5f)
             val dots = bounds(panel, panel.shown().first { it.id == R.id.dots })
@@ -247,8 +242,8 @@ class HomeWidgetsTest {
         val size = 349 to 102
         fun clock(seen: Long): String {
             val view = WidgetCore.view(facts(asleep = true), now, seen, false)
-            val frame = HomeWidgets.frame(context, view, SizeF(349f, 102f), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
-            return lay(starter.build(frame, false, emptyList()), size).all().filterIsInstance<Chronometer>().single().text.toString()
+            val frame = HomeWidgets.frame(context, view, SizeF(349f, 102f), Style(), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
+            return lay(starter.build(frame, emptyList()), size).all().filterIsInstance<Chronometer>().single().text.toString()
         }
         assertTrue(clock(now), clock(now).startsWith("1:24:0"))
         assertEquals("—", clock(now - 31 * 60_000L))
@@ -257,9 +252,9 @@ class HomeWidgetsTest {
     @Test fun aPageChangeMovesOnlyWhenThePageDiffers() = onMain {
         val size = 203 to 102
         val view = WidgetCore.view(facts(), now, now, false)
-        val frame = HomeWidgets.frame(context, view, SizeF(203f, 102f), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
+        val frame = HomeWidgets.frame(context, view, SizeF(203f, 102f), Style(), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
         fun pages(page: Int, from: Int): List<List<String>> {
-            val panel = lay(stats.build(frame, 1, false, page, from), size)
+            val panel = lay(stats.build(frame, 1, page, from), size)
             return (panel.findViewById<ViewGroup>(R.id.page)).children.map { group ->
                 val blobs = group.all().filter { it.id == R.id.words }.toList()
                 // A page without a size is drawn blank, which looks like a blink.
@@ -271,22 +266,6 @@ class HomeWidgetsTest {
         assertEquals(listOf(listOf("Fed", "Sleep"), listOf("Sleep", "Diapers")), pages(1, 0))
         assertEquals(listOf(listOf("Sleep", "Diapers"), listOf("Fed", "Sleep")), pages(2, 1))
         assertEquals(listOf(listOf("Sleep", "Diapers")), pages(1, 1))
-    }
-
-    @Test fun settingsFollowAWidgetThroughRestoreAndEndWithIt() {
-        HomeWidgets.setBackdrop(context, 9001, true)
-        HomeWidgets.setPage(context, 9001, 2)
-        HomeWidgets.setBackdrop(context, 9002, false)
-        try {
-            HomeWidgets.restore(context, intArrayOf(9001, 9002), intArrayOf(9002, 9003))
-            assertTrue(HomeWidgets.backdrop(context, 9002))
-            assertEquals(2, HomeWidgets.page(context, 9002))
-            assertFalse(HomeWidgets.backdrop(context, 9003))
-            assertFalse(HomeWidgets.backdrop(context, 9001))
-        } finally {
-            HomeWidgets.forget(context, intArrayOf(9001, 9002, 9003))
-        }
-        assertTrue(HomeWidgets.store(context).all.keys.none { it.endsWith("-9002") || it.endsWith("-9003") })
     }
 
     @Test fun pickerPreviewsShowTheWidgetsAsTheyAreNow() = onMain {
@@ -322,13 +301,16 @@ class HomeWidgetsTest {
             val on = themed(dark)
             val saved = facts(asleep = true, pausedFeed = true, dark = dark)
             val usual = facts(dark = dark)
+            val named = facts(baby = "River", dark = dark)
             val panels = statSizes.map { lay(build(stats, usual, it), it, on) } +
-                statSizes.take(5).map { lay(build(stats, saved, it, backdrop = true), it, on) } +
+                statSizes.map { lay(build(stats, saved, it, backdrop = true), it, on) } +
+                statSizes.take(5).map { lay(build(stats, named, it, backdrop = true), it, on) } +
                 starterSizes.map { lay(build(starter, saved, it, taps = listOf(logged(true))), it, on) } +
                 starterSizes.map { lay(build(starter, usual, it, taps = listOf(logged(false))), it, on) } +
-                starterSizes.take(5).map { lay(build(starter, usual, it, backdrop = true), it, on) } +
+                starterSizes.map { lay(build(starter, saved, it, backdrop = true, taps = listOf(logged(true))), it, on) } +
+                starterSizes.take(5).map { lay(build(starter, named, it, backdrop = true), it, on) } +
                 listOf(lay(build(stats, usual, 276 to 102, locked = true), 276 to 102, on), lay(build(starter, usual, 276 to 102, locked = true), 276 to 102, on))
-            val sheet = createBitmap((1500 * density).toInt(), (2100 * density).toInt())
+            val sheet = createBitmap((1500 * density).toInt(), (3000 * density).toInt())
             val canvas = Canvas(sheet).apply { drawColor(if (dark) Color.rgb(74, 82, 76) else Color.rgb(163, 171, 155)) }
             var x = 0f
             var y = 0f

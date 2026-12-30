@@ -203,9 +203,11 @@ for eight seconds. Each button logs what it shows. When there's no room for
 that text, TalkBack still reads it. A timer paused from its notification
 stays on the widget, and Done finishes it.
 
-To add a solid backdrop, hold the widget and tap the pencil. Android 11 and
-earlier show this setting while you place the widget, and leaving without
-saving cancels the placement.
+To change how a widget looks, hold it and tap the pencil. **Backdrop** fills
+the widget with a solid background and moves the blobs or buttons in from its
+edges. **Baby’s name** shows whose day it is. It starts off for one baby and on
+for several. Android 11 and earlier show these settings while you place the
+widget, and leaving without saving cancels the placement.
 
 Both widgets follow the selected baby and the app's theme. They hide every
 total, name and timer while the phone is locked, as described above. Between

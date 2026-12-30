@@ -7,13 +7,16 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.PowerManager
 import android.util.SizeF
 import android.view.View
+import android.view.View.MeasureSpec
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -43,6 +46,8 @@ class WidgetPathTest {
         val variants = mutableMapOf<String, String>()
         val instants = mutableSetOf("diaper")
         var canSave = true
+        var baby = "River"
+        var several = false
 
         override fun tokens(): String {
             val names = listOf("feed", "sleep", "diaper").flatMap { listOf("$it-100", "$it-500") } +
@@ -69,7 +74,8 @@ class WidgetPathTest {
                     } ?: JSONObject.NULL)
             }
             val kinds = listOf("feed", "sleep", "diaper")
-            return JSONObject().put("scope", scope ?: JSONObject.NULL).put("baby", JSONObject.NULL).put("current", current)
+            return JSONObject().put("scope", scope ?: JSONObject.NULL).put("baby", baby.takeIf { scope != null } ?: JSONObject.NULL)
+                .put("several", several && scope != null).put("current", current)
                 .put("dark", JSONArray(listOf(false, false))).put("next", now + 6 * 3_600_000L)
                 .put("stats", JSONArray(kinds.map(::stat))).put("actions", JSONArray(kinds.map(::action))).toString()
         }
@@ -470,8 +476,106 @@ class WidgetPathTest {
         assertNotEquals("", card("diaper"))
     }
 
+    private fun asked() = jobs.allPendingJobs.any { it.extras.getString("command") == "refresh" }.also { jobs.cancelAll() }
+
+    @Test fun aCopyFromBeforeAnUpdateAsksForAnother() {
+        HomeWidgets.refresh(context)
+        assertFalse(asked())
+        shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).lastUpdateTime++
+        HomeWidgets.refresh(context)
+        assertTrue(asked())
+        publish()
+        now += 120_000
+        HomeWidgets.refresh(context)
+        assertFalse(asked())
+    }
+
+    private fun choose(id: Int, style: Style) {
+        HomeWidgets.setStyle(context, id, HomeWidgets.view(context, false), style)
+        HomeWidgets.redraw(context)
+    }
+
+    private fun named(id: Int) = shadowOf(manager).getViewFor(id).findViewById<View>(R.id.baby_name)
+        .takeIf { it.visibility == View.VISIBLE }?.contentDescription
+
+    @Test fun aWidgetNamesTheBabyOnlyWhenThereAreOthers() {
+        val stats = place(DayStatsWidget::class.java, R.layout.day_stats)
+        for (several in listOf(false, true)) {
+            bubsie.several = several
+            publish()
+            for (id in listOf(widget, stats)) assertEquals("River".takeIf { several }, named(id))
+        }
+    }
+
+    @Test fun aChoiceAboutTheNameBelongsToOneWidgetAndLasts() {
+        val stats = place(DayStatsWidget::class.java, R.layout.day_stats)
+        choose(widget, Style(name = true))
+        assertEquals(listOf("River", null), listOf(widget, stats).map(::named))
+        lock(true)
+        HomeWidgets.redraw(context)
+        assertNull(named(widget))
+        lock(false)
+        bubsie.several = true
+        publish()
+        choose(stats, Style(name = false))
+        later(60_000)
+        assertEquals(listOf("River", null), listOf(widget, stats).map(::named))
+    }
+
+    @Test fun turningTheNameBackOffLeavesASecondBabyToShowIt() {
+        choose(widget, Style(name = true))
+        choose(widget, Style(name = false))
+        assertNull(named(widget))
+        bubsie.several = true
+        publish()
+        assertEquals("River", named(widget))
+    }
+
+    @Test fun aWidgetKeepsItsStyleAndPageThroughARestore() {
+        val view = HomeWidgets.view(context, false)
+        HomeWidgets.setStyle(context, 9001, view, Style(backdrop = true, name = true))
+        HomeWidgets.setPage(context, 9001, 2)
+        HomeWidgets.setStyle(context, 9002, view, Style())
+        HomeWidgets.setStyle(context, 9003, view, Style(backdrop = true))
+        HomeWidgets.restore(context, intArrayOf(9001, 9002), intArrayOf(9002, 9003))
+        assertEquals(listOf(Style(), Style(backdrop = true, name = true), Style()), (9001..9003).map { HomeWidgets.style(context, it, view) })
+        assertEquals(listOf(0, 2, 0), (9001..9003).map { HomeWidgets.page(context, it) })
+        HomeWidgets.forget(context, intArrayOf(9002, 9003))
+        assertEquals(emptyList<String>(), HomeWidgets.store(context).all.keys.filter { "-900" in it })
+    }
+
+    /** What is drawn in front of the backdrop, at a size in dp. Robolectric's screen has one pixel per dp. */
+    private fun space(type: HomeWidget, width: Int, height: Int, style: Style): Pair<Rect, Rect> {
+        val view = HomeWidgets.view(context, false)
+        val size = SizeF(width.toFloat(), height.toFloat())
+        val frame = HomeWidgets.frame(context, view, size, style, false, WIDGET_CATEGORY_HOME_SCREEN, 1)
+        val panel = type.build(frame, 1).apply(context, FrameLayout(context)) as ViewGroup
+        panel.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        panel.layout(0, 0, width, height)
+        fun inside(view: View) = Rect(view.paddingLeft, view.paddingTop, view.width - view.paddingRight, view.height - view.paddingBottom)
+            .also { panel.offsetDescendantRectToMyCoords(view, it) }
+        val content = Rect()
+        panel.all().filter { it.id in listOf(R.id.blob, R.id.fill, R.id.baby_name) && it.visibility == View.VISIBLE }.forEach { content.union(inside(it)) }
+        val backdrop = panel.findViewById<View>(R.id.backdrop)
+        return (if (backdrop.visibility == View.VISIBLE) inside(backdrop) else Rect()) to content
+    }
+
+    @Test fun aBackdropFillsTheWidgetAndKeepsItsContentOffTheEdges() {
+        for (type in listOf(DayStatsWidget(), TimerStarterWidget())) for (name in listOf(false, true)) {
+            assertEquals(Rect() to Rect(0, 0, 349, 102), space(type, 349, 102, Style(name = name && type is TimerStarterWidget)))
+            for ((width, height) in listOf(349 to 102, 203 to 220, 160 to 102)) {
+                val (backdrop, content) = space(type, width, height, Style(backdrop = true, name = name))
+                assertEquals(Rect(0, 0, width, height), backdrop)
+                assertTrue("$width $height $content", Rect(8, 8, width - 8, height - 8).contains(content))
+            }
+        }
+        val (_, buttons) = space(TimerStarterWidget(), 349, 102, Style(backdrop = true))
+        assertEquals(Rect(8, 8, 341, 94), buttons)
+        // The smallest widgets can only spare half.
+        assertEquals(Rect(4, 4, 126, 60), space(TimerStarterWidget(), 130, 64, Style(backdrop = true)).second)
+    }
+
     @Test fun anOldCopyOrANewTimeZoneAsksForAnother() {
-        fun asked() = jobs.allPendingJobs.any { it.extras.getString("command") == "refresh" }.also { jobs.cancelAll() }
         val zone = TimeZone.getDefault()
         try {
             later(20 * 60_000)

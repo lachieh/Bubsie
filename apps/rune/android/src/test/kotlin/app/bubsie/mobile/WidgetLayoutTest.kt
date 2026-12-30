@@ -2,6 +2,7 @@ package app.bubsie.mobile
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.min
 
 class WidgetLayoutTest {
     private val mockup = javaClass.getResource("/widget-mockup.txt")!!.readText().trim().lines().map { it.split('|') }
@@ -97,8 +98,23 @@ class WidgetLayoutTest {
                 assertTrue(at, box.left >= -.01f && box.right <= width + .01f)
                 assertTrue(at, box.top >= -.01f && box.bottom <= height + .01f)
                 plan.buttons.getOrNull(i + 1)?.let { assertTrue(at, it.left >= box.right || it.top >= box.bottom) }
-                assertTrue(at, plan.loggedSize(6) <= 17f)
             }
+        }
+    }
+
+    @Test fun aLoggedCardHasRoomForItsWordAboveUndo() {
+        for (width in 114..420 step 10) for (height in 56..400) {
+            val plan = TimerLayout.plan(width.toFloat(), height.toFloat(), 3)
+            // Android 11 and earlier cannot make Done shorter.
+            for (done in listOf(plan.done, if (plan.tiny) 30f else 42f)) {
+                val size = plan.loggedSize(6, done)
+                val at = "$size in ${plan.width} x ${plan.height} with $done"
+                // The slimmest cards show an icon instead.
+                val tall = if (plan.slim) min(20f, plan.clockRoom(done)) else size * 1.25f
+                if (!plan.slim) assertTrue(at, size in 6f..17f)
+                if (!plan.flat) assertTrue(at, tall + done + (if (plan.tiny) 10 else 28) <= plan.height + .01f)
+            }
+            if (!plan.flat && !plan.tiny) assertTrue("$width x $height", plan.clockRoom(plan.done) >= 23.9f)
         }
     }
 }

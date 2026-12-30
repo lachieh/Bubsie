@@ -39,7 +39,7 @@ pub const SCENES: &[Scene] = &[
     ("today", today),
     ("night", |s| {
         today(s);
-        s.journal.prefs.theme = Theme::Dark;
+        s.journal.prefs.night_mode = true;
     }),
     ("timer", |s| {
         today(s);
@@ -173,6 +173,15 @@ pub const SCENES: &[Scene] = &[
     }),
     ("settings-android", |s| on(s, Os::Android, None)),
     ("settings-ios", |s| on(s, Os::Ios, None)),
+    ("reminders", |s| {
+        on(s, Os::Ios, Some(Setting::Reminders));
+        let baby = s.baby().unwrap().id;
+        for kind in [Kind::Feed, Kind::Sleep] {
+            let mut rule = s.reminder(baby, kind);
+            rule.enabled = true;
+            s.set_reminder(baby, kind, rule);
+        }
+    }),
     ("account", |s| {
         on(s, Os::Desktop, Some(Setting::Account));
     }),
@@ -384,6 +393,7 @@ pub fn today(s: &mut State) {
         ] {
             let start = offset - TimeDelta::minutes(minutes);
             events.push(Event {
+                paused: false,
                 version: None,
                 logged_by_id: None,
                 created_at: None,
@@ -458,6 +468,7 @@ pub fn nap(s: &mut State) {
             start += TimeDelta::seconds(7);
         }
         events.push(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,
@@ -513,6 +524,7 @@ fn history(s: &mut State, view: History, full: bool) {
             ] {
                 let started_at = s.now - TimeDelta::minutes(i64::from(day * 1440 + minutes));
                 events.push(Event {
+                    paused: false,
                     version: None,
                     logged_by_id: None,
                     created_at: None,

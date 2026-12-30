@@ -9,9 +9,11 @@ import {
   users,
 } from "@bubsie/db";
 import type { Database } from "@bubsie/db";
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { notAuthenticated, refuse } from "./errors";
+import { durationEvent, isTimer } from "./event-times.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type EventRow = typeof events.$inferSelect;
@@ -25,6 +27,7 @@ interface Command {
   expectedVersion?: number | null;
   babyId?: string | null;
   queuedMs?: number | null;
+  sharedPauses?: boolean | null;
 }
 type Write =
   | { kind: "create"; values: NewEvent }
@@ -36,9 +39,10 @@ const conflict = "SYNC_CONFLICT Event or dependency has changed";
 const removed = "SYNC_REMOVED Child has been removed";
 
 const fingerprint = (kind: Write["kind"], args: Command) => {
-  // Transit time can grow between attempts and is not part of the command.
+  // Transit time can grow between attempts, and an app can be updated between
+  // them. Neither is part of the command.
   const payload = JSON.stringify(
-    { ...args, kind, queuedMs: undefined },
+    { ...args, kind, queuedMs: undefined, sharedPauses: undefined },
     (_key, value: unknown) => {
       if (!value || typeof value !== "object" || Array.isArray(value))
         return value;
@@ -64,12 +68,13 @@ const receiptFor = async (tx: Transaction, id: string) => {
   return receipt;
 };
 
-const replay = (receipt: Receipt) => {
+const replay = (receipt: Receipt, current?: EventRow) => {
   const row = receipt.snapshot;
   if (!row) return { error: receipt.error };
   return {
     event: {
       ...row,
+      superseded: current?.version !== receipt.version,
       createdAt: new Date(row.createdAt),
       startedAt: new Date(row.startedAt),
       endedAt: row.endedAt && new Date(row.endedAt),
@@ -89,37 +94,6 @@ const guardCreate = (
     (existing.loggedById !== userId || existing.babyId !== args.babyId)
   )
     return "Event could not be saved";
-  return null;
-};
-
-const guard = async (
-  tx: Transaction,
-  args: Command,
-  write: Write,
-  userId: string,
-  id: string,
-  existing: EventRow | undefined,
-  deleted: boolean
-) => {
-  if (write.kind === "create")
-    return guardCreate(args, userId, existing, deleted);
-  if (
-    args.operationId ||
-    args.predecessorId ||
-    typeof args.expectedVersion === "number"
-  ) {
-    if (!existing || existing.version !== args.expectedVersion) return conflict;
-    if (args.predecessorId) {
-      const prior = await receiptFor(tx, args.predecessorId);
-      if (
-        !prior?.snapshot ||
-        prior.userId !== userId ||
-        prior.eventId !== id ||
-        prior.version !== existing.version
-      )
-        return conflict;
-    }
-  } else if (!existing && write.kind === "update") return "Event not found";
   return null;
 };
 
@@ -145,6 +119,72 @@ const timerEnd = async (tx: Transaction, event: NewEvent) => {
   return period.stopped < event.startedAt ? event.startedAt : period.stopped;
 };
 
+const guardStart = async (tx: Transaction, args: Command, event: NewEvent) => {
+  event.endedAt = await timerEnd(tx, event);
+  if (!event.endedAt && isTimer(event.type, event.metadata)) {
+    await lock(tx, 3, event.babyId);
+    const timers = (state: SQL) =>
+      and(
+        eq(events.babyId, event.babyId),
+        eq(events.type, event.type),
+        durationEvent,
+        state
+      );
+    const has = async (state: SQL) => {
+      const rows = await tx
+        .select({ id: events.id })
+        .from(events)
+        .where(timers(state))
+        .limit(1);
+      return rows.length > 0;
+    };
+    // Legacy loggers may record concurrent intervals.
+    if (args.operationId && (await has(isNull(events.endedAt))))
+      return conflict;
+    const paused = eq(events.paused, true);
+    if (args.sharedPauses) return (await has(paused)) ? conflict : null;
+    // Apps from before shared pauses show this timer as finished and have no
+    // way to resume or clear it. Agree with them instead of refusing a start.
+    await tx.update(events).set({ paused: false }).where(timers(paused));
+  }
+  return null;
+};
+
+const guard = async (
+  tx: Transaction,
+  args: Command,
+  write: Write,
+  userId: string,
+  id: string,
+  existing: EventRow | undefined,
+  deleted: boolean
+) => {
+  if (write.kind === "create") {
+    const error = guardCreate(args, userId, existing, deleted);
+    if (error || existing) return error;
+    return guardStart(tx, args, write.values);
+  }
+  if (
+    args.operationId ||
+    args.predecessorId ||
+    typeof args.expectedVersion === "number"
+  ) {
+    if (!existing || existing.version !== args.expectedVersion) return conflict;
+    if (args.predecessorId) {
+      const prior = await receiptFor(tx, args.predecessorId);
+      if (
+        !prior?.snapshot ||
+        prior.userId !== userId ||
+        prior.eventId !== id ||
+        prior.version !== existing.version
+      )
+        return conflict;
+    }
+  } else if (existing?.paused && write.kind === "delete") return conflict;
+  else if (!existing && write.kind === "update") return "Event not found";
+  return null;
+};
+
 const applyWrite = async (
   tx: Transaction,
   write: Write,
@@ -153,10 +193,9 @@ const applyWrite = async (
 ) => {
   if (write.kind === "create") {
     if (existing) return existing;
-    const endedAt = await timerEnd(tx, write.values);
     const [created] = await tx
       .insert(events)
-      .values({ ...write.values, endedAt, id })
+      .values({ ...write.values, id })
       .returning();
     return created;
   }
@@ -253,7 +292,7 @@ const lockEvent = async (
 
 interface Outcome {
   error?: string | null;
-  event?: EventRow;
+  event?: EventRow & { superseded?: boolean };
 }
 export const writeEvent = async (
   db: Database,
@@ -281,7 +320,7 @@ export const writeEvent = async (
       householdId
     );
     if (archived && !operationId) throw refuse("Baby not found in household");
-    if (prior) return archived ? { error: removed } : replay(prior);
+    if (prior) return archived ? { error: removed } : replay(prior, existing);
     const error = archived
       ? removed
       : await guard(tx, args, write, userId, id, existing, Boolean(tombstone));

@@ -1,10 +1,5 @@
-use super::State;
-#[cfg(any(target_os = "android", test))]
-use crate::journal::Change;
-#[cfg(any(target_os = "android", test))]
-use crate::model::Instant;
-use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
-#[cfg(any(target_os = "android", test))]
+use super::{State, TimerAction};
+use crate::model::{Baby, Details, Event, Feed, Id, Instant, Kind, Side, elapsed};
 use chrono::TimeDelta;
 use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -18,6 +13,19 @@ fn side(details: &Details) -> Option<Side> {
         Details::Pump { side, .. } => Some(*side),
         _ => None,
     }
+}
+
+pub(super) fn breastfeed(mut events: Vec<Event>) -> Details {
+    events.retain(|e| {
+        matches!(
+            e.details,
+            Details::Feed {
+                feed: Feed::Breast { .. },
+                ..
+            }
+        )
+    });
+    Details::inferred(Kind::Feed, &events)
 }
 
 impl State {
@@ -44,14 +52,7 @@ impl State {
     pub(super) fn timer(&self, events: &[Event], kind: Kind) -> Option<Event> {
         events
             .iter()
-            .find(|e| e.kind() == kind && e.running())
-            .or_else(|| {
-                events.iter().find(|e| e.kind() == kind).filter(|e| {
-                    !e.details.instant()
-                        && self.journal.paused.contains(&e.id)
-                        && !self.journal.blocked(e.id)
-                })
-            })
+            .find(|e| e.kind() == kind && e.active_timer())
             .cloned()
     }
 
@@ -90,9 +91,31 @@ impl State {
                     "finish":format!("{action}/finish"),
                     "toggle":format!("{action}/{}", if paused {"resume"} else {"pause"}),
                     "switch": (side(&e.details).is_some() && !paused).then(||format!("{action}/switch"))});
-                    data["timers"][&prefix] = timer.clone();
                     if selected {
-                        data[key] = timer;
+                        data[key] = timer.clone();
+                    }
+                    data["timers"][&prefix] = timer;
+                    #[cfg(any(target_os = "android", test))]
+                    {
+                        let notification = &mut data["timers"][&prefix];
+                        // Android counts from a wall-clock time on this device.
+                        notification["start"] = json!(
+                            e.started_at
+                                .timestamp_millis()
+                                .saturating_sub(self.journal.clock_offset_ms)
+                        );
+                        notification["liveUpdate"] = json!(
+                            !paused
+                                && e.started_at <= self.now
+                                && e.logged_by_id == Some(profile.me.id)
+                                && self
+                                    .journal
+                                    .local_starts
+                                    .get(&baby.id)
+                                    .and_then(|by_kind| by_kind.get(&kind))
+                                    == Some(&e.id)
+                                && !self.journal.blocked(e.id)
+                        );
                     }
                 } else if selected && kind != Kind::Pump {
                     let last = events
@@ -129,6 +152,7 @@ impl State {
     #[cfg(any(target_os = "android", test))]
     pub(super) fn control_update(&self, receipts: &[(String, bool)]) -> Value {
         let mut data = self.shown_controls();
+        data["reminders"] = self.reminder_snapshot();
         data["receipts"] = json!(receipts);
         if let Some(owner) = &self.owner {
             data["account"] = json!(format!("{} {}", owner.user, owner.server.web));
@@ -138,7 +162,6 @@ impl State {
         data
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(crate) fn control(&mut self, command: &str) -> bool {
         if matches!(command, "replay" | "refresh") {
             self.wake_replay();
@@ -164,21 +187,7 @@ impl State {
                 }
                 let details = match kind {
                     Kind::Diaper => Details::inferred(kind, &[]),
-                    Kind::Feed => Details::inferred(
-                        kind,
-                        &events
-                            .into_iter()
-                            .filter(|e| {
-                                matches!(
-                                    e.details,
-                                    Details::Feed {
-                                        feed: Feed::Breast { .. },
-                                        ..
-                                    }
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
+                    Kind::Feed => breastfeed(events),
                     _ => Details::inferred(kind, &events),
                 };
                 return self.start_segment(Id::new_v4(), details, None);
@@ -204,72 +213,17 @@ impl State {
             let Some(event) = self.entry_anywhere(id) else {
                 return false;
             };
-            if self.journal.blocked(id) {
-                return false;
-            }
-            let mut details = event.details.clone();
-            let resume = op == "toggle" && !event.running();
-            if (op == "switch" || resume)
-                && self.journal.timer_conflict(event.baby_id, event.kind())
-            {
-                return false;
-            }
-            if op == "switch" {
-                let next = if side(&details) == Some(Side::Left) {
-                    Side::Right
-                } else {
-                    Side::Left
-                };
-                match &mut details {
-                    Details::Feed {
-                        feed: Feed::Breast { side },
-                        ..
-                    } => *side = Some(next),
-                    Details::Pump { side, .. } => *side = next,
-                    _ => return false,
-                }
-            }
-            if event.running() {
-                self.now = self.now.max(event.started_at + TimeDelta::milliseconds(1));
-                let mut after = event.clone();
-                after.ended_at = Some(self.now);
-                self.journal.queue(
-                    Change::Edit {
-                        before: event.clone(),
-                        after,
-                    },
-                    self.now,
-                );
-            }
-            if op == "toggle" && !resume {
-                self.journal.paused.insert(event.id);
-            } else {
-                self.journal.paused.remove(&event.id);
-            }
-            if op == "switch" || resume {
-                details.set_notes("");
-                details.set_amount(None);
-                self.journal.queue(
-                    Change::Create(Event {
-                        version: None,
-                        logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
-                        created_at: Some(self.now),
-                        id: Id::new_v4(),
-                        baby_id: event.baby_id,
-                        started_at: self.now,
-                        ended_at: None,
-                        details,
-                    }),
-                    self.now,
-                );
-            }
-            self.persist();
-            return true;
+            let action = match op {
+                "switch" => TimerAction::Switch,
+                "toggle" if event.paused => TimerAction::Resume,
+                "toggle" => TimerAction::Pause,
+                _ => TimerAction::Finish,
+            };
+            return self.change_timer(event, action);
         }
         false
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn entry_anywhere(&self, id: Id) -> Option<Event> {
         self.journal.recent.iter().find_map(|(baby, recent)| {
             let events = self.journal.visible(*baby, recent);
@@ -277,14 +231,12 @@ impl State {
         })
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn just_ended(&self, events: &[Event], kind: Kind) -> bool {
         events
             .iter()
             .any(|e| e.kind() == kind && self.now - e.end(self.now) < TimeDelta::seconds(3))
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn start_segment(
         &mut self,
         id: Id,
@@ -292,6 +244,7 @@ impl State {
         ended: Option<Instant>,
     ) -> bool {
         self.log(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,

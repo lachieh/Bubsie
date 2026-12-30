@@ -3,8 +3,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use rune::Waker;
 
 use crate::{
-    api::{Api, Error, Reply, Request},
-    storage::{Local, Vault},
+    api::{Api, Error, Observation, Observe, Reply, Request},
+    model::Id,
+    storage::{Local, Owner, Vault},
 };
 
 pub enum Notice {
@@ -14,6 +15,7 @@ pub enum Notice {
     #[cfg(target_os = "android")]
     Control(String),
     Response(Box<Result<Reply, Error>>),
+    Observed(Id, Box<Result<Observation, Error>>),
     Stored(u64, bool),
     #[cfg(target_arch = "wasm32")]
     Browser(String),
@@ -115,6 +117,25 @@ impl Engine {
                 inbox.deliver(Notice::Response(Box::new(result)));
             });
         }
+    }
+
+    pub fn observe(&self, id: Id, owner: Owner, request: Observe) {
+        let vault = self.vault.clone();
+        let inbox = self.inbox.clone();
+        let run = move || async move {
+            let result = Api::new(vault).observe(&owner, request).await;
+            inbox.deliver(Notice::Observed(id, Box::new(result)));
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if std::thread::Builder::new()
+            .spawn(move || pollster::block_on(run()))
+            .is_err()
+        {
+            self.inbox
+                .deliver(Notice::Observed(id, Box::new(Err(Error::Unavailable))));
+        }
+        #[cfg(target_arch = "wasm32")]
+        js_sys::futures::spawn_local(run());
     }
 
     pub fn store(&self, revision: u64, local: Local) -> bool {

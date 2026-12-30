@@ -9,6 +9,8 @@ export interface Config {
   databaseUrl: string;
   /** Secret key for signing JWTs */
   jwtSecret: string;
+  /** Trusted MCP service origin for caregiver sign-in links */
+  mcpOrigin?: string;
   /** HTTP server port */
   port?: number;
   /** Relying Party display name shown by passkey prompts */

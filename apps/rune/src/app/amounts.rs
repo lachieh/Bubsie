@@ -79,19 +79,24 @@ impl State {
     }
 
     pub fn awaiting_amount(&self, kind: Kind, events: &[Event]) -> Option<Id> {
-        let earliest = self.now - TimeDelta::minutes(15);
+        let recent = self.now - TimeDelta::minutes(15)..=self.now;
+        let finished = self
+            .finished
+            .filter(|(_, at)| recent.contains(at))
+            .map(|(id, _)| id);
         events
             .iter()
             .filter(|e| {
                 e.kind() == kind
                     && e.details.takes_amount()
+                    && !e.paused
                     && e.details.amount().is_none()
                     && e.ended_at.is_some_and(|end| {
-                        end > e.started_at && (earliest..=self.now).contains(&end)
+                        end > e.started_at && (recent.contains(&end) || finished == Some(e.id))
                     })
                     && !self.journal.skipped_amounts.contains(&e.id)
             })
-            .max_by_key(|e| e.ended_at)
+            .max_by_key(|e| (finished == Some(e.id), e.ended_at))
             .map(|e| e.id)
     }
 

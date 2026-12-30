@@ -18,6 +18,8 @@ let locks;
 let selectedOwner;
 let held;
 let activeIdentity;
+let awaitingDeletion = false;
+let householdWait;
 let notifyBrowser;
 let installPrompt;
 let installed =
@@ -187,11 +189,14 @@ export function listen(notify) {
       (event.key === SESSION || event.key === null) &&
       identity(readSession()) !== activeIdentity
     ) {
-      if (blockedQueue) notify("session-changed");
+      if (awaitingDeletion && event.key === SESSION && !readSession()) {
+        notify("deletion-pending");
+      } else if (blockedQueue) notify("session-changed");
       else location.reload();
     }
   });
   const resume = () => {
+    if (document.hidden || !navigator.onLine) householdWait?.abort();
     if (!document.hidden) notify(navigator.onLine ? "online" : "offline");
   };
   addEventListener("online", resume);
@@ -256,9 +261,13 @@ export function navigate(path, depth) {
   }
 }
 
-export async function request(url, token, body) {
+export async function request(url, token, body, timeoutMs, watch) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
+  if (watch) {
+    householdWait?.abort();
+    householdWait = controller;
+  }
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const headers = { Accept: "application/json" };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -278,6 +287,7 @@ export async function request(url, token, body) {
     ]);
   } finally {
     clearTimeout(timeout);
+    if (householdWait === controller) householdWait = undefined;
   }
 }
 
@@ -298,7 +308,7 @@ function assertSession() {
 
 export function accountDeleted(user) {
   clearDeletedAccount(user);
-  activeIdentity = identity(readSession());
+  activeIdentity = null;
   blockedQueue = false;
   route = undefined;
   for (const { release } of recovered.values()) release();
@@ -312,6 +322,7 @@ export function writeSession(value) {
   else localStorage.removeItem(SESSION);
   activeIdentity = identity(value);
   if (activeIdentity !== identity(before)) {
+    householdWait?.abort();
     route = undefined;
     for (const { release } of recovered.values()) release();
     recovered.clear();
@@ -376,6 +387,18 @@ export async function lockSession() {
     release();
     throw error;
   }
+}
+
+export async function lockDeletion() {
+  const release = await lockSession();
+  // Another tab without Web Locks can still expire the session. Hide
+  // private data while awaiting confirmation and reload on failure.
+  awaitingDeletion = true;
+  return () => {
+    awaitingDeletion = false;
+    release();
+    if (identity(readSession()) !== activeIdentity) location.reload();
+  };
 }
 
 // Rune replaced a web app that kept its sign-in, settings and unsent entries

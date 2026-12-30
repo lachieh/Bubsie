@@ -3,12 +3,15 @@ mod care;
 #[cfg(any(target_os = "android", target_os = "ios", test))]
 mod controls;
 mod links;
+mod live;
 mod picker;
+mod reminders;
 #[cfg(any(test, target_os = "ios"))]
 mod shortcuts;
 mod sync;
 
 pub use amounts::{AmountDraft, Prompt};
+pub use care::TimerAction;
 pub use picker::Picker;
 
 use std::collections::{HashMap, VecDeque};
@@ -59,6 +62,7 @@ pub enum Setting {
     Stations,
     About,
     TimerNotifications,
+    Reminders,
     LiveActivities,
 }
 
@@ -71,6 +75,7 @@ impl Setting {
             Self::Stations => "Stations",
             Self::About => "About Bubsie",
             Self::TimerNotifications => "Timer notifications",
+            Self::Reminders => "Reminders",
             Self::LiveActivities => "Live Activities",
         }
     }
@@ -166,6 +171,14 @@ pub struct Toast {
     pub undo: Option<Undo>,
 }
 
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
+// Missing server timers in a restored journal are not evidence that they ended.
+#[derive(PartialEq, Eq)]
+enum TimerGap {
+    Unconfirmed,
+    Denied,
+}
+
 pub struct State {
     pub page: Page,
     pub history: History,
@@ -212,6 +225,7 @@ pub struct State {
     /// Whether the OS lets Bubsie show timers. `None` until it says, and always
     /// where it has nowhere to show them.
     pub timers_allowed: Option<bool>,
+    pub reminders_allowed: Option<bool>,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     autofill: Option<crate::platform::Autofill>,
     last_link: Option<(String, Instant)>,
@@ -221,11 +235,17 @@ pub struct State {
     waiting_for_recent: Option<(Id, Instant)>,
     pub reading: bool,
     pub read_failed: bool,
+    #[cfg(any(test, target_os = "ios", target_os = "android"))]
+    timer_gaps: HashMap<Id, TimerGap>,
     #[cfg(any(test, target_os = "ios"))]
-    timer_gaps: HashMap<Id, shortcuts::TimerGap>,
+    home_seen: Option<(String, Instant)>,
+    #[cfg(any(test, target_os = "ios"))]
+    home_profile_verified: bool,
     pub growth_failed: std::collections::HashSet<Id>,
     pub redirect_deadline: Option<Instant>,
     variants: HashMap<Kind, Details>,
+    /// The last timer finished here without an amount, and when.
+    finished: Option<(Id, Instant)>,
     trail: Vec<Page>,
     join: Option<String>,
     approve: Option<String>,
@@ -233,6 +253,9 @@ pub struct State {
     startup_wake: Option<rune::Waker>,
     requests: VecDeque<Request>,
     current: Option<Request>,
+    live: live::Live,
+    read_superseded: bool,
+    disconnected: bool,
     revision: u64,
     #[cfg(target_os = "android")]
     control_receipts: Vec<(String, bool)>,
@@ -296,6 +319,7 @@ impl Default for State {
             credential: None,
             os: crate::platform::Os::CURRENT,
             timers_allowed: None,
+            reminders_allowed: None,
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
             autofill: None,
             last_link: None,
@@ -305,15 +329,23 @@ impl Default for State {
             waiting_for_recent: None,
             reading: false,
             read_failed: false,
-            #[cfg(any(test, target_os = "ios"))]
+            #[cfg(any(test, target_os = "ios", target_os = "android"))]
             timer_gaps: Default::default(),
+            #[cfg(any(test, target_os = "ios"))]
+            home_seen: None,
+            #[cfg(any(test, target_os = "ios"))]
+            home_profile_verified: false,
             growth_failed: Default::default(),
             redirect_deadline: None,
             variants: HashMap::new(),
+            finished: None,
             engine: None,
             startup_wake: None,
             requests: VecDeque::new(),
             current: None,
+            live: Default::default(),
+            read_superseded: false,
+            disconnected: false,
             revision: 0,
             #[cfg(target_os = "android")]
             control_receipts: vec![],
@@ -861,9 +893,14 @@ impl State {
         tx.haptic(rune::Haptic::Selection);
         #[cfg(target_arch = "wasm32")]
         crate::browser::vibrate();
-        if self.journal.prefs.sound {
+        if self.journal.prefs.chime_enabled() {
             crate::platform::chime();
         }
+    }
+
+    pub fn toggle_night_mode(&mut self, tx: &mut Tx) {
+        self.preferences(|prefs| prefs.night_mode = !prefs.night_mode);
+        tx.haptic(rune::Haptic::Selection);
     }
 
     pub fn field(&mut self, key: &'static str) -> &mut TextEdit {
@@ -878,11 +915,11 @@ fn valid_email(email: &str) -> bool {
         && !email.contains(char::is_whitespace)
 }
 
-#[cfg(any(test, target_os = "android"))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 mod home_widgets;
 #[cfg(any(test, target_os = "android"))]
 mod widget;
-#[cfg(any(test, target_os = "android"))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 pub use home_widgets::HandledTap;
 #[cfg(any(test, target_os = "android"))]
 pub(crate) use home_widgets::present;

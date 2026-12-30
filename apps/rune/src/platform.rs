@@ -43,6 +43,21 @@ impl Os {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 static TIMERS_ALLOWED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
+static REMINDERS_ALLOWED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn set_reminders_allowed(allowed: bool) {
+    if let Ok(mut slot) = REMINDERS_ALLOWED.lock() {
+        *slot = Some(allowed);
+    }
+}
+
+#[cfg(all(any(target_os = "ios", target_os = "android"), not(test)))]
+pub fn reminders_allowed() -> Option<bool> {
+    REMINDERS_ALLOWED.lock().ok().and_then(|slot| *slot)
+}
+
 // The host can answer before Rune is ready for a notice, so Rune reads it.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn set_timers_allowed(allowed: bool) {

@@ -1,27 +1,45 @@
-import { config } from "./env";
-
-const getApiUrl = () => config.api_url;
-
-export const gqlRequest = async <T = unknown>(
-  token: string,
+export type Graphql = <T>(
   query: string,
   variables?: Record<string, unknown>
-): Promise<T> => {
-  const res = await fetch(getApiUrl(), {
-    body: JSON.stringify({ query, variables }),
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    method: "POST",
-  });
+) => Promise<T>;
 
-  const json = (await res.json()) as {
-    data?: T;
-    errors?: { message: string }[];
-  };
-  if (json.errors) {
-    throw new Error(json.errors[0].message);
+export class OperationRefused extends Error {
+  constructor(message = "Sign in to Bubsie again.") {
+    super(message);
   }
-  return json.data as T;
-};
+}
+
+export const graphql =
+  (apiUrl: string, token?: string, writable = false): Graphql =>
+  async <T>(query: string, variables?: Record<string, unknown>) => {
+    if (!writable && !query.trimStart().startsWith("query ")) {
+      throw new Error("This operation requires write access.");
+    }
+    const response = await fetch(apiUrl, {
+      body: JSON.stringify({ query, variables }),
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    if (response?.status === 401) throw new OperationRefused();
+    const result = (await response?.json().catch(() => null)) as {
+      data?: T;
+      errors?: { extensions?: { code?: string } }[];
+    } | null;
+    const code = result?.errors?.[0]?.extensions?.code;
+    if (code === "UNAUTHENTICATED") throw new OperationRefused();
+    if (code === "REFUSED")
+      throw new OperationRefused(
+        "Bubsie refused this operation. Check access and refresh the records."
+      );
+    if (!response?.ok || !result?.data || result.errors?.length) {
+      throw new Error(
+        "Bubsie could not confirm the result. Check the connection and retry with the same operation ID."
+      );
+    }
+    return result.data;
+  };

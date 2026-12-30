@@ -38,12 +38,20 @@ export const invitePartner = async (
   return true;
 };
 
-export const verifyMagicLink = (token: string): Promise<AuthTokens | null> =>
+export const mcpLinkKey = (origin: string, token: string) =>
+  `mcp:${origin}:${token}`;
+
+export const verifyMagicLink = (
+  token: string,
+  mcpOrigin?: string
+): Promise<AuthTokens | null> =>
   db.transaction(async (tx) => {
+    if (token.startsWith("mcp:")) return null;
+    const key = mcpOrigin ? mcpLinkKey(mcpOrigin, token) : token;
     const [link] = await tx
       .select({ email: magicLinks.email, id: magicLinks.id })
       .from(magicLinks)
-      .where(eq(magicLinks.token, token));
+      .where(eq(magicLinks.token, key));
     if (!link) return null;
 
     // Take locks in the same order as account deletion. An in-flight link
@@ -55,6 +63,7 @@ export const verifyMagicLink = (token: string): Promise<AuthTokens | null> =>
         .where(eq(users.email, link.email))
         .for("update");
     const [existing] = await findAccount();
+    if (mcpOrigin && !existing) return null;
     const now = new Date();
     const [consumed] = await tx
       .update(magicLinks)

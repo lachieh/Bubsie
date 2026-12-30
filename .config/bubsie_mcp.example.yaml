@@ -1,7 +1,12 @@
 # yaml-language-server: $schema=../apps/mcp/src/config.schema.json
-# Copy to .config/bubsie_mcp.local.yaml for local development.
+# Copy to .config/bubsie_mcp.local.yaml. See apps/mcp/README.md.
 
 mode: stdio
-token: "development-token-change-me"
-api_url: http://localhost:4000/graphql
+apiUrl: http://127.0.0.1:4000/graphql
+token: "replace-with-local-access-token"
+
+# To opt in to HTTP, change mode to http, remove token and set origin.
+# Set the same mcpOrigin on the Bubsie API. Never share a stdio token.
+# origin: http://127.0.0.1:8262
 # port: 8262
+# allowedOrigins: ["https://trusted-agent.example"]

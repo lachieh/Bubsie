@@ -241,6 +241,18 @@ pub extern "system" fn Java_app_bubsie_mobile_Controls_send(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bubsie_mobile_Controls_remindersAllowed(
+    _: JNIEnv,
+    _: JObject,
+    allowed: jboolean,
+) {
+    super::set_reminders_allowed(allowed != 0);
+    if let Some(inbox) = CONTROLS.lock().ok().and_then(|slot| slot.clone()) {
+        inbox.wake();
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_app_bubsie_mobile_Controls_timersAllowed(
     _: JNIEnv,
     _: JObject,

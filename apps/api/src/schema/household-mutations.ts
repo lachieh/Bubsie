@@ -5,7 +5,7 @@ import {
   households,
   users,
 } from "@bubsie/db";
-import { and, isNull, sql, eq } from "drizzle-orm";
+import { and, isNull, or, sql, eq } from "drizzle-orm";
 
 import { invitePartner } from "../auth/magic-link";
 import type { Context } from "../context";
@@ -16,6 +16,7 @@ import { writeEvent } from "./event-sync";
 import {
   durationEvent,
   isInstantEventType,
+  isTimer,
   normalizeEventEndTime,
 } from "./event-times";
 import {
@@ -252,6 +253,10 @@ builder.mutationField("logEvent", (t) =>
       noteMeta: t.arg({ required: false, type: NoteMetadataInput }),
       pumpMeta: t.arg({ required: false, type: PumpMetadataInput }),
       queuedMs: t.arg.float({ required: false }),
+      sharedPauses: t.arg.boolean({
+        description: "The client shows shared pauses and can resume them.",
+        required: false,
+      }),
       sleepMeta: t.arg({ required: false, type: SleepMetadataInput }),
       startedAt: t.arg.string({ required: false }),
       type: t.arg({ required: true, type: EventTypeEnum }),
@@ -296,12 +301,50 @@ builder.mutationField("logEvent", (t) =>
   })
 );
 
+const pausedAfter = (
+  existing: typeof events.$inferSelect,
+  updates: Partial<typeof events.$inferSelect>,
+  args: {
+    paused?: boolean | null;
+    operationId?: string | null;
+    expectedVersion?: number | null;
+  }
+) => {
+  const timed = isTimer(existing.type, updates.metadata ?? existing.metadata);
+  // A delayed, unversioned stop must not extend a pause into the break.
+  if (
+    existing.paused &&
+    updates.endedAt &&
+    updates.endedAt.getTime() !== existing.endedAt?.getTime() &&
+    (typeof args.expectedVersion !== "number" || args.paused === false)
+  ) {
+    throw refuse("SYNC_CONFLICT Timer state has changed");
+  }
+  if (typeof args.paused !== "boolean") {
+    return existing.paused && timed;
+  }
+  const canPause =
+    timed &&
+    !existing.endedAt &&
+    updates.endedAt &&
+    updates.endedAt >= (updates.startedAt ?? existing.startedAt);
+  if (
+    !args.operationId ||
+    typeof args.expectedVersion !== "number" ||
+    (args.paused ? !canPause : !existing.paused)
+  ) {
+    throw refuse("SYNC_CONFLICT Timer state has changed");
+  }
+  return args.paused;
+};
+
 builder.mutationField("updateEvent", (t) =>
   t.field({
     args: {
       operationId: t.arg.id({ required: false }),
       expectedVersion: t.arg.int({ required: false }),
       predecessorId: t.arg.id({ required: false }),
+      paused: t.arg.boolean({ required: false }),
       diaperMeta: t.arg({ required: false, type: DiaperMetadataInput }),
       endedAt: t.arg.string({ required: false }),
       feedMeta: t.arg({ required: false, type: FeedMetadataInput }),
@@ -315,7 +358,7 @@ builder.mutationField("updateEvent", (t) =>
       writeEvent(ctx.db, requireAuth(ctx), args, {
         kind: "update",
         patch: (existing) => {
-          const updates: Record<string, unknown> = {};
+          const updates: Partial<typeof events.$inferSelect> = {};
           const startedAt =
             args.startedAt !== undefined && args.startedAt !== null
               ? new Date(args.startedAt)
@@ -343,7 +386,7 @@ builder.mutationField("updateEvent", (t) =>
           if (hasMeta) {
             updates.metadata = buildMetadata(existing.type, args);
           }
-
+          updates.paused = pausedAfter(existing, updates, args);
           return updates;
         },
       }),
@@ -410,12 +453,13 @@ builder.mutationField("setBabyArchived", (t) =>
           await tx
             .update(events)
             .set({
-              endedAt: sql`greatest(${events.startedAt}, ${now.toISOString()}::timestamptz)`,
+              endedAt: sql`coalesce(${events.endedAt}, greatest(${events.startedAt}, ${now.toISOString()}::timestamptz))`,
+              paused: false,
             })
             .where(
               and(
                 eq(events.babyId, baby.id),
-                isNull(events.endedAt),
+                or(isNull(events.endedAt), eq(events.paused, true)),
                 durationEvent
               )
             );

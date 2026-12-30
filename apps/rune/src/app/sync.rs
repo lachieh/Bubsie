@@ -3,8 +3,8 @@ use std::time::Duration;
 use chrono::{TimeDelta, Utc};
 use rune::{ColorScheme, Tx, Waker};
 
-#[cfg(any(test, target_os = "ios"))]
-use super::shortcuts::TimerGap;
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
+use super::TimerGap;
 use super::{Page, Period, Setting, State, Transfer};
 use crate::{
     api::{Error, Reply, Request},
@@ -19,7 +19,7 @@ use crate::{
 mod timer_transition_tests;
 
 impl Request {
-    fn changes_session(&self) -> bool {
+    pub(super) fn changes_session(&self) -> bool {
         matches!(
             self,
             Self::SignOut
@@ -55,7 +55,9 @@ impl State {
             return;
         }
         #[cfg(target_os = "ios")]
-        super::shortcuts::bridge::attach(wake.clone());
+        if super::shortcuts::background::attach(self, wake.clone()) {
+            return;
+        }
         let Some(vault) = Vault::system() else {
             self.startup_wake = Some(wake);
             self.warn("Bubsie couldn’t open device storage. Unlock your device and try again.");
@@ -68,6 +70,10 @@ impl State {
                 self.pending_link = Some(incoming);
             }
         }
+        self.start_engine(vault, wake);
+    }
+
+    pub(super) fn start_engine(&mut self, vault: Vault, wake: Waker) {
         let engine = Engine::new(vault, wake);
         #[cfg(target_arch = "wasm32")]
         crate::browser::listen(engine.inbox.clone());
@@ -166,7 +172,12 @@ impl State {
             return false;
         }
         let previous = self.now;
+        #[cfg(all(target_os = "ios", not(test)))]
+        let previous_home = self.home_read();
         self.now = self.journal.corrected(Utc::now());
+        if !tx.window_visible() {
+            self.live = Default::default();
+        }
         let mut changed = false;
         while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
             match notice {
@@ -183,7 +194,15 @@ impl State {
                 #[cfg(target_arch = "wasm32")]
                 Notice::Browser(event) => {
                     match event.as_str() {
-                        "online" => self.focused(true),
+                        "online" => self.network_changed(true),
+                        "deletion-pending" => {
+                            if matches!(self.current, Some(Request::DeleteAccount(_))) {
+                                let pending = self.current.take();
+                                self.signed_out();
+                                self.current = pending;
+                                self.page = Page::Loading;
+                            }
+                        }
                         "session-changed" => {
                             if !self.recovering() {
                                 self.expired();
@@ -199,7 +218,7 @@ impl State {
                             self.warn("Couldn’t read another tab’s unsaved entries. Try reloading.")
                         }
                         "recover" => self.recover_entries(),
-                        "offline" => self.offline = true,
+                        "offline" => self.network_changed(false),
                         "back" => {
                             self.back();
                         }
@@ -252,14 +271,42 @@ impl State {
                         self.persist();
                     }
                 }
+                Notice::Observed(id, result) => {
+                    changed |= self.observed(id, *result, tx);
+                }
                 Notice::Response(result) => {
                     if let Some(request) = self.current.take() {
+                        if std::mem::take(&mut self.read_superseded)
+                            && !matches!(*result, Err(Error::Expired))
+                        {
+                            if let Request::Range { baby, .. } = request
+                                && self.journal.selected == Some(baby)
+                                && self.reading
+                                && !self
+                                    .requests
+                                    .iter()
+                                    .any(|r| matches!(r, Request::Range { .. }))
+                            {
+                                self.fetch_range();
+                            }
+                            continue;
+                        }
                         match *result {
                             Ok(reply) => {
                                 changed |= self.offline || self.server_outdated;
                                 self.offline = false;
                                 self.server_outdated = false;
-                                changed |= self.respond(request, reply, tx);
+                                let profile_read = matches!(
+                                    request,
+                                    Request::Profile
+                                        | Request::Archive(..)
+                                        | Request::SaveBaby { .. }
+                                );
+                                let updated = self.respond(request, reply, tx);
+                                if profile_read && updated {
+                                    self.live.profile_changed();
+                                }
+                                changed |= updated;
                             }
                             Err(error) => {
                                 self.failed(request, error);
@@ -275,6 +322,9 @@ impl State {
             let allowed = crate::platform::timers_allowed();
             changed |= self.timers_allowed != allowed;
             self.timers_allowed = allowed;
+            let allowed = crate::platform::reminders_allowed();
+            changed |= self.reminders_allowed != allowed;
+            self.reminders_allowed = allowed;
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         if !self.can_autofill() {
@@ -288,7 +338,7 @@ impl State {
                 engine.inbox.clone(),
             ));
         }
-        let scheme = match self.journal.prefs.theme {
+        let scheme = match self.journal.prefs.appearance() {
             Theme::Light => ColorScheme::Light,
             Theme::Dark => ColorScheme::Dark,
             Theme::Auto if dark_mode(Theme::Auto, self.now, false) => ColorScheme::Dark,
@@ -338,7 +388,8 @@ impl State {
         }
         #[cfg(all(target_os = "ios", not(test)))]
         {
-            changed |= super::shortcuts::bridge::poll(self, changed);
+            let publish = changed || previous_home != self.home_read();
+            changed |= super::shortcuts::bridge::poll(self, publish);
         }
         #[cfg(target_os = "android")]
         if let Some(engine) = &self.engine
@@ -356,6 +407,7 @@ impl State {
             }
         }
         self.dispatch();
+        self.observe_household(tx);
         #[cfg(target_os = "android")]
         if self.page != Page::Loading
             && self.waiting_for_recent.is_none()
@@ -415,6 +467,7 @@ impl State {
 
     fn visible_clock(&self, previous: Instant) -> Option<i64> {
         match self.page {
+            Page::Setting(Setting::Reminders) => Some(10),
             Page::Device if self.pairing.is_some() => Some(1),
             Page::DeleteAccount | Page::DeletionCode
                 if self.deletion_resend_at.is_some_and(|end| end > previous) =>
@@ -524,24 +577,12 @@ impl State {
                 self.fetch_range();
             }
         }
-        #[cfg(target_os = "android")]
-        if let Some(profile) = &self.journal.profile {
-            let others: Vec<_> = profile
-                .my_babies
-                .iter()
-                .map(|b| b.id)
-                .filter(|id| Some(*id) != self.journal.selected)
-                .collect();
-            for id in others {
-                self.enqueue(Request::Recent(id));
-            }
-        }
         self.enqueue(Request::Profile);
-        #[cfg(any(test, target_os = "ios"))]
+        #[cfg(any(test, target_os = "ios", target_os = "android"))]
         self.refresh_timers();
     }
 
-    #[cfg(any(test, target_os = "ios"))]
+    #[cfg(any(test, target_os = "ios", target_os = "android"))]
     fn refresh_timers(&mut self) {
         let Some(profile) = &self.journal.profile else {
             return;
@@ -619,6 +660,10 @@ impl State {
             self.account_gone = false;
         }
         if let Some(owner) = recovery {
+            #[cfg(all(target_os = "ios", not(test)))]
+            super::shortcuts::bridge::membership_changed(self);
+            #[cfg(target_os = "android")]
+            crate::platform::publish_controls(&self.control_update(&[]).to_string());
             self.page = Page::Loading;
             self.recovery_owner = Some(owner);
             self.journal.outbox = pending;
@@ -679,7 +724,7 @@ impl State {
         }
         let changed = self.journal.profile.as_ref() != Some(&profile);
         let loading = self.page == Page::Loading;
-        #[cfg(any(test, target_os = "ios"))]
+        #[cfg(any(test, target_os = "ios", target_os = "android"))]
         for baby in &profile.my_babies {
             if loading
                 || !self
@@ -699,6 +744,12 @@ impl State {
         });
         self.journal.set_profile(profile);
         if removed {
+            self.cached_ranges.retain(|period| {
+                self.journal
+                    .profile
+                    .as_ref()
+                    .is_some_and(|profile| profile.my_babies.iter().any(|b| b.id == period.baby))
+            });
             self.requests.retain(|request| match request {
                 Request::Recent(id) | Request::Growth(id) => self
                     .journal
@@ -759,7 +810,7 @@ impl State {
         {
             self.begin_recent(baby);
         }
-        #[cfg(any(test, target_os = "ios"))]
+        #[cfg(any(test, target_os = "ios", target_os = "android"))]
         if changed || loading {
             self.refresh_timers();
         }
@@ -797,8 +848,12 @@ impl State {
     }
 
     // Return whether this reply changes the UI. Most periodic reads are unchanged.
-    fn respond(&mut self, request: Request, reply: Reply, tx: &mut Tx) -> bool {
+    pub(super) fn respond(&mut self, request: Request, reply: Reply, tx: &mut Tx) -> bool {
         use Request as R;
+        let reply = match reply {
+            Reply::Written(Some(ref row)) if self.journal.withdrawn(row.id) => Reply::Superseded,
+            other => other,
+        };
         match reply {
             Reply::AccountDeleted { cleanup_failed } => {
                 self.signed_out();
@@ -820,6 +875,12 @@ impl State {
                 }
             }
             Reply::SignedIn(owner, local) => {
+                self.live = Default::default();
+                #[cfg(any(test, target_os = "ios"))]
+                {
+                    self.home_seen = None;
+                    self.home_profile_verified = false;
+                }
                 let paired = matches!(request, R::FinishPairing(_));
                 self.advanced = false;
                 self.web = owner.server.web.clone();
@@ -872,12 +933,14 @@ impl State {
             }
             Reply::Profile(profile) => {
                 #[cfg(any(test, target_os = "ios"))]
-                if self
-                    .owner
-                    .as_ref()
-                    .is_some_and(|owner| owner.user == profile.me.id)
                 {
-                    super::shortcuts::bridge::profile_received();
+                    self.home_profile_verified = self
+                        .owner
+                        .as_ref()
+                        .is_some_and(|owner| owner.user == profile.me.id);
+                    if self.home_profile_verified {
+                        super::shortcuts::bridge::profile_received();
+                    }
                 }
                 if self.page != Page::Loading
                     && self.pending_link.is_none()
@@ -974,13 +1037,15 @@ impl State {
                         .as_ref()
                         .is_some_and(|p| p.my_babies.iter().any(|b| b.id == id))
                     {
-                        #[cfg(any(test, target_os = "ios"))]
+                        #[cfg(any(test, target_os = "ios", target_os = "android"))]
                         let confirmed = self.timer_gaps.remove(&id).is_some();
-                        #[cfg(not(any(test, target_os = "ios")))]
+                        #[cfg(any(test, target_os = "ios"))]
+                        self.observe_home(id);
+                        #[cfg(not(any(test, target_os = "ios", target_os = "android")))]
                         let confirmed = false;
                         if self.journal.recent.get(&id) != Some(&events) {
                             self.reconcile_ranges(id, &events);
-                            self.journal.recent.insert(id, events);
+                            self.journal.replace_recent(id, events);
                             self.persist();
                         } else if !confirmed && self.waiting_for_recent.is_none() {
                             return false;
@@ -1010,6 +1075,7 @@ impl State {
                 if let R::Write(pending, _) = request
                     && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
                 {
+                    self.live.written(baby, id, saved.clone());
                     // Only advance a draft when its exact optimistic contents
                     // were confirmed. A refresh from a different writer cannot
                     // change the revision the caregiver reviewed.
@@ -1029,6 +1095,15 @@ impl State {
                             .filter(|e| e.overlaps(period.from, period.to, self.now))
                             .cloned();
                         update_snapshot(&mut period.events, id, item);
+                    }
+                    self.persist();
+                }
+            }
+            Reply::Superseded => {
+                if let R::Write(pending, _) = request {
+                    if let Some(baby) = self.journal.acknowledge_superseded(pending.id) {
+                        self.live = Default::default();
+                        self.enqueue(R::Recent(baby));
                     }
                     self.persist();
                 }
@@ -1086,7 +1161,7 @@ impl State {
             .filter(|p| p.baby == baby)
         {
             period.events.retain(|e| {
-                !e.running()
+                !e.active_timer()
                     && !ids.contains(&e.id)
                     && floor.is_some_and(|start| e.started_at <= start)
             });
@@ -1184,6 +1259,11 @@ impl State {
     fn failed(&mut self, request: Request, error: Error) {
         #[cfg(any(test, target_os = "ios"))]
         super::shortcuts::bridge::read_failed(&request, &error);
+        #[cfg(any(test, target_os = "ios"))]
+        if matches!(request, Request::Profile) && !error.is_outage() {
+            self.home_seen = None;
+            self.home_profile_verified = false;
+        }
         if let Request::Poll(code) = &request
             && !self.waiting_for_station(code)
         {
@@ -1223,7 +1303,7 @@ impl State {
             return;
         }
         if let Request::Recent(id) = &request {
-            #[cfg(any(test, target_os = "ios"))]
+            #[cfg(any(test, target_os = "ios", target_os = "android"))]
             {
                 if matches!(error, Error::Unauthorized | Error::Refused(_)) {
                     self.timer_gaps.insert(*id, TimerGap::Denied);

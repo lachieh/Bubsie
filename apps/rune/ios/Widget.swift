@@ -78,9 +78,12 @@ struct TimerWidget: Widget {
 @main struct CareWidgets: WidgetBundle {
   var body: some Widget {
     TimerWidget()
+    DayStatsWidget()
+    TimerStarterWidget()
     if #available(iOS 18, *) {
       SleepControl()
       DiaperControl()
+      FeedControl()
     }
   }
 }
@@ -89,10 +92,12 @@ struct TimerWidget: Widget {
 struct SleepControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: "app.bubsie.mobile.sleep") {
-      ControlWidgetButton(action: QuickCare(sleep: true)) {
+      ControlWidgetButton(action: QuickCare(.sleep)) {
         Label("Start sleep", systemImage: "moon.fill")
       }
-    }.displayName("Start sleep")
+    }
+    .displayName("Start sleep")
+    .description("Unlock to start a sleep timer for the selected baby.")
   }
 }
 
@@ -100,9 +105,24 @@ struct SleepControl: ControlWidget {
 struct DiaperControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: "app.bubsie.mobile.diaper") {
-      ControlWidgetButton(action: QuickCare(sleep: false)) {
+      ControlWidgetButton(action: QuickCare(.diaper)) {
         Label("Wet diaper", systemImage: "drop.fill")
       }
-    }.displayName("Log wet diaper")
+    }
+    .displayName("Log wet diaper")
+    .description("Unlock to log a wet diaper for the selected baby.")
+  }
+}
+
+@available(iOS 18, *)
+struct FeedControl: ControlWidget {
+  var body: some ControlWidgetConfiguration {
+    StaticControlConfiguration(kind: "app.bubsie.mobile.feed") {
+      ControlWidgetButton(action: QuickCare(.feed)) {
+        Label("Start feed", systemImage: "heart.fill")
+      }
+    }
+    .displayName("Start feed")
+    .description("Unlock to start breastfeeding on the suggested side for the selected baby.")
   }
 }

@@ -10,7 +10,7 @@ use crate::{
     reports::{Summary, spoken},
 };
 
-pub(super) static RADII: LazyLock<Vec<[f32; 8]>> = LazyLock::new(|| {
+pub(crate) static RADII: LazyLock<Vec<[f32; 8]>> = LazyLock::new(|| {
     let shapes: Vec<&str> = serde_json::from_str(include_str!("../../assets/blob-shapes.json"))
         .expect("Bubsie summary shapes");
     shapes.into_iter().map(radii).collect()
@@ -19,7 +19,7 @@ pub(super) static RADII: LazyLock<Vec<[f32; 8]>> = LazyLock::new(|| {
 static SHAPES: LazyLock<Vec<String>> =
     LazyLock::new(|| RADII.iter().copied().map(blob_path).collect());
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 pub(crate) fn shape_count() -> usize {
     SHAPES.len()
 }

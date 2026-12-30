@@ -542,6 +542,7 @@ impl Entry {
         }
         let (start, end) = self.timing(fields, now)?;
         Ok(Event {
+            paused: self.original.as_ref().is_some_and(|e| e.paused) && !details.instant(),
             version: self.original.as_ref().and_then(|e| e.version),
             logged_by_id: self.original.as_ref().and_then(|e| e.logged_by_id),
             created_at: self.original.as_ref().and_then(|e| e.created_at),

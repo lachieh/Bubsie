@@ -90,35 +90,34 @@ builder.queryField("recentEvents", (t) =>
           "Also return active timers started before the recent page.",
         required: false,
       }),
+      includePaused: t.arg.boolean({
+        description: "Also return paused timers outside the recent page.",
+        required: false,
+      }),
       limit: t.arg.int({ required: false }),
       type: t.arg.string({ required: false }),
     },
-    resolve: async (_root, args, ctx) => {
-      const householdId = await getHouseholdId(ctx);
-      if (!householdId) return [];
-
-      // Verify baby belongs to household
-      const [baby] = await ctx.db
+    resolve: (_root, args, ctx) => {
+      const accessible = ctx.db
         .select({ id: babies.id })
         .from(babies)
+        .innerJoin(users, eq(users.householdId, babies.householdId))
         .where(
           and(
             isNull(babies.archivedAt),
             eq(babies.id, args.babyId),
-            eq(babies.householdId, householdId)
+            eq(users.id, requireCurrentUser(ctx).sub)
           )
-        )
-        .limit(1);
-      if (!baby) return [];
+        );
 
-      const conditions = [eq(events.babyId, args.babyId)];
+      const conditions = [inArray(events.babyId, accessible)];
       if (args.type) {
         conditions.push(eq(events.type, args.type));
       }
 
       const order = [desc(events.startedAt), desc(events.id)];
       const limit = args.limit ?? 20;
-      if (!args.includeRunning) {
+      if (!args.includeRunning && !args.includePaused) {
         return ctx.db
           .select()
           .from(events)
@@ -134,7 +133,13 @@ builder.queryField("recentEvents", (t) =>
         .where(and(...conditions))
         .orderBy(...order)
         .limit(limit);
-      const running = and(isNull(events.endedAt), durationEvent);
+      const running = and(
+        or(
+          args.includeRunning ? isNull(events.endedAt) : undefined,
+          args.includePaused ? eq(events.paused, true) : undefined
+        ),
+        durationEvent
+      );
       return ctx.db
         .select()
         .from(events)

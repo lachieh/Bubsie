@@ -1384,26 +1384,32 @@ test("a pairing request follows the email into a new tab without retaining its t
   expect(storage).not.toContain("ABCDEFGH");
 });
 
+async function invitePartner(page: Page, partner: Page) {
+  await openSheet(await openSetting(page, "Family"), "Family");
+  const email = `partner-${randomUUID()}@example.test`;
+  await enter(page, "Partner's email", email);
+  await button(page, "Send invite").click();
+  await expect(page.getByText("Invitation sent")).toBeVisible();
+  await button(page, "Close").click();
+  await partner.addInitScript(() => {
+    Object.defineProperty(globalThis, "RUNE_AUTOMATION", { value: true });
+  });
+  await openRune(partner, await emailLink(email, page.url()));
+  await expect(heading(partner, "Join your partner")).toBeVisible();
+  await expect(partner).toHaveURL(/\/dashboard$/u);
+  await button(partner, "Join family").click();
+  await expect(button(partner, "Diaper")).toBeEnabled();
+}
+
 test("an invited caregiver joins the same log and can undo a quick entry", async ({
   page,
   browser,
 }) => {
   await openLog(page);
   await button(page, "Diaper").click();
-  await openSheet(await openSetting(page, "Family"), "Family");
-  const email = `partner-${randomUUID()}@example.test`;
-  await enter(page, "Partner's email", email);
-  await button(page, "Send invite").click();
-  await expect(page.getByText("Invitation sent")).toBeVisible();
   const partner = await browser.newPage();
   try {
-    await partner.addInitScript(() => {
-      Object.defineProperty(globalThis, "RUNE_AUTOMATION", { value: true });
-    });
-    await openRune(partner, await emailLink(email, page.url()));
-    await expect(heading(partner, "Join your partner")).toBeVisible();
-    await expect(partner).toHaveURL(/\/dashboard$/u);
-    await button(partner, "Join family").click();
+    await invitePartner(page, partner);
     const diaper = button(partner, /^Edit Diaper at /u);
     await expect(diaper).toHaveCount(1);
     await button(partner, "Diaper").click();
@@ -1452,6 +1458,37 @@ test("native date and time pickers apply only confirmed changes to an entry", as
   await button(page, "Cancel").click();
   await button(page, "Save").click();
   await expect(button(page, /^Edit Diaper at 12:00 AM/u)).toBeVisible();
+});
+
+test("two caregivers see the same nap start, pause, resume and finish without reloading", async ({
+  page,
+  browser,
+}) => {
+  await openLog(page);
+  const partner = await browser.newPage();
+  try {
+    await invitePartner(page, partner);
+    const live = { timeout: 8000 };
+    const sleep = /^Edit Sleep at /u;
+    await button(page, "Sleep").click();
+    await expect(button(page, "Done")).toBeEnabled();
+    await expect(button(partner, "Done")).toBeEnabled(live);
+    await expect(button(partner, sleep)).toHaveAccessibleName(/in progress/u);
+    await button(partner, "Pause").click();
+    await expect(button(page, "Resume")).toBeEnabled(live);
+    await button(page, "Resume").click();
+    await expect(button(partner, "Pause")).toBeEnabled(live);
+    await button(partner, "Done").click();
+    await expect(button(page, "Done")).toHaveCount(0, live);
+    for (const caregiver of [page, partner]) {
+      await expect(button(caregiver, sleep)).toHaveCount(2, live);
+      await expect(
+        button(caregiver, /^Edit Sleep at .*(in progress|Pending)/u)
+      ).toHaveCount(0, live);
+    }
+  } finally {
+    await partner.close();
+  }
 });
 
 test("a running nap can be finished and edited", async ({ page }) => {
@@ -1761,14 +1798,7 @@ test("the signed-out privacy policy is readable offline from the app's accessibl
   await expect(heading(page, "Sign in or get started")).toBeVisible();
 });
 
-test("a caregiver can review, cancel and permanently delete a Rune account in Settings", async ({
-  page,
-  context,
-}) => {
-  const email = await openLog(page);
-  const second = await context.newPage();
-  await openRune(second);
-  await expect(button(second, "Diaper")).toBeEnabled();
+async function reviewAccountDeletion(page: Page, email: string) {
   await (await openSetting(page, "Delete account", "Account")).click();
   await expect(heading(page, "Delete account")).toBeVisible();
   await (await scrollToButton(page, "Send deletion code")).click();
@@ -1777,6 +1807,18 @@ test("a caregiver can review, cancel and permanently delete a Rune account in Se
   await enter(page, "Deletion code", code);
   await button(page, "Review deletion").click();
   await expect(heading(page, "Delete your account?")).toBeVisible();
+  return code;
+}
+
+test("a caregiver can review, cancel and permanently delete a Rune account in Settings", async ({
+  page,
+  context,
+}) => {
+  const email = await openLog(page);
+  const second = await context.newPage();
+  await openRune(second);
+  await expect(button(second, "Diaper")).toBeEnabled();
+  const code = await reviewAccountDeletion(page, email);
   await button(page, "Cancel").click();
   await expect(field(page, "Deletion code")).toHaveValue(code);
   await expect(button(second, "Diaper")).toBeEnabled();
@@ -1790,6 +1832,44 @@ test("a caregiver can review, cancel and permanently delete a Rune account in Se
   await expect(heading(page, "Sign in or get started")).toBeVisible();
   await reloadRune(page);
   await expect(heading(page, "Sign in or get started")).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    email
+  );
+});
+
+test("a live update in a second tab cannot lose the deletion receipt without Web Locks", async ({
+  page,
+  context,
+}) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "locks", { value: undefined });
+  });
+  const email = await openLog(page);
+  const second = await context.newPage();
+  await openRune(second);
+  await expect(button(second, "Diaper")).toBeEnabled();
+  await reviewAccountDeletion(page, email);
+  const receipt = Promise.withResolvers<void>();
+  await page.route("**/graphql", async (route) => {
+    if (!route.request().postData()?.includes("deleteAccount(")) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    await receipt.promise;
+    await route.fulfill({ response });
+  });
+  await button(page, "Permanently delete account").click();
+  try {
+    await expect(heading(second, "Sign in or get started")).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(heading(page, "Delete your account?")).toHaveCount(0);
+    await expect(page.locator("[data-rune-a11y]")).not.toContainText(email);
+  } finally {
+    receipt.resolve();
+  }
+  await expect(heading(page, "Account deleted")).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     email
   );

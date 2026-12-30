@@ -1,6 +1,7 @@
 use chrono::{DateTime, Datelike, Local, Months, NaiveDate, TimeDelta, TimeZone, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 pub type Instant = DateTime<Utc>;
@@ -391,6 +392,8 @@ impl Details {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
+    #[serde(default)]
+    pub paused: bool,
     pub version: Option<u32>,
     pub logged_by_id: Option<Id>,
     pub created_at: Option<Instant>,
@@ -408,6 +411,10 @@ impl Event {
     }
     pub fn running(&self) -> bool {
         self.effective_end().is_none()
+    }
+
+    pub fn active_timer(&self) -> bool {
+        self.running() || (self.paused && !self.details.instant())
     }
 
     pub fn effective_end(&self) -> Option<Instant> {
@@ -474,6 +481,12 @@ pub enum Theme {
     Dark,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Reminder {
+    pub enabled: bool,
+    pub minutes: u16,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -481,6 +494,8 @@ pub struct Preferences {
     pub imperial: bool,
     pub sound: bool,
     pub theme: Theme,
+    pub night_mode: bool,
+    pub reminders: HashMap<Id, HashMap<Kind, Reminder>>,
     pub station: bool,
     pub actions: Vec<Kind>,
     /// The running timers this device shows outside the app.
@@ -503,6 +518,8 @@ impl Default for Preferences {
             imperial: us,
             sound: false,
             theme: Theme::Auto,
+            night_mode: false,
+            reminders: HashMap::new(),
             station: false,
             actions: vec![Kind::Feed, Kind::Diaper, Kind::Sleep],
             timers: Kind::TIMED.to_vec(),
@@ -512,6 +529,18 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub fn appearance(&self) -> Theme {
+        if self.night_mode {
+            Theme::Dark
+        } else {
+            self.theme
+        }
+    }
+
+    pub fn chime_enabled(&self) -> bool {
+        self.sound && !self.night_mode
+    }
+
     pub fn unit(&self) -> &'static str {
         if self.ounces { "oz" } else { "ml" }
     }

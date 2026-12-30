@@ -24,6 +24,8 @@ extern "C" {
         url: &str,
         token: Option<String>,
         body: Option<String>,
+        timeout_ms: u32,
+        watch: bool,
     ) -> Result<JsValue, JsValue>;
     fn origin() -> String;
     #[wasm_bindgen(js_name = savedLoginServer)]
@@ -55,6 +57,8 @@ extern "C" {
     fn recoverable() -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = lockSession)]
     async fn lock_session() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch, js_name = lockDeletion)]
+    async fn lock_deletion() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch, js_name = lockPreviousWeb)]
     async fn lock_previous_web() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch, js_name = readPreviousWeb)]
@@ -167,11 +171,22 @@ pub fn preferred_server() -> Option<Url> {
     api::origin(&saved_login_server()?).ok()
 }
 
-pub async fn fetch(url: &Url, token: Option<&str>, body: Option<Value>) -> Result<Value, Error> {
+pub async fn fetch(
+    url: &Url,
+    token: Option<&str>,
+    body: Option<Value>,
+    watch: bool,
+) -> Result<Value, Error> {
     let reply = request(
         url.as_str(),
         token.map(str::to_owned),
         body.map(|v| v.to_string()),
+        if watch {
+            api::WATCH_MS
+        } else {
+            api::REQUEST_MS
+        },
+        watch,
     )
     .await
     .map_err(|_| Error::Unavailable)?;
@@ -194,6 +209,10 @@ pub struct SessionLock(js_sys::Function);
 impl SessionLock {
     pub async fn acquire() -> Result<Self, Error> {
         Self::held(lock_session().await)
+    }
+
+    pub async fn deletion() -> Result<Self, Error> {
+        Self::held(lock_deletion().await)
     }
 
     pub async fn previous_web() -> Result<Self, Error> {

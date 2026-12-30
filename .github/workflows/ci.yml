@@ -156,6 +156,8 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios-macabi
           cargo test --locked --target aarch64-apple-ios-macabi --lib
+          ios/tests/quick-log.sh
+          ios/tests/check-home.sh
       - name: Package simulator and unsigned device apps with Xcode
         working-directory: apps/rune
         run: |

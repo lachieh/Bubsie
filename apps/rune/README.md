@@ -38,6 +38,28 @@ the tests cover each OS on one machine. Reach native features through
 
 See [Caregiver queries](ASSISTANT.md) for spoken answers, handovers and undo.
 
+### Reminders and night mode
+
+On iOS and Android, select a child and open **Settings → Reminders**. Each
+reminder starts off. Choose an interval from 15 minutes to 24 hours in
+15-minute steps. The initial value is two hours. Feeding and pumping count
+from the start of the latest session, diapers from the last change and
+sleep from the last wake-up. A running or paused timer puts its reminder
+on hold. A reminder needs a matching log and a deadline still in the future.
+
+This phone schedules one local notification per child and activity. A new
+log, edit, deletion or undo updates the schedule, including offline changes.
+Another caregiver’s changes take effect when this phone syncs. Switching
+children keeps their reminders active. Removing a child clears that child’s
+settings. Signing out clears pending reminders. Notification delivery depends
+on system permissions, Focus and battery settings, and can be delayed.
+
+Tap the moon beside the child’s name or use **Settings → Preferences → Night
+mode** to dim the app, mute logging sounds and silence reminder alerts.
+Logging still gives a tactile confirmation where supported. Tap the sun
+to return to the previous appearance and sound settings. Night mode stays
+on until you turn it off and leaves the device brightness alone.
+
 Run the commands below from the repository root. Use a current stable Rust
 toolchain (1.99 or newer) with rustup. Cargo pins Rune and its dependencies in
 `Cargo.lock`. The first build fetches the pinned Git revision.
@@ -172,6 +194,21 @@ make a redacted notification ambiguous, unlock to choose the right one.
 the lock screen shows the baby's name, side and elapsed time. Details are
 hidden when locked unless you turn them on. Hiding a timer leaves it running.
 If Android is blocking notifications, the page says so and links to the fix.
+
+On Android 16 and later, Bubsie requests a
+[Live Update](https://developer.android.com/develop/ui/views/notifications/live-update)
+for a running feed, sleep or pump timer you started on this phone. Allow notifications and
+**Care timers**. If your phone offers **Live updates** in Bubsie's Android
+notification settings, leave it on. Support varies across Android 16 builds.
+Android decides whether to promote the notification. Paused timers and
+timers started elsewhere, including by automations, keep ordinary timer
+notifications. So do devices without Live Updates.
+
+By default, Bubsie supplies only **Timer** as chip text and switches to an
+ordinary redacted notification when locked. Turn on **Show details when
+locked** to let Android show elapsed time in the chip. Dismissing a Live
+Update hides that interval without stopping it. Changes on other devices
+appear when Bubsie syncs.
 
 Add Bubsie from the Android widget picker after signing in. The home widget
 follows the selected baby and server. Tap Diaper, Feed, Sleep or Wake to open
@@ -333,24 +370,89 @@ pnpm rune:ios --target device --release --ipa --build-number 2 \
   --timer-profile "$IOS_TIMER_PROFILE" --out apps/rune/target/device
 ```
 
+### iPhone Action button
+
+Sign in, select a baby and let recent logs load. On iPhones with an Action
+button, open **Settings → Action Button**, swipe to **Shortcut**, then tap
+**Choose a Shortcut**. Select **Log Baby Care** under Bubsie. Press and hold
+the button to start or finish sleep, log a wet diaper, start breastfeeding
+on either side or start pumping. Cancelling the menu saves nothing.
+
+For one frequent action, create a shortcut in **Shortcuts**, add Bubsie’s
+**Log Baby Care** and tap **Care action** to pick a favorite. Name and save
+the shortcut, then select it in Action Button settings. Leave the action
+empty to keep the menu.
+
+iOS requires local authentication. The shortcut runs in the background
+for the selected baby and server. Siri can read the result aloud. A wet diaper can save
+offline. Starting a timer requires a connection. If the action times out,
+check the log before trying again.
+
+Run `sh apps/rune/ios/tests/quick-log.sh` on a Mac with Xcode to test both
+paths with simulated journal replies. Testing the button requires an iPhone.
+
+### Home Screen widgets
+
+On iOS 17 or later, sign in, select a baby and wait for recent logs to load.
+Hold the Home Screen, choose **Edit → Add Widget** and search for Bubsie.
+**Day stats** shows today's totals. Medium and large add recent activity.
+**Timer starter** and large Day stats let you log the diaper shown, start
+a feed or sleep, and tap **Done** on a running timer.
+
+Buttons run in place after local authentication. Bubsie checks the selected
+family and recent logs before saving. During an outage it can queue a diaper for a
+verified family. Starting a timer or finishing a synced timer needs a fresh
+read. Check the app before retrying a tap that didn't update the widget.
+
+WidgetKit schedules updates about five minutes apart. The timeline ends with
+a private placeholder at midnight or after 30 minutes without a fresh read,
+whichever comes first. Open Bubsie to refresh it. iOS controls the exact
+refresh time and redacts sensitive views according to device privacy settings.
+The gallery uses sample data. Both targets need the App Group described below.
+
+On a Mac, run `apps/rune/ios/tests/check-home.sh` from the repository root to
+check the Swift timeline and button requests against a synthetic Rune snapshot.
+
 ### Siri, Shortcuts and timers
 
 Sign in, select a baby and let recent logs load. Say “Start sleep in Bubsie”
 or open Shortcuts → Bubsie to log diapers, bottles or pumped milk, start
 breastfeeding or pumping, switch sides, finish sleep or ask about care.
-Actions open Bubsie and require authentication. Amounts are in milliliters.
+These actions can run in the background on an unlocked iPhone. Amounts are
+in milliliters. For spoken answers, named shortcuts, Personal Requests and
+physical testing, see [Siri on HomePod](ios/HomePod.md).
 
 On iOS 17 or later, allow Live Activities to see running timers on the Lock
 Screen or hold the Dynamic Island to stop a timer or switch nursing sides.
 **Settings → Live Activities** chooses which timers appear there. It is
 hidden on iOS 16.
-On iOS 18 or later, open Control Center → Add a Control → Bubsie for Start
-sleep and Log wet diaper.
 
 Care questions use [the shared assistant](ASSISTANT.md) with the selected
 baby’s recent logs, pending changes, device time zone and volume preference.
 “What did I miss” starts at your last recorded entry. Answers can omit older
 history and changes that haven’t synced to this device.
+
+### Lock Screen and Control Center on iPhone (iOS 18+)
+
+1. Install Bubsie from TestFlight, or open `ios/Bubsie.xcodeproj`, select
+   your iPhone and run the **Bubsie** scheme. The app and its bundled timer
+   extension both need the `group.app.bubsie.mobile` App Group. In Bubsie,
+   choose your server, sign in, select a baby and let recent logs load.
+2. Touch and hold the Lock Screen, unlock if prompted, then tap **Customize**.
+   Choose **Lock Screen** if asked. Tap **−** on a bottom shortcut, then **+**
+   in the empty slot. Search for **Bubsie** and select **Start sleep**,
+   **Log wet diaper** or **Start feed**. Tap **Done** and select the wallpaper.
+   In Control Center, tap **+ → Add a Control** to find the same buttons.
+3. Press and hold the shortcut. Unlock the iPhone when prompted to record
+   the action for the currently selected baby. **Start feed** starts
+   breastfeeding on the suggested side. Check the log before retrying.
+
+The buttons show no names, timers or log details. Live Activities have their
+own visibility settings. A wet diaper can queue offline for a verified
+profile. Timer starts need a current server check. If the profile or latest
+entry changed, check the selection and logs in Bubsie before trying again.
+Use a signed physical iPhone to test Face ID, passcode cancellation and
+protected storage after a restart.
 
 ### TestFlight
 
@@ -408,6 +510,37 @@ matches `BUBSIE_API_WEB_URL` and the Android `webHost` setting. Serve
 `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`
 as JSON over HTTPS without redirects. Email links remain usable on servers
 without these associations.
+
+## Sharing timers with another caregiver
+
+Sign in to the same household on the same server and select the same baby.
+While both apps are visible and online, either caregiver can start, pause,
+resume or finish a sleep, feed or pump timer. Switching breast or pump sides
+ends one interval and starts another. Pausing freezes the elapsed time.
+Resuming starts a new interval, so time on a break stays out of the totals.
+Removing a baby stops running and paused timers. Restoring the baby keeps
+the history and leaves those timers stopped.
+
+For self-hosting, apply `20261230032406_shared_caregiver_timers` with
+`pnpm db:migrate` before upgrading the API and clients. Each API process
+uses one PostgreSQL `LISTEN` connection. Use a direct connection or session
+pooling. Allow authenticated POST requests to `/graphql` to wait at least
+26 seconds and disable proxy caching. No extra ports or push service are
+needed.
+
+The `householdChanges` query waits up to 20 seconds for a new opaque
+revision. A committed change wakes the household's clients, which read
+their profile and recent events again. Reconnecting or reopening the app
+also fetches current data. The usual 30-second refresh continues if the
+connection drops or the API is older. Older clients see the end of a
+paused interval. If one of them starts the same kind of timer, the server
+finishes the paused one at that time. Upgrade the API to sync new pause and
+resume commands.
+
+Backgrounded apps, widgets and lock-screen controls may show their last
+saved state until the OS lets the app run or someone opens it. Offline
+changes stay in the journal. If two caregivers start the same kind of
+timer for one baby at once, review the conflicting entry before retrying.
 
 ## Offline storage and testing
 

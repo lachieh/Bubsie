@@ -37,21 +37,41 @@ const EDIT_BABY: &str = "mutation($id:String!,$name:String!,$birthDate:String!,$
 const RECENT: &str = "query($babyId:String!,$limit:Int!){
     recentEvents(babyId:$babyId,limit:$limit,includeRunning:true){id version babyId loggedById createdAt type startedAt endedAt metadata}
 }";
+const CHANGES: &str = "query HouseholdChanges($after:String){householdChanges(after:$after)}";
+const SHARED_RECENT: &str = "query($babyId:String!,$limit:Int!){
+    recentEvents(babyId:$babyId,limit:$limit,includeRunning:true,includePaused:true){id version babyId loggedById createdAt type startedAt endedAt metadata paused}
+}";
 const RANGE: &str = "query($babyId:String!,$start:String!,$end:String!){
     eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id version babyId loggedById createdAt type startedAt endedAt metadata}
 }";
-const CREATE: &str = "mutation($operationId:ID,$id:String!,$babyId:String!,$queuedMs:Float,$type:EventType!,$startedAt:String,$endedAt:String,
+const SHARED_RANGE: &str = "query($babyId:String!,$start:String!,$end:String!){
+    eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id version babyId loggedById createdAt type startedAt endedAt metadata paused}
+}";
+macro_rules! create_event {
+    ($args:literal, $extra:literal) => {
+        concat!("mutation($operationId:ID,$id:String!,$babyId:String!,$queuedMs:Float,$type:EventType!,$startedAt:String,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
     logEvent(operationId:$operationId,id:$id,babyId:$babyId,queuedMs:$queuedMs,type:$type,startedAt:$startedAt,endedAt:$endedAt,
-        feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
-        id version babyId loggedById createdAt type startedAt endedAt metadata
+        feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta", $args, "){
+        id version babyId loggedById createdAt type startedAt endedAt metadata ", $extra, "
     }
-}";
+}")
+    };
+}
+const CREATE: &str = create_event!("", "");
+const SHARED_CREATE: &str = create_event!(",sharedPauses:true", "paused superseded");
 const EDIT: &str = "mutation($operationId:ID,$expectedVersion:Int,$predecessorId:ID,$id:String!,$startedAt:String,$endedAt:String,
     $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
     updateEvent(operationId:$operationId,expectedVersion:$expectedVersion,predecessorId:$predecessorId,id:$id,startedAt:$startedAt,endedAt:$endedAt,
         feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
         id version babyId loggedById createdAt type startedAt endedAt metadata
+    }
+}";
+const SHARED_EDIT: &str = "mutation($operationId:ID,$expectedVersion:Int,$predecessorId:ID,$id:String!,$startedAt:String,$endedAt:String,$paused:Boolean,
+    $feedMeta:FeedMetadataInput,$pumpMeta:PumpMetadataInput,$sleepMeta:SleepMetadataInput,$diaperMeta:DiaperMetadataInput,$noteMeta:NoteMetadataInput){
+    updateEvent(operationId:$operationId,expectedVersion:$expectedVersion,predecessorId:$predecessorId,id:$id,startedAt:$startedAt,endedAt:$endedAt,paused:$paused,
+        feedMeta:$feedMeta,pumpMeta:$pumpMeta,sleepMeta:$sleepMeta,diaperMeta:$diaperMeta,noteMeta:$noteMeta){
+        id version babyId loggedById createdAt type startedAt endedAt metadata paused superseded
     }
 }";
 const DELETE: &str = "mutation($operationId:ID,$expectedVersion:Int,$predecessorId:ID,$id:String!){deleteEvent(operationId:$operationId,expectedVersion:$expectedVersion,predecessorId:$predecessorId,id:$id)}";

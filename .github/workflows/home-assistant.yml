@@ -1,0 +1,40 @@
+name: Home Assistant
+
+on:
+  pull_request:
+    paths:
+      - integrations/home-assistant/**
+      - .github/workflows/home-assistant.yml
+      - apps/api/src/auth/**
+      - apps/api/src/schema/**
+      - apps/api/src/context.ts
+      - apps/web/src/app/.well-known/config/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: integrations/home-assistant
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - name: Validate the custom integration
+        run: docker run --rm -v "$PWD:/github/workspace:ro" ghcr.io/home-assistant/hassfest
+      - name: Check Python and run Home Assistant tests
+        run: |
+          uv venv --python 3.14
+          uv pip install -r requirements-test.txt
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+          .venv/bin/python -m pytest -q
+      - uses: ./.github/actions/setup
+      - name: Build Bubsie and test against PostgreSQL
+        run: |
+          pnpm -C ../.. --filter "@bubsie/api..." --workspace-concurrency=3 run build
+          uv run --no-project --python 3.14 --with homeassistant==2026.12.4 python -m tests.live

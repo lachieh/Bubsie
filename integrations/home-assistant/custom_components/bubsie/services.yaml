@@ -1,0 +1,40 @@
+log_diaper:
+  fields:
+    baby: &baby
+      required: true
+      selector:
+        device:
+          filter:
+            integration: bubsie
+    contents:
+      required: true
+      selector:
+        select:
+          options: [wet, soiled, both]
+    request_id: &request_id
+      selector:
+        text:
+
+start_timer:
+  fields:
+    baby: *baby
+    timer:
+      required: true
+      selector:
+        select:
+          options: [sleep, breast, bottle, formula, pump]
+    side:
+      selector:
+        select:
+          options: [left, right, both]
+    request_id: *request_id
+
+finish_timer:
+  fields:
+    baby: *baby
+    timer:
+      required: true
+      selector:
+        select:
+          options: [sleep, feed, pump]
+    request_id: *request_id

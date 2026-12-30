@@ -1,5 +1,17 @@
 # @bubsie/web
 
+## 0.9.0
+
+### Minor Changes
+
+- 336d035: Tap the moon to dim Bubsie and mute sounds while keeping tactile feedback.
+  On iOS and Android, choose feeding, pumping, diaper and sleep reminders for
+  each child in Settings. Each reminder follows the latest log on that phone.
+- 336d035: Caregivers can see and finish each other's timers while Bubsie is open
+  and connected. Pauses, resumes and side changes sync across the browser,
+  iOS and Android. Self-hosters should apply the shared caregiver timers
+  migration and upgrade the API before updating the apps.
+
 ## 0.8.0
 
 ### Minor Changes

@@ -1,5 +1,23 @@
 # @bubsie/api
 
+## 0.7.0
+
+### Minor Changes
+
+- 336d035: Caregivers can connect an agent to one child on a self-hosted Bubsie server.
+  Agents can read recent care and running timers. Logging requires explicit
+  permission. The optional HTTP service uses a short-lived device sign-in.
+  Local stdio clients can now set the API URL through the environment.
+- 336d035: Caregivers can see and finish each other's timers while Bubsie is open
+  and connected. Pauses, resumes and side changes sync across the browser,
+  iOS and Android. Self-hosters should apply the shared caregiver timers
+  migration and upgrade the API before updating the apps.
+
+### Patch Changes
+
+- Updated dependencies [336d035]
+  - @bubsie/db@0.2.1
+
 ## 0.6.0
 
 ### Minor Changes

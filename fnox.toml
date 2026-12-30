@@ -1,0 +1,38 @@
+# Operator access for Bubsie mobile releases.
+# Nothing here is needed to build, test or run the app locally.
+#
+# Both providers authenticate as the `agent-bubsie` 1Password service
+# account: read-only on the shared "Agent Automation" vault, read/write on
+# "project-bubsie". Its token comes from OP_SERVICE_ACCOUNT_TOKEN, which
+# each machine keeps age-encrypted in the main checkout's gitignored
+# fnox.local.toml; .config/mise.toml exports it from there in every worktree.
+# Set that up once per machine with `scripts/bootstrap-fnox.sh`; cloud runners
+# set OP_SERVICE_ACCOUNT_TOKEN directly instead.
+#
+#   fnox get NAME     resolve a signing item only when needed
+#
+# Every item is `<service>-<purpose>[-<environment>]` with its secret in the
+# `credential` field, so a reference is always `<item>/credential`.
+
+# Master tokens shared by every project (read-only for this account).
+[providers.shared]
+type = "1password"
+vault = "Agent Automation"
+token = { secret = "OP_SERVICE_ACCOUNT_TOKEN" }
+
+# This project's own secrets.
+[providers.project]
+type = "1password"
+vault = "project-bubsie"
+token = { secret = "OP_SERVICE_ACCOUNT_TOKEN" }
+
+[secrets]
+# Keep signing material out of the shell and out of unrelated build steps.
+APPLE_TEAM_ID = { provider = "project", value = "apple-developer-team/credential", env = false, if_missing = "ignore" }
+ASC_KEY_ID = { provider = "project", value = "apple-app-store-connect/username", env = false, if_missing = "ignore" }
+ASC_ISSUER_ID = { provider = "project", value = "apple-app-store-connect/issuer", env = false, if_missing = "ignore" }
+ASC_PRIVATE_KEY = { provider = "project", value = "apple-app-store-connect/credential", env = false, if_missing = "ignore" }
+ANDROID_UPLOAD_ALIAS = { provider = "project", value = "android-upload-key/username", env = false, if_missing = "ignore" }
+ANDROID_UPLOAD_KEY_PASSWORD = { provider = "project", value = "android-upload-key/credential", env = false, if_missing = "ignore" }
+ANDROID_UPLOAD_STORE_PASSWORD = { provider = "project", value = "android-upload-keystore/credential", env = false, if_missing = "ignore" }
+GOOGLE_PLAY_SERVICE_ACCOUNT = { provider = "project", value = "google-play-publisher/credential", env = false, if_missing = "ignore" }

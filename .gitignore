@@ -146,6 +146,7 @@ pnpm-debug.log*
 
 # mise
 .mise.local.toml
+fnox.local.toml
 
 # Local config overrides (may contain secrets)
 *.config.local.yaml

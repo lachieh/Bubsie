@@ -62,3 +62,14 @@ jobs:
             curl --silent --show-error --fail --max-time 20 --output /dev/null \
               --write-out "%{http_code} $page\n" "$WEB_ORIGIN$page"
           done
+
+  # The apps need the API they were released with, so they go out after it.
+  play:
+    name: Google Play
+    needs: deploy
+    if: inputs.environment == 'production' && vars.PLAY_PUBLISHING == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/play.yml
+    secrets: inherit

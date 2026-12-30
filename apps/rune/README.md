@@ -290,6 +290,28 @@ cd apps/rune/android
 The unsigned APK and App Bundle are in `build/outputs/apk/release` and
 `build/outputs/bundle/release`. Sign with the intended distribution key.
 Set `-PwebHost=family.example.com` to change the verified app-link host.
+To sign as you build, set `ANDROID_UPLOAD_KEYSTORE_FILE`,
+`ANDROID_UPLOAD_ALIAS`, `ANDROID_UPLOAD_STORE_PASSWORD` and
+`ANDROID_UPLOAD_KEY_PASSWORD`.
+
+### Google Play
+
+Updates follow the web release, because the app needs the API it was
+released with.
+
+1. Add a `@bubsie/web` changeset to any pull request that changes the app.
+   An empty changeset doesn't make a release, so Play users won't get it.
+2. Merge the **Version Packages** pull request and wait for CD.
+3. Run **Deploy** for `production`. When it finishes, it calls the
+   [Google Play workflow](../../.github/workflows/play.yml), which builds the
+   newest `@bubsie/web` tag, signs it and puts it on the internal track.
+4. Try that build on a phone, then run **Google Play** with `promote`. Add
+   what's new. Set `percent` below 100 to start with a share of people, and
+   run it again to raise the share.
+
+The version is the web release's, and the build number is the number of
+commits up to its tag. Running `publish` again for the same release changes
+nothing. Follow the [first release steps](android/GooglePlay.md) once.
 
 ## iOS
 

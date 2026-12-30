@@ -3,9 +3,9 @@
   "name": "Bubsie",
   "codeowners": ["@lachieh"],
   "config_flow": true,
-  "documentation": "https://github.com/lachieh/babytalk/tree/main/integrations/home-assistant",
+  "documentation": "https://github.com/lachieh/ha-bubsie",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/lachieh/babytalk/issues",
+  "issue_tracker": "https://github.com/lachieh/ha-bubsie/issues",
   "version": "0.1.0"
 }

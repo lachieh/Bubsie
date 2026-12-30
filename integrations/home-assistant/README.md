@@ -6,16 +6,15 @@ you can log diapers and start or finish timers from Home Assistant.
 
 ## Install and pair
 
-For installation through HACS, follow the
-[Bubsie custom repository instructions](https://github.com/lachieh/ha-bubsie#hacs)
-and continue at step 2. To install from this checkout, start at step 1.
+Use Home Assistant Core 2026.10.4 or newer and a Bubsie server with
+versioned event writes and `includeRunning`.
 
-1. Use Home Assistant Core 2026.10.4 or newer and a Bubsie server with
-   versioned event writes and `includeRunning`. Copy **only**
+1. In HACS, search for **Bubsie**, select **Download** and restart Home
+   Assistant. If your catalog hasn't updated yet, follow the
+   [custom repository instructions](https://github.com/lachieh/ha-bubsie#hacs).
+   For a manual install or upgrade, copy only
    [custom_components/bubsie](custom_components/bubsie) into your Home
-   Assistant configuration directory as `custom_components/bubsie`. Check
-   that `custom_components/bubsie/manifest.json` exists and restart Home
-   Assistant. Replace the same folder and restart to upgrade.
+   Assistant configuration directory as `custom_components/bubsie` and restart.
 2. In **Settings → Devices & services → Add integration**, search for
    **Bubsie**. Use `https://bubsie.app` or your own web origin, such as
    `https://family.example.org:8443`. Home Assistant needs to reach
@@ -131,6 +130,10 @@ server. A self-hosted server can keep these automations on your LAN.
   Bubsie has no station sign-out mutation for Home Assistant to call.
 
 ## Verify in a checkout
+
+HACS installs [the standalone integration](https://github.com/lachieh/ha-bubsie).
+Keep its `custom_components/bubsie` directory in sync with this copy when
+preparing a release.
 
 With [uv](https://docs.astral.sh/uv/), run these commands from
 `integrations/home-assistant`. The pytest plugin pins Core 2026.10.4.

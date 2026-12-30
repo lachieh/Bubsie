@@ -27,6 +27,7 @@ use objc2_foundation::{
 use objc2_ui_kit::{UIApplication, UIWindow, UIWindowScene};
 use serde_json::{Value, json};
 use std::cell::RefCell;
+use std::ffi::{CStr, CString, c_char};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn bubsie_main() {
@@ -56,6 +57,38 @@ pub extern "C" fn bubsie_register_settings(open: extern "C" fn()) {
 
 pub fn open_settings() -> Option<()> {
     SETTINGS.get().map(|open| open())
+}
+
+type ShowPicker = extern "C" fn(i64, *const c_char, *const c_char, *const c_char);
+static SHOW_PICKER: std::sync::OnceLock<ShowPicker> = std::sync::OnceLock::new();
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bubsie_register_picker(show: ShowPicker) {
+    let _ = SHOW_PICKER.set(show);
+}
+
+pub fn pick(id: i64, label: &str, value: &str, max: Option<&str>) -> Option<()> {
+    let label = CString::new(label).ok()?;
+    let value = CString::new(value).ok()?;
+    let max = max.map(CString::new).transpose().ok()?;
+    SHOW_PICKER.get()?(
+        id,
+        label.as_ptr(),
+        value.as_ptr(),
+        max.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+    );
+    Some(())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bubsie_finish_picker(id: i64, value: *const c_char) {
+    let value = (!value.is_null()).then(|| {
+        // SAFETY: Swift supplies a nul-terminated string valid for this call.
+        unsafe { CStr::from_ptr(value) }
+            .to_string_lossy()
+            .into_owned()
+    });
+    super::picked(id, value);
 }
 
 struct Prompt {

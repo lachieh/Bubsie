@@ -69,7 +69,6 @@ pub fn installation() -> String {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install() {}
 
-#[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
 pub fn next_prompt() -> i64 {
     use std::sync::atomic::{AtomicI64, Ordering};
     static NEXT: AtomicI64 = AtomicI64::new(1);
@@ -80,6 +79,50 @@ pub fn next_prompt() -> i64 {
 use android as mobile;
 #[cfg(target_os = "ios")]
 use ios as mobile;
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+static PICKER: std::sync::Mutex<Option<(i64, Inbox)>> = std::sync::Mutex::new(None);
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn picked(id: i64, value: Option<String>) {
+    let pending = PICKER
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take_if(|(request, _)| *request == id));
+    if let Some((_, inbox)) = pending {
+        inbox.deliver(Notice::Picked(id, value));
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn pick(id: i64, label: &str, value: &str, max: Option<&str>, inbox: Inbox) -> Option<()> {
+    *PICKER.lock().ok()? = Some((id, inbox));
+    let result = mobile::pick(id, label, value, max);
+    if result.is_none() {
+        picked(id, None);
+    }
+    result
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn pick(id: i64, label: &str, value: &str, max: Option<&str>, inbox: Inbox) -> Option<()> {
+    // showPicker needs the original user activation, before the first await.
+    let selection = crate::browser::pick(label, value, max).ok()?;
+    wasm_bindgen_futures::spawn_local(async move {
+        let value = wasm_bindgen_futures::JsFuture::from(selection)
+            .await
+            .ok()
+            .and_then(|v| v.as_string());
+        inbox.deliver(Notice::Picked(id, value));
+    });
+    Some(())
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+pub fn pick(id: i64, _: &str, _: &str, _: Option<&str>, inbox: Inbox) -> Option<()> {
+    inbox.deliver(Notice::Picked(id, None));
+    None
+}
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub struct Autofill {

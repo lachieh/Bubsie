@@ -112,13 +112,10 @@ pub const SCENES: &[Scene] = &[
         measured(s);
         s.tab(Page::Growth);
     }),
-    ("pick-date", |s| {
+    ("measure-new", |s| {
         measured(s);
         s.tab(Page::Growth);
         s.measure(None);
-        s.month = s.today();
-        s.fields.set("picked-date", s.month.to_string());
-        s.open(Page::PickDate);
     }),
     ("measure-edit", |s| {
         measured(s);

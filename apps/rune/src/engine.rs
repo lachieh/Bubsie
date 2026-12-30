@@ -8,6 +8,7 @@ use crate::{
 };
 
 pub enum Notice {
+    Picked(i64, Option<String>),
     #[cfg(not(target_arch = "wasm32"))]
     Clock(i64),
     #[cfg(target_os = "android")]

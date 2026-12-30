@@ -314,7 +314,7 @@ fn body(s: &State, p: Paint, page: Page, height: f32) -> El {
         Page::Family | Page::Join | Page::Setup => setup::view(s, p, page),
         Page::Home | Page::Pump | Page::Station => activity::page(s, p, page, height),
         Page::History => records::history(s, p, height),
-        Page::Calendar | Page::PickDate => calendar::view(s, p, page),
+        Page::Calendar => calendar::view(s, p),
         Page::Growth => growth::view(s, p),
         Page::Privacy | Page::DeleteAccount | Page::DeletionCode | Page::AccountDeleted => {
             privacy::page(s, p)
@@ -331,10 +331,7 @@ fn body(s: &State, p: Paint, page: Page, height: f32) -> El {
 
 fn notice(s: &State, p: Paint, page: Page) -> (Option<El>, f32) {
     // A recent log's Undo belongs to the dashboard, never to the edit form.
-    let editing = matches!(
-        s.page,
-        Page::Entry | Page::Measurement(_) | Page::Baby(_) | Page::PickDate
-    );
+    let editing = matches!(s.page, Page::Entry | Page::Measurement(_) | Page::Baby(_));
     let behind_entry = editing && s.trail().first() == Some(&page);
     if s.page != page && !behind_entry {
         return (None, 0.);

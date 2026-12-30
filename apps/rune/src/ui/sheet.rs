@@ -26,7 +26,6 @@ pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
         Page::Baby(None) => "Add a baby",
         Page::Baby(Some(_)) => "Edit baby",
         Page::Calendar => "Choose a week",
-        Page::PickDate => "Choose a date",
         Page::Settings => "Settings",
         Page::Setting(page) => page.title(),
         Page::Confirm(Confirm::Resolve(_)) => "Discard local changes?",
@@ -97,7 +96,7 @@ pub(super) fn view(s: &State, p: Paint, page: Page, nested: bool, viewport: View
                     .shrink()
                     .min_h(0.)
                     .scroll(ScrollSpec::default())
-                    .child(calendar::view(s, p, page)),
+                    .child(calendar::view(s, p)),
             );
         return backdrop
             .pt(top)

@@ -52,9 +52,56 @@
       a {
         color: inherit;
       }
+      #picker {
+        width: min(18rem, 100% - 4rem);
+        padding: 1.25rem;
+        border: 0;
+        border-radius: 1rem;
+        color: inherit;
+        background: light-dark(oklch(97.5% 0.012 75), oklch(19% 0.018 90));
+      }
+      #picker::backdrop {
+        background: rgb(22 17 11 / 40%);
+      }
+      #picker label {
+        font-weight: 600;
+      }
+      #picker input,
+      #picker button {
+        font: inherit;
+        color: inherit;
+        min-height: 44px;
+        border-radius: 0.75rem;
+        padding-inline: 0.75rem;
+        background: transparent;
+      }
+      #picker input {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        margin-block: 0.75rem 1rem;
+        border: 1px solid light-dark(#c7beb3, #64594c);
+      }
+      #picker button {
+        border: 0;
+        font-weight: 600;
+      }
+      #picker button[value="apply"] {
+        float: right;
+        color: white;
+        background: oklch(48% 0.06 100);
+      }
     </style>
   </head>
   <body>
+    <dialog id="picker" aria-labelledby="picker-label">
+      <form method="dialog">
+        <label for="picker-value" id="picker-label"></label>
+        <input id="picker-value" type="date" required />
+        <button value="apply"></button>
+        <button value="cancel" formnovalidate>Cancel</button>
+      </form>
+    </dialog>
     <div id="boot" role="status">
       <img src="/icons/icon.svg" width="52" height="52" alt="Bubsie" />
       <span id="message">Opening your log…</span>

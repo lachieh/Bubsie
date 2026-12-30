@@ -317,11 +317,6 @@ impl State {
     }
 
     pub fn set_when(&mut self, edge: Edge, when: When) {
-        if when == When::Exact
-            && let When::Ago(minutes) = self.entry.when(edge)
-        {
-            edge.fill(&mut self.fields, self.now - TimeDelta::minutes(minutes));
-        }
         match edge {
             Edge::Start => self.entry.start = when,
             Edge::End => self.entry.end = when,

@@ -7,6 +7,7 @@ import UIKit
 @_cdecl("install_shortcuts")
 func installShortcuts() {
   Replay.register()
+  registerPicker()
   bubsie_register_settings {
     Task { @MainActor in
       guard let url = URL(string: UIApplication.openSettingsURLString) else { return }

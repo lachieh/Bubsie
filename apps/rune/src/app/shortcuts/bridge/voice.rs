@@ -6,6 +6,8 @@ pub(super) struct Request {
     pub(super) recent_unavailable: bool,
     pub(super) recent_confirmed: bool,
     pub(super) android_guard: Option<String>,
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(super) history: super::history::Read,
 }
 
 fn target(s: &State, action: &str) -> Option<(Id, bool)> {
@@ -63,6 +65,8 @@ impl Request {
             recent_unavailable: false,
             recent_confirmed: false,
             android_guard: None,
+            #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+            history: Default::default(),
         }
     }
 
@@ -70,31 +74,42 @@ impl Request {
         self.timer = target(s, action);
     }
 
-    pub(super) fn execute(&self, command: &Command, s: &mut State) -> String {
+    pub(super) fn authorize(&self, command: &Command, s: &State) -> Result<bool, &'static str> {
         if !(self.allowed)(command.id) {
-            return "Unlock your phone and check Bubsie before trying again.".into();
+            return Err("Unlock your phone and check Bubsie before trying again.");
         }
         if s.busy()
             || command.profile == ProfileRead::Rejected
             || command.binding.is_none()
             || command.binding != command.binding(s)
         {
-            return DENIED.into();
+            return Err(DENIED);
         }
         let offline = self.recent_unavailable || command.profile != ProfileRead::Confirmed;
         let action = command.action.as_str();
-        let value = &command.value;
         if let Some(expected) = &self.android_guard {
             if offline || !self.recent_confirmed || s.selected_timer_gap().is_some() {
-                return "Reconnect to Bubsie to verify access and refresh your logs.".into();
+                return Err("Reconnect to Bubsie to verify access and refresh your logs.");
             }
             if guard(s, &s.events(), action).as_ref() != Some(expected) {
-                return "The family or log changed. Check Bubsie before trying again.".into();
+                return Err("The family or log changed. Check Bubsie before trying again.");
             }
         }
+        Ok(offline)
+    }
+
+    pub(super) fn execute(&self, command: &Command, s: &mut State) -> String {
+        let offline = match self.authorize(command, s) {
+            Ok(offline) => offline,
+            Err(reason) => return reason.into(),
+        };
+        let action = command.action.as_str();
+        let value = &command.value;
         // Only successful answers and journal commits carry a spoken result.
         // Bridge errors remain failures, including a failed deferred save.
         match action {
+            #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+            "lookup" if self.android_guard.is_some() => self.history.result(),
             "diaper" | "milk" | "bottle" | "sleep" | "pump" | "breast" | "finishSleep"
             | "switch" | "finishFeed" | "finishPump" => {
                 if self.timer != target(s, action) {

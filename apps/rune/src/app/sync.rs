@@ -35,6 +35,10 @@ impl Request {
     }
 
     fn foreground(&self) -> bool {
+        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+        if matches!(self, Self::VoiceHistory { .. }) {
+            return false;
+        }
         !matches!(
             self,
             Self::Recent(_)
@@ -140,6 +144,12 @@ impl State {
     fn dispatch(&mut self) {
         if self.current.is_some() {
             return;
+        }
+        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+        while let Some(Request::VoiceHistory { ticket, .. }) = self.requests.front()
+            && !super::shortcuts::bridge::history::active(*ticket, self)
+        {
+            self.requests.pop_front();
         }
         let Some(engine) = &self.engine else { return };
         let front = self.requests.front();
@@ -1047,6 +1057,10 @@ impl State {
             }
             Reply::Passkeys(keys) => self.passkeys = Some(keys),
             Reply::Events(events) => match request {
+                #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+                R::VoiceHistory { ticket, baby, .. } => {
+                    super::shortcuts::bridge::history::received(ticket, baby, events);
+                }
                 R::Recent(id) => {
                     if self
                         .journal
@@ -1297,6 +1311,11 @@ impl State {
         }
         if error == Error::Expired {
             self.expired();
+            return;
+        }
+        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+        if matches!(request, Request::VoiceHistory { .. }) {
+            // The waiting command fails closed without a matching history response.
             return;
         }
         self.offline = error == Error::Unavailable;

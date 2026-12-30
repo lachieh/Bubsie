@@ -114,6 +114,14 @@ pub enum Request {
         fields: Value,
     },
     Recent(Id),
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    VoiceHistory {
+        ticket: u64,
+        baby: Id,
+        user: Id,
+        household: Id,
+        source: crate::assistant::history::Source,
+    },
     Range {
         baby: Id,
         start: Instant,
@@ -941,6 +949,36 @@ impl Api {
                     .await?["recentEvents"]
                     .take(),
             )?)),
+            #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+            VoiceHistory {
+                baby,
+                user,
+                household,
+                source,
+                ..
+            } => {
+                use crate::assistant::history::Source;
+                let (query, vars) = match source {
+                    Source::Latest(kind, limit) => (
+                        VOICE_LATEST,
+                        json!({"baby":baby, "type":kind.key(), "limit":limit}),
+                    ),
+                    Source::Period(start, end) => {
+                        (VOICE_PERIOD, json!({"baby":baby, "start":start, "end":end}))
+                    }
+                };
+                // An inaccessible child also returns an empty list. Never interpret that as a zero.
+                let mut data = self.authorized(query, vars).await?;
+                if data["me"]["id"] != json!(user)
+                    || data["myHousehold"]["id"] != json!(household)
+                    || !data["myBabies"]
+                        .as_array()
+                        .is_some_and(|list| list.iter().any(|b| b["id"] == json!(baby)))
+                {
+                    return Err(Error::Unauthorized);
+                }
+                Ok(Reply::Events(events(data["matches"].take())?))
+            }
             Range { baby, start, end } => Ok(Reply::Events(events(
                 self.compatible(SHARED_RANGE, json!({"babyId":baby,"start":start,"end":end}))
                     .await?["eventsOverlappingRange"]

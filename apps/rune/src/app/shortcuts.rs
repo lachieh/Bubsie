@@ -396,6 +396,8 @@ pub(super) mod bridge {
     type Callback = extern "C" fn(u64, *const c_char);
     static CALLBACK: OnceLock<Callback> = OnceLock::new();
     pub(super) static WAKE: OnceLock<rune::Waker> = OnceLock::new();
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(in crate::app) mod history;
     mod voice;
 
     #[derive(PartialEq)]
@@ -907,7 +909,14 @@ pub(super) mod bridge {
                     command.refresh_started = true;
                     s.refresh();
                 }
-                !timer_reads_pending(s)
+                if timer_reads_pending(s) {
+                    return false;
+                }
+                #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+                if command.action == "lookup" && history::waiting(command, s) {
+                    return false;
+                }
+                true
             })
             .collect()
     }

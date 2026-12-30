@@ -33,6 +33,7 @@ internal class AskDialog(
 ) : VoiceDialog(host, target.night, "Ask Bubsie") {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val speech = Speech(host)
+    private val history = HistorySession()
     private var operation: Job? = null
     private var busy = false
     private var saving = false
@@ -67,7 +68,22 @@ internal class AskDialog(
     private val status = label("Checking Gemini Nano…")
     private val settings = button("Gemini Nano settings") {
         speech.cancel()
+        history.clear()
         host.openNanoSettings()
+    }
+    private val quick = button("Check logs without Nano") {
+        shortcuts.isVisible = !shortcuts.isVisible
+    }
+    private val shortcuts = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        isVisible = false
+        addView(button("Last dirty diaper") { lookup(Lookup("latest", "soiled")) }, spaced(6))
+        addView(button("Sleep today vs yesterday") {
+            lookup(Lookup("duration", "sleep", "today", "compare"), Lookup("duration", "sleep", "yesterday"))
+        }, spaced(6))
+        addView(button("Last bottle to next sleep") {
+            lookup(Lookup("latest", "bottle", then = "after"), Lookup("next", "sleep"))
+        }, spaced(6))
     }
     private val spoken = option("Speak replies") { on ->
         speech.enable(on) { ready ->
@@ -90,14 +106,16 @@ internal class AskDialog(
             addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
-        body.addView(label("For ${target.baby}  ·  Recent logs", 15))
-        answer.text = "Try “When was the last feed?” or “Log a 90 ml bottle.” Leave out names."
+        body.addView(label("For ${target.baby}", 15))
+        answer.text = "Try “When was the last poo?” or “How much did she sleep today?” Leave out names."
         body.addView(answer, spaced(14))
         body.addView(input, spaced(10))
         body.addView(pair(mic, send), spaced(6))
         body.addView(pair(cancel, confirm), spaced(4))
         body.addView(status, spaced(8))
         body.addView(settings, spaced(6))
+        body.addView(quick, spaced(6))
+        body.addView(shortcuts)
         body.addView(spoken)
         if (target.night) {
             spoken.text = "Night mode · replies are silent"
@@ -111,6 +129,7 @@ internal class AskDialog(
         } else body.addView(label("AppFunctions needs Android 16 or later."))
         setOnDismissListener {
             scope.cancel()
+            history.clear()
             speech.close()
             input.text.clear()
             closed()
@@ -160,6 +179,8 @@ internal class AskDialog(
         confirm.available(!busy)
         cancel.isVisible = !saving && (!idle || followUp != null)
         settings.isVisible = idle && followUp == null
+        quick.isVisible = settings.isVisible
+        if (!quick.isVisible) shortcuts.isVisible = false
         connected.isEnabled = idle
         tests.isVisible = connected.isChecked && idle
         finishSleep.isVisible = app.selection?.sleepActive == true
@@ -205,6 +226,7 @@ internal class AskDialog(
         operation?.cancel()
         speech.cancel()
         followUp = null
+        history.clear()
         change = null
         input.text.clear()
         message("Cancelled.")
@@ -255,16 +277,29 @@ internal class AskDialog(
         if (followUp == null && !fromSpeech) captured = app.selection ?: return
         start {
             message("Interpreting on this phone…")
-            val request = withTimeoutOrNull(30_000) { app.nano.interpret(text, followUp) }
+            val request = withTimeoutOrNull(35_000) {
+                history.interpret(text, followUp) { context ->
+                    if (app.permitted(captured) && isShowing) app.nano.interpret(text, followUp, context)
+                    else null
+                }
+            }
             if (!app.permitted(captured)) return@start dismiss()
+            if (request !is Care.Read || request.lookup == null) history.clear()
             when (request) {
-                null -> message("I couldn’t match one request. Try again without names, or use the log.")
+                null -> message("I couldn’t verify what you meant. Try rephrasing, or check the logs below.")
                 is Care.Missing -> {
                     followUp = request
                     input.text.clear()
                     message(request.prompt, true)
                 }
                 is Care.Read -> {
+                    if (request.lookup != null) {
+                        return@start runLookup(request.lookup) { context ->
+                            message("Checking the second part of your question…")
+                            val next = withTimeoutOrNull(25_000) { app.nano.interpret(text, null, context) }
+                            (next as? Care.Read)?.lookup
+                        }
+                    }
                     message("Refreshing care records…")
                     val reply = VoiceJournal.read(captured, request) { isShowing && app.permitted(captured) }
                     message(reply.text, reply.success)
@@ -274,7 +309,25 @@ internal class AskDialog(
         }
     }
 
+    private fun lookup(first: Lookup, second: Lookup? = null) {
+        captured = app.selection ?: return
+        input.text.clear()
+        start { runLookup(first) { second } }
+    }
+
+    private suspend fun runLookup(first: Lookup, next: suspend (String) -> Lookup?) {
+        val active = { isShowing && app.permitted(captured) }
+        val answer = history.run(first, { tool, anchor, asOf ->
+            message("Checking ${tool.label}…")
+            VoiceJournal.lookup(captured, tool, anchor, asOf, active)
+        }) { context -> if (active()) next(context) else null }
+        if (!active()) return dismiss()
+        input.text.clear()
+        message(answer.text, answer.success)
+    }
+
     private fun review(proposal: Proposal) {
+        history.clear()
         followUp = null
         if (!proposal.valid(app.selection)) return message("The log changed. Please ask again.")
         if (proposal.change.action == "finishSleep" && !proposal.target.sleepActive) {

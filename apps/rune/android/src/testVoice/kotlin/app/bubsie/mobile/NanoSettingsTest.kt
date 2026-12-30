@@ -45,7 +45,7 @@ class NanoSettingsTest {
             return available
         }
         override fun download() = events.receiveAsFlow().also { downloads++ }
-        override suspend fun interpret(input: String, followUp: Care.Missing?) = error("Unexpected inference")
+        override suspend fun interpret(input: String, followUp: Care.Missing?, context: String) = error("Unexpected inference")
         override fun close() { closed = true }
     }
 

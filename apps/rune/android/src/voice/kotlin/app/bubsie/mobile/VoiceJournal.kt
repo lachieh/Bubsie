@@ -37,7 +37,13 @@ internal class Proposal(
         target.same(current) && target.guard(change) == current?.guard(change)
 }
 
-internal data class Answer(val text: String, val success: Boolean = false)
+internal data class Answer(
+    val text: String,
+    val success: Boolean = false,
+    val anchor: JSONObject? = null,
+    val asOf: String? = null,
+    val metric: Long? = null,
+)
 
 // One in-flight request. All dispatch and cancellation happen on the main looper.
 // Rune checks allowed synchronously immediately before touching the journal.
@@ -63,6 +69,10 @@ internal object VoiceJournal {
     suspend fun read(target: Selection, question: Care.Read, allowed: () -> Boolean) =
         run(target, question.action, TimeZone.getDefault().id, target.family, allowed)
 
+    suspend fun lookup(
+        target: Selection, tool: Lookup, anchor: JSONObject?, asOf: String?, allowed: () -> Boolean,
+    ) = run(target, "lookup", tool.arguments(anchor, asOf), target.family, allowed)
+
     suspend fun verify(target: Selection, allowed: () -> Boolean) =
         run(target, "verify", "", target.family, allowed)
 
@@ -82,12 +92,17 @@ internal object VoiceJournal {
         return try {
             if (!submit(request.id, "${target.scope}/$action", value, guard)) return denied
             val result = withTimeoutOrNull(12_000) { request.done.await() }
-                ?: return Answer("No reply yet. Check the log before trying again.")
+                ?: return Answer(if (action == "lookup") "History took too long. Try a shorter period."
+                    else "No reply yet. Check the log before trying again.")
             if (!permitted()) return denied
             if (!result.startsWith("{")) return Answer(result)
             val json = JSONObject(result)
             when {
                 action == "verify" && json.optBoolean("verified") -> Answer("", true)
+                action == "lookup" -> Answer(
+                    json.getString("spoken"), true, json.optJSONObject("anchor"), json.getString("asOf"),
+                    if (json.has("metric")) json.getLong("metric") else null,
+                )
                 json.has("spoken") -> Answer(json.getString("spoken"), true)
                 else -> denied
             }

@@ -41,6 +41,16 @@ const CHANGES: &str = "query HouseholdChanges($after:String){householdChanges(af
 const SHARED_RECENT: &str = "query($babyId:String!,$limit:Int!){
     recentEvents(babyId:$babyId,limit:$limit,includeRunning:true,includePaused:true){id version babyId loggedById createdAt type startedAt endedAt metadata paused}
 }";
+#[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+const VOICE_LATEST: &str = "query($baby:String!,$type:String!,$limit:Int!){
+    me{id} myHousehold{id} myBabies{id}
+    matches:recentEvents(babyId:$baby,type:$type,limit:$limit){id version babyId createdAt type startedAt endedAt metadata}
+}";
+#[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+const VOICE_PERIOD: &str = "query($baby:String!,$start:String!,$end:String!){
+    me{id} myHousehold{id} myBabies{id}
+    matches:eventsOverlappingRange(babyId:$baby,rangeStart:$start,rangeEnd:$end){id version babyId createdAt type startedAt endedAt metadata}
+}";
 const RANGE: &str = "query($babyId:String!,$start:String!,$end:String!){
     eventsOverlappingRange(babyId:$babyId,rangeStart:$start,rangeEnd:$end){id version babyId loggedById createdAt type startedAt endedAt metadata}
 }";

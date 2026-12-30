@@ -404,3 +404,241 @@ fn android_feed_and_pump_finishes_only_touch_the_requested_timer() {
         );
     }
 }
+
+mod history {
+    use super::*;
+    use crate::{
+        assistant::history::Source,
+        journal::Change,
+        model::{Details, Event, Feed},
+    };
+    use serde_json::{Value, json};
+
+    fn diaper(s: &State, mins: i64, soiled: bool) -> Event {
+        let mut e = s.events().pop().unwrap();
+        e.id = Id::new_v4();
+        e.started_at = s.now - TimeDelta::minutes(mins);
+        e.ended_at = Some(e.started_at);
+        e.details = Details::Diaper {
+            wet: true,
+            soiled,
+            color: None,
+            notes: Some("private notes".into()),
+        };
+        e
+    }
+
+    fn query(operation: &str, subject: &str, period: &str) -> Value {
+        json!({"operation":operation, "subject":subject, "period":period, "zone":"UTC"})
+    }
+
+    fn begin(s: &mut State, ticket: u64, lookup: Value) -> Request {
+        android(s, ticket, "lookup", &lookup.to_string(), "family");
+        assert!(!poll(s, false));
+        let profile = s.journal.profile.clone().unwrap();
+        while let Some(request) = s.requests.pop_front() {
+            let response = match request {
+                Request::Profile => Reply::Profile(profile.clone()),
+                Request::Recent(id) => Reply::Events(s.journal.recent[&id].clone()),
+                _ => panic!("unexpected read"),
+            };
+            super::super::reply(s, request, response);
+        }
+        assert!(!poll(s, false), "{:?}", reply(ticket));
+        s.requests.pop_front().unwrap()
+    }
+
+    fn complete(s: &mut State, ticket: u64, request: Request, rows: Vec<Event>) -> Value {
+        super::super::reply(s, request, Reply::Events(rows));
+        assert!(poll(s, false));
+        let text = reply(ticket).unwrap();
+        assert!(!text.contains("private notes"));
+        serde_json::from_str(&text).unwrap_or_else(|_| panic!("{text}"))
+    }
+
+    #[test]
+    fn a_cancelled_history_request_is_dropped_before_dispatch() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let request = begin(&mut s, 1, query("latest", "soiled", "all"));
+        s.enqueue(request);
+        assert!(!s.busy());
+        assert!(crate::app::shortcuts::bridge::history::active(1, &s));
+        bubsie_cancel(1);
+        s.dispatch();
+        assert!(s.requests.is_empty());
+    }
+
+    #[test]
+    fn finds_a_mixed_diaper_beyond_a_hundred_wet_ones_and_follows_up() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let mut rows: Vec<_> = (1..=100).map(|n| diaper(&s, n, false)).collect();
+        let baby = s.journal.selected.unwrap();
+        s.journal.recent.insert(baby, rows.clone());
+        let viewed = s.period_events();
+        rows.push(diaper(&s, 101, true));
+        rows.push(diaper(&s, 102, true));
+        let request = begin(&mut s, 1, query("latest", "soiled", "all"));
+        assert!(matches!(
+            request,
+            Request::VoiceHistory {
+                source: Source::Latest(Kind::Diaper, 64),
+                ..
+            }
+        ));
+        super::super::reply(&mut s, request, Reply::Events(rows[..64].to_vec()));
+        assert!(!poll(&mut s, false));
+        let expanded = s.requests.pop_front().unwrap();
+        assert!(matches!(
+            expanded,
+            Request::VoiceHistory {
+                source: Source::Latest(Kind::Diaper, 256),
+                ..
+            }
+        ));
+        let first = complete(&mut s, 1, expanded, rows.clone());
+        assert_eq!(first["anchor"]["id"], json!(rows[100].id));
+        assert!(spoken(1).contains("last dirty diaper"));
+        assert!(!spoken(1).contains("recent logs"));
+        assert_eq!(s.events().len(), 100);
+        assert_eq!(s.period_events(), viewed);
+
+        let mut previous = query("previous", "soiled", "all");
+        previous["anchor"] = first["anchor"].clone();
+        let req = begin(&mut s, 2, previous.clone());
+        let older = complete(&mut s, 2, req, rows[80..].to_vec());
+        assert_eq!(older["anchor"]["id"], json!(rows[101].id));
+        let req = begin(&mut s, 3, previous);
+        super::super::reply(&mut s, req, Reply::Events(vec![rows[101].clone()]));
+        assert!(poll(&mut s, false));
+        assert!(rejected(3).contains("changed"));
+    }
+
+    #[test]
+    fn applies_local_creates_deletes_and_excludes_future_and_out_of_range_entries() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let rows = vec![
+            diaper(&s, 2, true),
+            diaper(&s, 3, false),
+            diaper(&s, -1, true),
+            diaper(&s, 3 * 1440 + 1, true),
+        ];
+        let pending = diaper(&s, 1, true);
+        s.journal.queue(Change::Delete(rows[0].clone()), s.now);
+        s.journal.queue(Change::Create(pending.clone()), s.now);
+        let req = begin(&mut s, 1, query("count", "soiled", "3d"));
+        let result = complete(&mut s, 1, req, rows.clone());
+        assert_eq!(result["metric"], 1);
+        let req = begin(&mut s, 2, query("latest", "soiled", "all"));
+        assert_eq!(
+            complete(&mut s, 2, req, rows)["anchor"]["id"],
+            json!(pending.id)
+        );
+        assert_eq!(s.journal.outbox.len(), 2);
+    }
+
+    #[test]
+    fn verifies_the_bottle_and_uses_the_first_later_sleep() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let mut bottle = diaper(&s, 80, false);
+        bottle.details = Details::Feed {
+            feed: Feed::Formula {
+                amount_ml: Some(90),
+            },
+            notes: None,
+        };
+        bottle.ended_at = Some(s.now - TimeDelta::minutes(60));
+        let req = begin(&mut s, 1, query("latest", "bottle", "all"));
+        let first = complete(&mut s, 1, req, vec![bottle.clone()]);
+        let mut next = query("next", "sleep", "all");
+        next["anchor"] = first["anchor"].clone();
+        next["asOf"] = first["asOf"].clone();
+        let sleeps = [10, 70, 43].map(|mins| {
+            let mut e = diaper(&s, mins, false);
+            e.details = Details::Sleep {
+                location: None,
+                quality: None,
+                notes: None,
+            };
+            e.ended_at = Some(e.started_at + TimeDelta::minutes(5));
+            e
+        });
+        let req = begin(&mut s, 2, next);
+        let result = complete(
+            &mut s,
+            2,
+            req,
+            vec![
+                bottle,
+                sleeps[0].clone(),
+                sleeps[1].clone(),
+                sleeps[2].clone(),
+            ],
+        );
+        assert!(spoken(2).contains("17 minutes after the bottle ended"));
+        assert_eq!(result["anchor"]["id"], json!(sleeps[2].id));
+    }
+
+    #[test]
+    fn sleep_totals_use_local_midnight_across_dst_without_double_counting() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        s.now = "2026-03-09T06:00:00Z".parse().unwrap();
+        let mut sleep = diaper(&s, 1600, false);
+        sleep.details = Details::Sleep {
+            location: None,
+            quality: None,
+            notes: None,
+        };
+        sleep.ended_at = Some(s.now);
+        let mut overlapping = sleep.clone();
+        overlapping.id = Id::new_v4();
+        let mut q = query("duration", "sleep", "yesterday");
+        q["zone"] = json!("America/New_York");
+        let req = begin(&mut s, 1, q);
+        assert!(
+            matches!(req, Request::VoiceHistory { source: Source::Period(start,end), .. } if end-start==TimeDelta::hours(23))
+        );
+        let result = complete(&mut s, 1, req, vec![overlapping, sleep]);
+        assert_eq!(result["metric"], 23 * 3600);
+    }
+
+    #[test]
+    fn history_never_falls_back_to_recent_on_failure_cancellation_or_changed_access() {
+        let _guard = test_bridge();
+        for cause in 1..=6 {
+            let mut s = signed_in();
+            let mut e = diaper(&s, 2, true);
+            let req = begin(&mut s, cause, query("latest", "soiled", "all"));
+            match cause {
+                1 => e.baby_id = Id::new_v4(),
+                2 => s.journal.selected = Some(Id::new_v4()),
+                3 => s.owner.as_mut().unwrap().user = Id::new_v4(),
+                4 => s
+                    .journal
+                    .profile
+                    .as_mut()
+                    .unwrap()
+                    .household_members
+                    .clear(),
+                5 => bubsie_cancel(cause),
+                _ => (),
+            }
+            if cause == 6 {
+                s.failed(req, Error::Unavailable)
+            } else {
+                super::super::reply(&mut s, req, Reply::Events(vec![e]));
+            }
+            poll(&mut s, false);
+            if cause == 5 {
+                assert!(reply(cause).is_none())
+            } else {
+                assert!(!rejected(cause).contains("No dirty diaper"))
+            }
+            assert!(s.journal.outbox.is_empty());
+        }
+    }
+}

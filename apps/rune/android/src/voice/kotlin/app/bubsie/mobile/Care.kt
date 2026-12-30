@@ -6,7 +6,7 @@ import java.io.StringReader
 import kotlin.math.roundToInt
 
 internal sealed class Care(val action: String) {
-    class Read(action: String) : Care(action)
+    class Read(action: String, val lookup: Lookup? = null) : Care(action)
     class Write(action: String, val value: String, val group: String, val description: String) : Care(action)
     class Missing(action: String, val prompt: String) : Care(action)
 
@@ -69,7 +69,13 @@ internal sealed class Care(val action: String) {
         fun validate(intent: CareIntent, followUp: Missing?, input: String): Care? {
             if (intent.child.isNotEmpty()) return null
             if (followUp != null && followUp.action != intent.action) return null
-            return parse(intent.action, intent.value, input)
+            val request = if (intent.action in Lookup.operations) {
+                Read("lookup", Lookup.from(intent) ?: return null)
+            } else {
+                if (intent.period.isNotEmpty() || intent.then !in setOf("", "done")) return null
+                parse(intent.action, intent.value, input) ?: return null
+            }
+            return request.takeIf { consistentWith(input, it) }
         }
 
         // Strict streaming JSON rejects duplicate keys, coercions, trailing text and extra actions.
@@ -84,14 +90,15 @@ internal sealed class Care(val action: String) {
                     reader.beginObject()
                     while (reader.hasNext()) {
                         val name = reader.nextName()
-                        if (name !in setOf("action", "value", "child") || name in fields ||
+                        if (name !in setOf("action", "value", "period", "then", "child") || name in fields ||
                             reader.peek() != JsonToken.STRING) return null
                         fields[name] = reader.nextString()
                     }
                     reader.endObject()
                     if (reader.peek() != JsonToken.END_DOCUMENT) return null
                     val intent = CareIntent(fields["action"] ?: return null,
-                        fields["value"] ?: return null, fields["child"] ?: return null)
+                        fields["value"] ?: return null, fields["child"] ?: return null,
+                        fields["period"].orEmpty(), fields["then"] ?: "done")
                     validate(intent, followUp, input)
                 }
             } catch (_: java.io.IOException) {

@@ -56,11 +56,22 @@ voice, tap **Speak** and allow the microphone. **Stop** finishes transcription.
 **Cancel** discards the turn. **Speak replies** needs an installed offline
 English voice. Bubsie's Night mode always silences spoken replies.
 
-- Ask “When did she last eat?”, “Which side was last?”, “How many diapers
+- Ask “Look at full logs, when was most recent poo?” Mixed diapers count
+  as dirty. Compare the result with History. Within two minutes, in the same
+  dialog, ask “When did she last poo before that?”
+- Ask “How many times has she pooed in the last three days?”, “How long
+  after her last bottle did she fall asleep?” or “Has she slept more today
+  than yesterday?” The gap uses the end of the bottle and the start of the
+  first sleep after it. An instantaneous bottle uses its logged time.
+- Use **Check logs without Nano** to run the same journal tools directly for
+  a dirty diaper, a sleep comparison or the gap after a bottle. This also
+  works when the phone lacks Nano. If the buttons work but the same typed
+  question fails, report the wording and which answer you received.
+- Try “When did she last eat?”, “Which side was last?”, “How many diapers
   today?”, “How long have the timers been running?”, “How was last night?”
   or “What did I miss?” The last question covers activity since your last
-  entry. Answers use the recent journal window of 100 entries plus active
-  timers and local edits.
+  entry. Special summaries and AppFunctions use the recent window of 100
+  entries plus active timers and local edits. They identify limited coverage.
 - Try “Log a bottle”, then “90 ml”. Check the amount and child. Tap **Cancel**
   and check Home. Repeat with **Confirm** to save. Volumes require a unit
   and must convert to 1–2,000 whole ml. Ounces are US fluid ounces.
@@ -75,9 +86,27 @@ English voice. Bubsie's Night mode always silences spoken replies.
 
 The [ML Kit Prompt API](https://developers.google.com/ml-kit/genai/prompt/android)
 uses the stable model and typed output when AICore advertises that capability.
-Otherwise Nano returns strictly validated JSON. The model receives the request
-and any missing-field prompt. Rust computes answers from records. Bubsie
-doesn't retain audio or transcripts, send them to the server or fall back to
+Otherwise Nano returns strictly validated JSON. Bubsie manages the tool calls
+so that Nano 3 phones can use them. Nano proposes one operation. Bubsie
+checks it against the question and can ask Nano to try again once for a read.
+A paired question can request one more read, never a write. Nano receives
+the question, any missing-field prompt, and for a second lookup only the tool
+description and a number or whether a match was found. It never gets the
+journal, notes, record IDs or the answer. Rust reads records and computes
+times and totals. The app formats the comparison. Closing Ask Bubsie clears
+the follow-up reference.
+
+Lookups support dirty, wet or all diapers, feeds, bottles (including formula),
+nursing, sleep and pumping. A full-history search expands by category until
+it can prove the result. If 16,384 entries in that category still cannot
+establish the answer, it asks for a shorter period. Counts use start times.
+Sleep totals include overlapping intervals once, clipped to the period.
+Today and yesterday use the phone's local midnight. Rolling periods support
+1–31 days or 1–168 hours. A paired search for the next event can look back
+90 days. Each request verifies access to the selected child and overlays
+pending local changes. A timeout or failed history query gives an error.
+
+Bubsie doesn't retain audio or transcripts, send them to the server or fall back to
 cloud inference. A network connection to Bubsie is required to refresh access
 and records. A save receipt means the phone saved the change locally. Check
 the journal before retrying if a request times out or sync fails.
@@ -110,7 +139,7 @@ these commands from the repository root.
 
 ```sh
 cd apps/rune/android
-./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=4
+./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=11
 ```
 
 The ARM64 APK at `build/outputs/apk/voice/Bubsie-voice.apk` uses the local

@@ -15,8 +15,12 @@ class CareTest {
         """{"action":"$action","value":"$value","child":"$child"}"""
 
     @Test fun oneKnownQuestionOrChangeOnly() {
-        for (action in listOf("lastFeed", "lastSide", "diapers", "elapsed", "overnight", "missed")) {
-            assertEquals(action, (Care.decode(output(action)) as Care.Read).action)
+        for ((action, input) in mapOf(
+            "lastFeed" to "When did she last eat?", "lastSide" to "Which side?",
+            "diapers" to "How many diapers today?", "elapsed" to "Which timers are running?",
+            "overnight" to "How was last night?", "missed" to "What did I miss?",
+        )) {
+            assertEquals(action, (Care.decode(output(action), input = input) as Care.Read).action)
             assertNull(Care.decode(output(action, "left")))
         }
         for (action in listOf("sleep", "finishSleep", "breast", "switch", "finishFeed", "pump", "finishPump")) {

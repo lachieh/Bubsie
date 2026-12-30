@@ -1,0 +1,13 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/day_stats"
+    android:previewLayout="@layout/day_stats_preview"
+    android:previewImage="@drawable/day_stats_preview"
+    android:configure="app.bubsie.mobile.WidgetSettings"
+    android:widgetFeatures="reconfigurable|configuration_optional"
+    android:description="@string/stats_description"
+    android:minWidth="250dp" android:minHeight="50dp"
+    android:minResizeWidth="90dp" android:minResizeHeight="50dp"
+    android:targetCellWidth="4" android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

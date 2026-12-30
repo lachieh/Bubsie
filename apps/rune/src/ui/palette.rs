@@ -47,6 +47,23 @@ impl Palette {
         self.colors[name]
     }
 
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn argb(&self) -> HashMap<&'static str, i32> {
+        let byte = |channel: f32| (channel.clamp(0., 1.) * 255.).round() as u8;
+        // Android wants gamma-encoded sRGB. Rune keeps colours linear.
+        let encode = |linear: f32| match linear {
+            ..=0.003_130_8 => byte(linear * 12.92),
+            _ => byte(1.055 * linear.powf(1. / 2.4) - 0.055),
+        };
+        self.colors
+            .iter()
+            .map(|(name, c)| {
+                let argb = [byte(c.a), encode(c.r), encode(c.g), encode(c.b)];
+                (*name, i32::from_be_bytes(argb))
+            })
+            .collect()
+    }
+
     pub(super) fn event(&self, kind: Kind, shade: u16) -> Color {
         self.get(&format!("{}-{shade}", kind.key()))
     }

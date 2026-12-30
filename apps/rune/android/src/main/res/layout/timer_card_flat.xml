@@ -1,0 +1,21 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/card" style="@style/WidgetCell">
+    <ImageView android:id="@+id/fill" style="@style/WidgetShape" android:src="@drawable/card_fill"/>
+    <ImageView android:id="@+id/edge" style="@style/WidgetShape" android:src="@drawable/card_edge"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
+        android:gravity="center_vertical" android:baselineAligned="false"
+        android:paddingVertical="6dp" android:paddingLeft="10dp" android:paddingRight="6dp">
+        <ImageView android:id="@+id/icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginRight="6dp" android:visibility="gone"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginRight="6dp" android:orientation="vertical">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="28dp">
+                <Chronometer android:id="@+id/clock" style="@style/WidgetClock" android:gravity="left|center_vertical" android:autoSizeMaxTextSize="24sp"/>
+                <ImageView android:id="@+id/logged" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="left|center_vertical"/>
+            </FrameLayout>
+            <ImageView android:id="@+id/state" android:layout_width="match_parent" android:layout_height="wrap_content" android:scaleType="matrix"/>
+        </LinearLayout>
+        <FrameLayout android:id="@+id/done" android:layout_width="44dp" android:layout_height="match_parent">
+            <ImageView android:id="@+id/done_fill" style="@style/WidgetShape"/>
+            <ImageView android:id="@+id/done_words" style="@style/WidgetDrawing"/>
+        </FrameLayout>
+    </LinearLayout>
+    <FrameLayout android:id="@+id/finish" android:layout_width="50dp" android:layout_height="match_parent" android:layout_gravity="right" android:background="@drawable/press_16"/>
+</FrameLayout>

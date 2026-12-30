@@ -1,0 +1,16 @@
+<!-- This id with an outline of its own stops launchers rounding off blobs that reach a corner. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:clipToOutline="true" tools:targetApi="31">
+    <ImageView android:id="@+id/backdrop" style="@style/WidgetShape" android:src="@drawable/backdrop_24" android:visibility="gone"/>
+    <FrameLayout android:id="@+id/page" android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <ImageView android:id="@+id/baby_name" style="@style/WidgetName"/>
+    <FrameLayout android:id="@+id/dots_area" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <ImageView android:id="@+id/dots" style="@style/WidgetDrawing" android:layout_width="12dp" android:layout_gravity="right"/>
+    </FrameLayout>
+    <FrameLayout android:id="@+id/next_area" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <FrameLayout android:id="@+id/next" android:layout_width="44dp" android:layout_height="match_parent" android:layout_gravity="right"
+            android:contentDescription="@string/stats_next"/>
+    </FrameLayout>
+</FrameLayout>

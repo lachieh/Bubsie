@@ -1,6 +1,8 @@
 use super::State;
 #[cfg(any(target_os = "android", test))]
 use crate::journal::Change;
+#[cfg(any(target_os = "android", test))]
+use crate::model::Instant;
 use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
 #[cfg(any(target_os = "android", test))]
 use chrono::TimeDelta;
@@ -27,7 +29,7 @@ impl State {
         Some(format!("{:x}", hash.finish()))
     }
 
-    fn scope(&self, baby: &Baby) -> Option<String> {
+    pub(super) fn scope(&self, baby: &Baby) -> Option<String> {
         let owner = self.owner.as_ref()?;
         if !self.journal.recent.contains_key(&baby.id)
             || self.unsaved
@@ -39,7 +41,7 @@ impl State {
         self.control_scope(baby.id)
     }
 
-    fn timer(&self, events: &[Event], kind: Kind) -> Option<Event> {
+    pub(super) fn timer(&self, events: &[Event], kind: Kind) -> Option<Event> {
         events
             .iter()
             .find(|e| e.kind() == kind && e.running())
@@ -125,10 +127,25 @@ impl State {
     }
 
     #[cfg(any(target_os = "android", test))]
+    pub(super) fn control_update(&self, receipts: &[(String, bool)]) -> Value {
+        let mut data = self.shown_controls();
+        data["receipts"] = json!(receipts);
+        if let Some(owner) = &self.owner {
+            data["account"] = json!(format!("{} {}", owner.user, owner.server.web));
+        } else if self.account_gone {
+            data["account"] = Value::Null;
+        }
+        data
+    }
+
+    #[cfg(any(target_os = "android", test))]
     pub(crate) fn control(&mut self, command: &str) -> bool {
-        if command == "replay" {
+        if matches!(command, "replay" | "refresh") {
             self.wake_replay();
             return true;
+        }
+        if let Some((command, tap)) = command.split_once('?') {
+            return self.tap(command, tap);
         }
         let data = self.controls();
         let command = if let Some(stop) = command.strip_prefix("selected/") {
@@ -142,10 +159,7 @@ impl State {
         for kind in [Kind::Sleep, Kind::Feed, Kind::Pump, Kind::Diaper] {
             if data[kind.key()]["create"].as_str() == Some(command) {
                 let events = self.events();
-                if events
-                    .iter()
-                    .any(|e| e.kind() == kind && self.now - e.end(self.now) < TimeDelta::seconds(3))
-                {
+                if self.just_ended(&events, kind) {
                     return false;
                 }
                 let details = match kind {
@@ -167,7 +181,7 @@ impl State {
                     ),
                     _ => Details::inferred(kind, &events),
                 };
-                return self.start_segment(details);
+                return self.start_segment(Id::new_v4(), details, None);
             }
         }
         let Some(timers) = data["timers"].as_object() else {
@@ -187,12 +201,7 @@ impl State {
             else {
                 return false;
             };
-            let Some(event) = self.journal.recent.iter().find_map(|(baby, recent)| {
-                self.journal
-                    .visible(*baby, recent)
-                    .into_iter()
-                    .find(|e| e.id == id)
-            }) else {
+            let Some(event) = self.entry_anywhere(id) else {
                 return false;
             };
             if self.journal.blocked(id) {
@@ -261,15 +270,35 @@ impl State {
     }
 
     #[cfg(any(target_os = "android", test))]
-    fn start_segment(&mut self, details: Details) -> bool {
+    pub(super) fn entry_anywhere(&self, id: Id) -> Option<Event> {
+        self.journal.recent.iter().find_map(|(baby, recent)| {
+            let events = self.journal.visible(*baby, recent);
+            events.into_iter().find(|e| e.id == id)
+        })
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn just_ended(&self, events: &[Event], kind: Kind) -> bool {
+        events
+            .iter()
+            .any(|e| e.kind() == kind && self.now - e.end(self.now) < TimeDelta::seconds(3))
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn start_segment(
+        &mut self,
+        id: Id,
+        details: Details,
+        ended: Option<Instant>,
+    ) -> bool {
         self.log(Event {
             version: None,
             logged_by_id: None,
             created_at: None,
-            id: Id::new_v4(),
+            id,
             baby_id: self.journal.selected.unwrap(),
             started_at: self.now,
-            ended_at: details.instant().then_some(self.now),
+            ended_at: ended.or(details.instant().then_some(self.now)),
             details,
         })
     }

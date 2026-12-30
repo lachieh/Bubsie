@@ -233,7 +233,9 @@ pub struct State {
     current: Option<Request>,
     revision: u64,
     #[cfg(target_os = "android")]
-    control_receipts: Vec<String>,
+    control_receipts: Vec<(String, bool)>,
+    #[cfg(any(target_os = "android", test))]
+    account_gone: bool,
     saving: bool,
     next_refresh: Instant,
     next_poll: Instant,
@@ -312,6 +314,8 @@ impl Default for State {
             revision: 0,
             #[cfg(target_os = "android")]
             control_receipts: vec![],
+            #[cfg(any(target_os = "android", test))]
+            account_gone: false,
             saving: false,
             next_refresh: now + TimeDelta::minutes(1),
             next_poll: now,
@@ -869,4 +873,10 @@ fn valid_email(email: &str) -> bool {
 }
 
 #[cfg(any(test, target_os = "android"))]
+mod home_widgets;
+#[cfg(any(test, target_os = "android"))]
 mod widget;
+#[cfg(any(test, target_os = "android"))]
+pub use home_widgets::HandledTap;
+#[cfg(any(test, target_os = "android"))]
+pub(crate) use home_widgets::present;

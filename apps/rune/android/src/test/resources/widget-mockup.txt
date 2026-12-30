@@ -1,0 +1,705 @@
+stats|usual|349|140|3|row|111.00|126.86|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|349|140|3|row|111.00|126.86|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|130|338|3|col|130.00|107.33|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|130|338|3|col|130.00|107.33|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|203|102|2|row|88.50|101.14|1|1.00|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|203|102|2|row|88.50|101.14|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|130|102|1|row|112.00|102.00|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|130|102|1|row|112.00|102.00|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|349|102|3|row|111.00|102.00|1|0.96|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|349|102|3|row|111.00|102.00|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|276|102|3|row|86.67|99.05|1|1.00|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|276|102|3|row|86.67|99.05|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|130|220|3|col|90.67|68.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|130|220|3|col|90.67|68.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|130|160|2|col|101.33|76.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|130|160|2|col|101.33|76.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|276|80|3|row|86.67|80.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|276|80|3|row|86.67|80.00|1|0.92|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|90|64|1|row|72.00|64.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|64|1|row|72.00|64.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|90|54|1|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|54|1|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|90|78|1|row|72.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|78|1|row|72.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|90|102|1|row|72.00|82.29|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|102|1|row|72.00|82.29|1|0.90|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|90|126|2|col|72.00|59.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|126|2|col|72.00|59.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|90|150|2|col|72.00|71.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|150|2|col|72.00|71.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|90|174|2|col|72.00|82.29|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|174|2|col|72.00|82.29|1|0.90|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|90|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|90|222|3|col|90.00|68.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|222|3|col|90.00|68.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|90|246|3|col|90.00|76.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|90|246|3|col|90.00|76.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|90|270|3|col|90.00|84.67|1|0.94|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|90|270|3|col|90.00|84.67|1|0.98|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|90|294|3|col|90.00|92.67|1|0.98|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|90|294|3|col|90.00|92.67|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|90|318|3|col|90.00|100.67|1|1.00|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|90|318|3|col|90.00|100.67|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|90|342|3|col|90.00|102.86|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|90|342|3|col|90.00|102.86|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|90|366|3|col|90.00|102.86|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|90|366|3|col|90.00|102.86|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|90|390|3|col|90.00|102.86|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|90|390|3|col|90.00|102.86|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|112|54|1|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|112|54|1|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|112|78|1|row|94.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|112|78|1|row|94.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|112|102|1|row|94.00|102.00|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|112|102|1|row|94.00|102.00|1|0.92|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|112|126|2|col|78.67|59.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|112|126|2|col|78.67|59.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|112|150|2|col|94.00|71.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|112|150|2|col|94.00|71.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|112|174|2|col|94.00|83.00|1|0.94|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|112|174|2|col|94.00|83.00|1|0.96|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|112|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|112|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|112|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|112|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|112|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|112|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|112|270|3|col|112.00|84.67|1|0.94|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|112|270|3|col|112.00|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|112|294|3|col|112.00|92.67|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|112|294|3|col|112.00|92.67|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|112|318|3|col|112.00|100.67|1|0.96|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|112|318|3|col|112.00|100.67|1|0.98|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|112|342|3|col|112.00|108.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|112|342|3|col|112.00|108.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|112|366|3|col|112.00|116.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|112|366|3|col|112.00|116.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|112|390|3|col|112.00|124.67|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|112|390|3|col|112.00|124.67|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|134|54|1|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|134|54|1|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|134|78|1|row|104.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|134|78|1|row|104.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|134|102|1|row|116.00|102.00|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|134|102|1|row|116.00|102.00|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|134|126|2|col|78.67|59.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|134|126|2|col|78.67|59.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|134|150|2|col|94.67|71.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|134|150|2|col|94.67|71.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|134|174|2|col|110.67|83.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|134|174|2|col|110.67|83.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|134|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|134|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|134|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|134|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|134|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|134|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|134|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|134|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|134|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|134|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|134|318|3|col|134.00|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|134|318|3|col|134.00|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|134|342|3|col|134.00|108.67|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|134|342|3|col|134.00|108.67|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|134|366|3|col|134.00|116.67|2|1.04|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|134|366|3|col|134.00|116.67|2|1.04|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|134|390|3|col|134.00|124.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|134|390|3|col|134.00|124.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|156|54|1|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|156|54|1|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|156|78|1|row|104.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|156|78|1|row|104.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|156|102|1|row|136.00|102.00|2|0.95|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|156|102|1|row|136.00|102.00|2|0.95|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|156|126|2|col|78.67|59.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|156|126|2|col|78.67|59.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|156|150|2|col|94.67|71.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|156|150|2|col|94.67|71.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|156|174|2|col|110.67|83.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|156|174|2|col|110.67|83.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|156|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|156|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|156|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|156|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|156|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|156|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|156|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|156|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|156|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|156|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|156|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|156|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|156|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|156|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|156|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|156|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|156|390|3|col|156.00|124.67|2|1.15|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|156|390|3|col|156.00|124.67|2|1.15|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|178|54|2|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|178|54|2|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|178|78|2|row|76.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|178|78|2|row|76.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|178|102|2|row|76.00|86.86|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|178|102|2|row|76.00|86.86|1|0.94|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|178|126|2|row|76.00|86.86|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|178|126|2|row|76.00|86.86|1|0.94|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|178|150|2|col|94.67|71.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|178|150|2|col|94.67|71.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|178|174|2|col|110.67|83.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|178|174|2|col|110.67|83.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|178|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|178|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|178|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|178|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|178|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|178|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|178|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|178|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|178|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|178|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|178|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|178|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|178|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|178|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|178|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|178|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|178|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|178|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|200|54|2|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|200|54|2|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|200|78|2|row|87.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|200|78|2|row|87.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|200|102|2|row|87.00|99.43|1|1.00|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|200|102|2|row|87.00|99.43|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|200|126|2|row|87.00|99.43|1|1.00|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|200|126|2|row|87.00|99.43|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|200|150|2|row|87.00|99.43|1|1.00|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|200|150|2|row|87.00|99.43|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|200|174|2|col|110.67|83.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|200|174|2|col|110.67|83.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|200|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|200|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|200|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|200|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|200|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|200|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|200|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|200|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|200|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|200|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|200|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|200|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|200|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|200|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|200|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|200|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|200|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|200|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|222|54|2|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|222|54|2|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|222|78|2|row|98.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|222|78|2|row|98.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|222|102|2|row|98.00|102.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|222|102|2|row|98.00|102.00|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|222|126|2|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|222|126|2|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|222|150|2|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|222|150|2|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|222|174|2|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|222|174|2|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|222|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|222|198|3|col|80.89|60.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|222|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|222|222|3|col|91.56|68.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|222|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|222|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|222|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|222|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|222|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|222|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|222|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|222|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|222|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|222|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|222|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|222|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|222|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|222|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|244|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|244|78|3|row|76.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|78|3|row|76.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|244|102|3|row|76.00|86.86|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|102|3|row|76.00|86.86|1|0.94|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|244|126|3|row|76.00|86.86|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|126|3|row|76.00|86.86|1|0.94|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|244|150|3|row|76.00|86.86|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|150|3|row|76.00|86.86|1|0.94|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|244|174|3|row|76.00|86.86|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|174|3|row|76.00|86.86|1|0.94|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|244|198|3|row|76.00|86.86|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|198|3|row|76.00|86.86|1|0.94|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|244|222|3|row|76.00|86.86|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|222|3|row|76.00|86.86|1|0.94|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|244|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|244|246|3|col|102.22|76.67|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|244|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|244|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|244|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|244|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|244|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|244|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|244|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|244|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|244|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|244|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|244|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|244|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|266|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|266|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|266|78|3|row|83.33|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|266|78|3|row|83.33|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|266|102|3|row|83.33|95.24|1|0.98|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|266|102|3|row|83.33|95.24|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|266|126|3|row|83.33|95.24|1|0.98|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|266|126|3|row|83.33|95.24|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|266|150|3|row|83.33|95.24|1|0.98|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|266|150|3|row|83.33|95.24|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|266|174|3|row|83.33|95.24|1|0.98|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|266|174|3|row|83.33|95.24|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|266|198|3|row|83.33|95.24|1|0.98|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|266|198|3|row|83.33|95.24|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|266|222|3|row|83.33|95.24|1|0.98|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|266|222|3|row|83.33|95.24|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|266|246|3|row|83.33|95.24|1|0.98|18 oz/Fed/1h 20m/ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|266|246|3|row|83.33|95.24|1|1.00|18 oz/Fed/1h 20m/ago;6h 5m/Sleep/asleep/now;6/Diapers/2h ago
+stats|usual|266|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|266|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|266|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|266|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|266|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|266|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|266|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|266|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|266|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|266|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|266|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|266|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|288|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|288|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|288|78|3|row|90.67|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|288|78|3|row|90.67|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|288|102|3|row|90.67|102.00|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|288|102|3|row|90.67|102.00|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|126|3|row|90.67|103.62|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|288|126|3|row|90.67|103.62|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|150|3|row|90.67|103.62|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|288|150|3|row|90.67|103.62|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|174|3|row|90.67|103.62|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|288|174|3|row|90.67|103.62|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|198|3|row|90.67|103.62|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|288|198|3|row|90.67|103.62|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|222|3|row|90.67|103.62|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|288|222|3|row|90.67|103.62|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|246|3|row|90.67|103.62|1|1.00|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake/1h 25m;6/Diapers/2h ago
+stats|asleep|288|246|3|row|90.67|103.62|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|288|270|3|col|112.89|84.67|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|288|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|288|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|288|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|288|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|288|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|288|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|288|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|288|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|288|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|310|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|310|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|310|78|3|row|98.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|310|78|3|row|98.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|310|102|3|row|98.00|102.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|102|3|row|98.00|102.00|1|0.90|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|126|3|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|126|3|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|150|3|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|150|3|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|174|3|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|174|3|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|198|3|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|198|3|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|222|3|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|222|3|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|246|3|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|246|3|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|270|3|row|98.00|112.00|1|0.92|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|270|3|row|98.00|112.00|1|0.94|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|294|3|col|123.56|92.67|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|310|294|3|col|123.56|92.67|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|310|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|310|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|310|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|310|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|310|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|310|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|310|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|310|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|332|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|332|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|332|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|332|102|3|row|105.33|102.00|1|0.94|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|332|102|3|row|105.33|102.00|1|0.96|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|332|126|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|126|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|150|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|150|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|174|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|174|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|198|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|198|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|222|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|222|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|246|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|246|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|270|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|270|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|294|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|294|3|row|105.33|120.38|2|0.96|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|318|3|col|134.22|100.67|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|332|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|332|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|354|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|354|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|354|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|354|102|3|row|112.67|102.00|1|0.98|18 oz/Fed/1h 20m ago;5h 40m/Sleep/awake 1h 25m;6/Diapers/2h ago
+stats|asleep|354|102|3|row|112.67|102.00|1|1.00|18 oz/Fed/1h 20m ago;6h 5m/Sleep/asleep now;6/Diapers/2h ago
+stats|usual|354|126|3|row|112.67|126.00|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|126|3|row|112.67|126.00|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|150|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|150|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|174|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|174|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|198|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|198|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|222|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|222|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|246|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|246|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|270|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|270|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|294|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|294|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|318|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|318|3|row|112.67|128.76|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|342|3|col|144.89|108.67|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|354|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|354|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|376|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|376|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|376|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|376|102|3|row|120.00|102.00|2|0.95|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|102|3|row|120.00|102.00|2|0.95|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|126|3|row|120.00|126.00|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|126|3|row|120.00|126.00|2|1.01|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|150|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|150|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|174|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|174|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|198|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|198|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|222|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|222|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|246|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|246|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|270|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|270|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|294|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|294|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|318|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|318|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|342|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|342|3|row|120.00|137.14|2|1.05|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|366|3|col|155.56|116.67|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|376|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|376|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|398|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|398|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|398|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|398|102|3|row|127.33|102.00|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|102|3|row|127.33|102.00|2|0.98|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|126|3|row|127.33|126.00|2|1.04|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|126|3|row|127.33|126.00|2|1.04|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|150|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|150|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|174|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|174|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|198|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|198|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|222|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|222|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|246|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|246|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|270|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|270|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|294|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|294|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|318|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|318|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|342|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|342|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|366|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|366|3|row|127.33|145.52|2|1.12|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|398|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|398|390|3|col|166.22|124.67|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|420|54|3|row|72.00|54.00|0|0.98|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|420|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;5h 40m/Sleep;6/Diapers
+stats|asleep|420|78|3|row|104.00|78.00|0|1.00|18 oz/Fed;6h 5m/Sleep;6/Diapers
+stats|usual|420|102|3|row|134.67|102.00|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|102|3|row|134.67|102.00|2|0.94|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|126|3|row|134.67|126.00|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|126|3|row|134.67|126.00|2|1.08|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|150|3|row|134.67|150.00|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|150|3|row|134.67|150.00|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|174|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|174|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|198|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|198|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|222|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|222|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|246|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|246|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|270|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|270|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|294|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|294|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|318|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|318|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|342|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|342|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|366|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|366|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+stats|usual|420|390|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;5h 40m/Sleep/awake 1h 25m/slept 50m;6/Diapers/2h ago/Wet + Soiled
+stats|asleep|420|390|3|row|134.67|153.90|2|1.18|18 oz/Fed/1h 20m ago/4 oz · Bottle;6h 5m/Sleep/asleep now;6/Diapers/2h ago/Wet + Soiled
+starter||349|140|row|111.00|132.00|false|false
+starter||130|338|col|130.00|107.33|false|false
+starter||203|102|row|62.33|102.00|false|false
+starter||130|102|row|38.00|102.00|false|false
+starter||349|102|row|111.00|102.00|false|false
+starter||276|102|row|86.67|102.00|false|false
+starter||130|220|col|130.00|68.00|true|false
+starter||130|160|row|38.00|132.00|false|false
+starter||276|80|row|86.67|80.00|false|true
+starter||134|78|row|39.33|78.00|false|true
+starter||134|102|row|39.33|102.00|false|false
+starter||134|126|row|39.33|126.00|false|false
+starter||134|150|row|39.33|132.00|false|false
+starter||134|174|col|134.00|52.67|true|false
+starter||134|198|col|134.00|60.67|true|false
+starter||134|222|col|134.00|68.67|true|false
+starter||134|246|col|134.00|76.67|true|false
+starter||134|270|col|134.00|84.67|false|false
+starter||134|294|col|134.00|92.67|false|false
+starter||134|318|col|134.00|100.67|false|false
+starter||134|342|col|134.00|108.67|false|false
+starter||134|366|col|134.00|116.67|false|false
+starter||134|390|col|134.00|124.67|false|false
+starter||156|78|row|46.67|78.00|false|true
+starter||156|102|row|46.67|102.00|false|false
+starter||156|126|row|46.67|126.00|false|false
+starter||156|150|row|46.67|132.00|false|false
+starter||156|174|col|156.00|52.67|true|false
+starter||156|198|col|156.00|60.67|true|false
+starter||156|222|col|156.00|68.67|true|false
+starter||156|246|col|156.00|76.67|true|false
+starter||156|270|col|156.00|84.67|false|false
+starter||156|294|col|156.00|92.67|false|false
+starter||156|318|col|156.00|100.67|false|false
+starter||156|342|col|156.00|108.67|false|false
+starter||156|366|col|156.00|116.67|false|false
+starter||156|390|col|156.00|124.67|false|false
+starter||178|78|row|54.00|78.00|false|true
+starter||178|102|row|54.00|102.00|false|false
+starter||178|126|row|54.00|126.00|false|false
+starter||178|150|row|54.00|132.00|false|false
+starter||178|174|col|178.00|52.67|true|false
+starter||178|198|col|178.00|60.67|true|false
+starter||178|222|col|178.00|68.67|true|false
+starter||178|246|col|178.00|76.67|true|false
+starter||178|270|col|178.00|84.67|false|false
+starter||178|294|col|178.00|92.67|false|false
+starter||178|318|col|178.00|100.67|false|false
+starter||178|342|col|178.00|108.67|false|false
+starter||178|366|col|178.00|116.67|false|false
+starter||178|390|col|178.00|124.67|false|false
+starter||200|78|row|61.33|78.00|false|true
+starter||200|102|row|61.33|102.00|false|false
+starter||200|126|row|61.33|126.00|false|false
+starter||200|150|row|61.33|132.00|false|false
+starter||200|174|row|61.33|132.00|false|false
+starter||200|198|col|200.00|60.67|true|false
+starter||200|222|col|200.00|68.67|true|false
+starter||200|246|col|200.00|76.67|true|false
+starter||200|270|col|200.00|84.67|false|false
+starter||200|294|col|200.00|92.67|false|false
+starter||200|318|col|200.00|100.67|false|false
+starter||200|342|col|200.00|108.67|false|false
+starter||200|366|col|200.00|116.67|false|false
+starter||200|390|col|200.00|124.67|false|false
+starter||222|78|row|68.67|78.00|false|true
+starter||222|102|row|68.67|102.00|false|false
+starter||222|126|row|68.67|126.00|false|false
+starter||222|150|row|68.67|132.00|false|false
+starter||222|174|row|68.67|132.00|false|false
+starter||222|198|row|68.67|132.00|false|false
+starter||222|222|col|220.00|68.67|true|false
+starter||222|246|col|220.00|76.67|true|false
+starter||222|270|col|220.00|84.67|false|false
+starter||222|294|col|220.00|92.67|false|false
+starter||222|318|col|220.00|100.67|false|false
+starter||222|342|col|220.00|108.67|false|false
+starter||222|366|col|220.00|116.67|false|false
+starter||222|390|col|220.00|124.67|false|false
+starter||244|78|row|76.00|78.00|false|true
+starter||244|102|row|76.00|102.00|false|false
+starter||244|126|row|76.00|126.00|false|false
+starter||244|150|row|76.00|132.00|false|false
+starter||244|174|row|76.00|132.00|false|false
+starter||244|198|row|76.00|132.00|false|false
+starter||244|222|col|220.00|68.67|true|false
+starter||244|246|col|220.00|76.67|true|false
+starter||244|270|col|220.00|84.67|false|false
+starter||244|294|col|220.00|92.67|false|false
+starter||244|318|col|220.00|100.67|false|false
+starter||244|342|col|220.00|108.67|false|false
+starter||244|366|col|220.00|116.67|false|false
+starter||244|390|col|220.00|124.67|false|false
+starter||266|78|row|83.33|78.00|false|true
+starter||266|102|row|83.33|102.00|false|false
+starter||266|126|row|83.33|126.00|false|false
+starter||266|150|row|83.33|132.00|false|false
+starter||266|174|row|83.33|132.00|false|false
+starter||266|198|row|83.33|132.00|false|false
+starter||266|222|row|83.33|132.00|false|false
+starter||266|246|col|220.00|76.67|true|false
+starter||266|270|col|220.00|84.67|false|false
+starter||266|294|col|220.00|92.67|false|false
+starter||266|318|col|220.00|100.67|false|false
+starter||266|342|col|220.00|108.67|false|false
+starter||266|366|col|220.00|116.67|false|false
+starter||266|390|col|220.00|124.67|false|false
+starter||288|78|row|90.67|78.00|false|true
+starter||288|102|row|90.67|102.00|false|false
+starter||288|126|row|90.67|126.00|false|false
+starter||288|150|row|90.67|132.00|false|false
+starter||288|174|row|90.67|132.00|false|false
+starter||288|198|row|90.67|132.00|false|false
+starter||288|222|row|90.67|132.00|false|false
+starter||288|246|row|90.67|132.00|false|false
+starter||288|270|col|220.00|84.67|false|false
+starter||288|294|col|220.00|92.67|false|false
+starter||288|318|col|220.00|100.67|false|false
+starter||288|342|col|220.00|108.67|false|false
+starter||288|366|col|220.00|116.67|false|false
+starter||288|390|col|220.00|124.67|false|false
+starter||310|78|row|98.00|78.00|false|true
+starter||310|102|row|98.00|102.00|false|false
+starter||310|126|row|98.00|126.00|false|false
+starter||310|150|row|98.00|132.00|false|false
+starter||310|174|row|98.00|132.00|false|false
+starter||310|198|row|98.00|132.00|false|false
+starter||310|222|row|98.00|132.00|false|false
+starter||310|246|row|98.00|132.00|false|false
+starter||310|270|row|98.00|132.00|false|false
+starter||310|294|col|220.00|92.67|false|false
+starter||310|318|col|220.00|100.67|false|false
+starter||310|342|col|220.00|108.67|false|false
+starter||310|366|col|220.00|116.67|false|false
+starter||310|390|col|220.00|124.67|false|false
+starter||332|78|row|105.33|78.00|false|true
+starter||332|102|row|105.33|102.00|false|false
+starter||332|126|row|105.33|126.00|false|false
+starter||332|150|row|105.33|132.00|false|false
+starter||332|174|row|105.33|132.00|false|false
+starter||332|198|row|105.33|132.00|false|false
+starter||332|222|row|105.33|132.00|false|false
+starter||332|246|row|105.33|132.00|false|false
+starter||332|270|row|105.33|132.00|false|false
+starter||332|294|row|105.33|132.00|false|false
+starter||332|318|row|105.33|132.00|false|false
+starter||332|342|row|105.33|132.00|false|false
+starter||332|366|row|105.33|132.00|false|false
+starter||332|390|row|105.33|132.00|false|false
+starter||354|78|row|112.67|78.00|false|true
+starter||354|102|row|112.67|102.00|false|false
+starter||354|126|row|112.67|126.00|false|false
+starter||354|150|row|112.67|132.00|false|false
+starter||354|174|row|112.67|132.00|false|false
+starter||354|198|row|112.67|132.00|false|false
+starter||354|222|row|112.67|132.00|false|false
+starter||354|246|row|112.67|132.00|false|false
+starter||354|270|row|112.67|132.00|false|false
+starter||354|294|row|112.67|132.00|false|false
+starter||354|318|row|112.67|132.00|false|false
+starter||354|342|row|112.67|132.00|false|false
+starter||354|366|row|112.67|132.00|false|false
+starter||354|390|row|112.67|132.00|false|false
+starter||376|78|row|120.00|78.00|true|false
+starter||376|102|row|120.00|102.00|false|false
+starter||376|126|row|120.00|126.00|false|false
+starter||376|150|row|120.00|132.00|false|false
+starter||376|174|row|120.00|132.00|false|false
+starter||376|198|row|120.00|132.00|false|false
+starter||376|222|row|120.00|132.00|false|false
+starter||376|246|row|120.00|132.00|false|false
+starter||376|270|row|120.00|132.00|false|false
+starter||376|294|row|120.00|132.00|false|false
+starter||376|318|row|120.00|132.00|false|false
+starter||376|342|row|120.00|132.00|false|false
+starter||376|366|row|120.00|132.00|false|false
+starter||376|390|row|120.00|132.00|false|false
+starter||398|78|row|127.33|78.00|true|false
+starter||398|102|row|127.33|102.00|false|false
+starter||398|126|row|127.33|126.00|false|false
+starter||398|150|row|127.33|132.00|false|false
+starter||398|174|row|127.33|132.00|false|false
+starter||398|198|row|127.33|132.00|false|false
+starter||398|222|row|127.33|132.00|false|false
+starter||398|246|row|127.33|132.00|false|false
+starter||398|270|row|127.33|132.00|false|false
+starter||398|294|row|127.33|132.00|false|false
+starter||398|318|row|127.33|132.00|false|false
+starter||398|342|row|127.33|132.00|false|false
+starter||398|366|row|127.33|132.00|false|false
+starter||398|390|row|127.33|132.00|false|false
+starter||420|78|row|134.67|78.00|true|false
+starter||420|102|row|134.67|102.00|false|false
+starter||420|126|row|134.67|126.00|false|false
+starter||420|150|row|134.67|132.00|false|false
+starter||420|174|row|134.67|132.00|false|false
+starter||420|198|row|134.67|132.00|false|false
+starter||420|222|row|134.67|132.00|false|false
+starter||420|246|row|134.67|132.00|false|false
+starter||420|270|row|134.67|132.00|false|false
+starter||420|294|row|134.67|132.00|false|false
+starter||420|318|row|134.67|132.00|false|false
+starter||420|342|row|134.67|132.00|false|false
+starter||420|366|row|134.67|132.00|false|false
+starter||420|390|row|134.67|132.00|false|false

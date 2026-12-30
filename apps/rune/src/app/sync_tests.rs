@@ -1743,3 +1743,62 @@ mod ios_bridge {
         }
     }
 }
+
+#[test]
+fn android_forgets_waiting_taps_only_when_the_account_goes() {
+    let account = |s: &State| s.control_update(&[]).get("account").cloned();
+    let gone = Some(serde_json::Value::Null);
+    let mut s = signed_in();
+    let mine = account(&s);
+    assert!(mine.as_ref().is_some_and(|a| a.is_string()));
+    s.journal.selected = Some(Id::new_v4());
+    assert_eq!(account(&s), mine);
+    s.journal.profile = None;
+    assert_eq!(account(&s), mine);
+
+    let web = s.web.clone();
+    let mut left = signed_in();
+    reply(&mut left, Request::SignOut, Reply::SignedOut(web.clone()));
+    assert_eq!(account(&left), gone);
+    let mut deleted = signed_in();
+    let cleanup_failed = false;
+    reply(
+        &mut deleted,
+        Request::DeleteAccount("123456".into()),
+        Reply::AccountDeleted { cleanup_failed },
+    );
+    assert_eq!(account(&deleted), gone);
+
+    let mut expired = signed_in();
+    expired.failed(Request::Profile, Error::Expired);
+    assert!(expired.owner.is_none());
+    assert_eq!(account(&expired), None);
+    let mut restarted = State::default();
+    reply(
+        &mut restarted,
+        Request::Restore,
+        Reply::SignedOut(web.clone()),
+    );
+    assert_eq!(account(&restarted), None);
+    let server = |s: &mut State, web: &url::Url| {
+        reply(
+            s,
+            Request::SaveServer(web.clone()),
+            Reply::ServerSaved(web.clone()),
+        );
+    };
+    server(&mut expired, &web);
+    assert_eq!(account(&expired), None);
+    server(
+        &mut expired,
+        &url::Url::parse("http://family.local:3456").unwrap(),
+    );
+    assert_eq!(account(&expired), gone);
+
+    let mut other = signed_in();
+    other.owner.as_mut().unwrap().user = Id::new_v4();
+    assert_ne!(account(&other), mine);
+    let mut moved = signed_in();
+    moved.owner.as_mut().unwrap().server.web = url::Url::parse("http://family.local:3456").unwrap();
+    assert_ne!(account(&moved), mine);
+}

@@ -1,0 +1,58 @@
+<resources>
+    <string name="stats_widget">Day stats</string>
+    <string name="stats_description">Today’s feeds, sleep and diapers</string>
+    <string name="stats_next">Next stats</string>
+    <string name="starter_widget">Timer starter</string>
+    <string name="starter_description">Start a feed or sleep, or log a diaper, without opening Bubsie</string>
+    <string name="starter_start">Start %1$s timer, %2$s</string>
+    <string name="starter_log">Log %1$s, %2$s</string>
+    <string name="starter_logged">Logged</string>
+    <string name="starter_paused">Paused</string>
+    <string name="starter_done">Done</string>
+    <string name="starter_undo">Undo</string>
+    <string name="starter_not_saved">Not saved</string>
+    <string name="starter_still_on">Still on</string>
+    <string name="starter_not_undone">Not undone</string>
+    <string name="starter_ok">OK</string>
+    <string name="settings_backdrop">Backdrop</string>
+    <string name="settings_blobs">Adds a solid background behind the blobs</string>
+    <string name="settings_buttons">Adds a solid background behind the buttons</string>
+    <string name="settings_save">Save</string>
+    <!-- The launcher divides the real space. It can be smaller than the size it reports. -->
+    <style name="WidgetCell">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+    </style>
+    <style name="WidgetShape">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">fitXY</item>
+    </style>
+    <style name="WidgetDrawing">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">center</item>
+    </style>
+    <style name="WidgetName">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">top|center_horizontal</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <style name="WidgetClock">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">8sp</item>
+        <item name="android:autoSizeStepGranularity">0.5sp</item>
+    </style>
+    <style name="WidgetSettings" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>

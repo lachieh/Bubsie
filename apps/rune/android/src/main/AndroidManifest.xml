@@ -60,6 +60,32 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/care_widget" />
         </receiver>
+        <receiver android:name=".DayStatsWidget" android:exported="false" android:label="@string/stats_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/day_stats" />
+        </receiver>
+        <receiver android:name=".TimerStarterWidget" android:exported="false" android:label="@string/starter_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/timer_starter" />
+        </receiver>
+        <receiver android:name=".WidgetClock" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <!-- Exported because launchers before Android 12 open it directly. -->
+        <activity android:name=".WidgetSettings" android:exported="true"
+            android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@style/WidgetSettings">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <activity android:name=".WidgetAction" android:exported="false"
             android:theme="@android:style/Theme.NoDisplay" />
         <activity

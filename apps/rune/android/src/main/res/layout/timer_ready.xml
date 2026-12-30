@@ -1,0 +1,6 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/WidgetCell">
+    <ImageView android:id="@+id/fill" style="@style/WidgetShape" android:src="@drawable/card_fill"/>
+    <ImageView android:id="@+id/edge" style="@style/WidgetShape" android:src="@drawable/card_edge_2"/>
+    <ImageView android:id="@+id/words" style="@style/WidgetDrawing"/>
+    <FrameLayout android:id="@+id/start" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/press_16"/>
+</FrameLayout>

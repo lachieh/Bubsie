@@ -55,7 +55,7 @@ internal object Controls {
             main.postDelayed(release, 60_000)
         }
     }
-    private lateinit var app: Application
+    lateinit var app: Application
     private var snapshot: String? = null
     private val pending = mutableMapOf<String, () -> Unit>()
     private var generation = 0
@@ -121,9 +121,14 @@ internal object Controls {
         }
     }
 
+    private fun jobId(command: String) = command.hashCode() and Int.MAX_VALUE
+
+    fun waiting(context: Context, command: String) =
+        context.getSystemService(JobScheduler::class.java).getPendingJob(jobId(command)) != null
+
     fun dispatch(context: Context, command: String) {
         val extras = PersistableBundle().apply { putString("command", command) }
-        val job = JobInfo.Builder(command.hashCode() and Int.MAX_VALUE, ComponentName(context, TimerJob::class.java))
+        val job = JobInfo.Builder(jobId(command), ComponentName(context, TimerJob::class.java))
             .setExtras(extras)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setExpedited(true)
@@ -132,6 +137,13 @@ internal object Controls {
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (scheduler.schedule(job.build()) == JobScheduler.RESULT_FAILURE && Build.VERSION.SDK_INT >= 31) {
             scheduler.schedule(job.setExpedited(false).setOverrideDeadline(0).build())
+        }
+    }
+
+    fun forget(context: Context) {
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        for (job in scheduler.allPendingJobs) {
+            if (job.extras.getString("command") !in listOf(null, "refresh")) scheduler.cancel(job.id)
         }
     }
 
@@ -159,10 +171,13 @@ internal object Controls {
         main.post {
             if (host != generation) return@post
             val next = JSONObject(data)
+            if (next.has("account")) TimerStarterWidget.account(app, next.string("account"))
             val receipts = next.getJSONArray("receipts")
             for (i in 0 until receipts.length()) {
-                val command = receipts.getString(i)
+                val receipt = receipts.getJSONArray(i)
+                val command = receipt.getString(0)
                 if (command != "replay") pending.remove(command)?.invoke()
+                TimerStarterWidget.answered(app, command, receipt.getBoolean(1))
             }
             ReplayJob.update(app, next.getBoolean("replayPending"))
             if (receipts.length() > 0) releaseWhenIdle()

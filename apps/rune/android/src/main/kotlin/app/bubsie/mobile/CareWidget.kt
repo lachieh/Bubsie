@@ -18,10 +18,11 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
 import org.json.JSONObject
+import java.util.TimeZone
 import java.util.UUID
 
-private fun Context.store() = getSharedPreferences("care-widget", Context.MODE_PRIVATE)
-private fun Context.locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+internal fun Context.store() = getSharedPreferences("care-widget", Context.MODE_PRIVATE)
+internal fun Context.locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
 class WidgetAction : Activity() {
     override fun onCreate(state: Bundle?) {
@@ -76,6 +77,7 @@ class CareWidget : AppWidgetProvider() {
                     val hide = intent.action == Intent.ACTION_SCREEN_OFF
                     if (hide) commands.clear()
                     refresh(context, hide)
+                    HomeWidgets.refresh(context, hide)
                 }
             }
             context.applicationContext.registerReceiver(receiver, IntentFilter().apply {
@@ -105,8 +107,10 @@ class CareWidget : AppWidgetProvider() {
                     prefs.getString("generation", null) ?: UUID.randomUUID().toString()
                 } else UUID.randomUUID().toString()
                 prefs.edit().putString("snapshot", value).putString("generation", generation)
+                    .putString("zone", TimeZone.getDefault().id)
                     .putLong("observed", System.currentTimeMillis()).apply()
                 refresh(context)
+                HomeWidgets.refreshSoon(context)
             }
             return commands.take(context.locked(), SystemClock.elapsedRealtime(), resumed)
         }

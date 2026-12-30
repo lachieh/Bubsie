@@ -74,15 +74,46 @@ impl Summary {
         match kind {
             Kind::Feed if self.fed > 0 => prefs.volume(self.fed),
             Kind::Feed if self.feeds > 0 => self.feeds.to_string(),
-            Kind::Sleep if self.sleep.num_minutes() > 0 => {
-                duration(TimeDelta::minutes(self.sleep.num_minutes()))
-            }
+            Kind::Sleep => slept(self.sleep),
             Kind::Diaper if self.diapers > 0 => self.diapers.to_string(),
-            Kind::Feed | Kind::Sleep | Kind::Diaper => "—".to_string(),
+            Kind::Feed | Kind::Diaper => NONE.to_string(),
             Kind::Pump => prefs.volume(self.pumped),
             Kind::Note => String::new(),
         }
     }
+
+    pub fn title(&self, kind: Kind) -> &'static str {
+        match kind {
+            Kind::Feed if self.fed > 0 || self.feeds == 0 => "Fed",
+            Kind::Feed if self.feeds == 1 => "Feed",
+            Kind::Feed => "Feeds",
+            Kind::Diaper if self.diapers != 1 => "Diapers",
+            _ => kind.label(),
+        }
+    }
+}
+
+pub const NONE: &str = "—";
+
+pub fn slept(total: TimeDelta) -> String {
+    match total.num_minutes() {
+        ..=0 => NONE.to_string(),
+        minutes => duration(TimeDelta::minutes(minutes)),
+    }
+}
+
+pub fn spoken(title: &str, value: &str, age: Option<&str>, detail: Option<&str>) -> String {
+    let mut text = format!(
+        "{title}, {}",
+        if value == NONE { "None yet" } else { value }
+    );
+    if let Some(age) = age {
+        text.push_str(&format!(". {age}"));
+    }
+    if let Some(detail) = detail {
+        text.push_str(&format!(", {detail}"));
+    }
+    text
 }
 
 pub const METRICS: [&str; 8] = [

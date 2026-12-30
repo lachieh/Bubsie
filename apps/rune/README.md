@@ -189,6 +189,76 @@ suspended, changes from other caregivers appear when Rune syncs again. On
 redraw the widget hides timers from snapshots at least 30 minutes old.
 Android can defer periodic redraws.
 
+### Day stats and Timer starter
+
+These two home screen widgets sit beside the original Bubsie widget. Day
+stats shows the home page's three totals. Resize it to a row or a column.
+When three don't fit, tap the dots for the next ones. Tap anywhere else to
+open Bubsie.
+
+Timer starter shows the home page's three log buttons. Tap Feed or Sleep to
+start that timer without opening Bubsie, then Done to finish it. Done ignores
+taps for two seconds after a start. Diaper logs straight away and offers Undo
+for eight seconds. Each button logs what it shows. When there's no room for
+that text, TalkBack still reads it. A timer paused from its notification
+stays on the widget, and Done finishes it.
+
+To add a solid backdrop, hold the widget and tap the pencil. Android 11 and
+earlier show this setting while you place the widget, and leaving without
+saving cancels the placement.
+
+Both widgets follow the selected baby and the app's theme. They hide every
+total, name and timer while the phone is locked, as described above. Between
+syncs they work from the copy the app last saved.
+
+- [home_widgets.rs](src/app/home_widgets.rs) saves the facts and turns them
+  into wording at the moment of drawing. "1h 20m ago", the day's total, a
+  running sleep and the theme stay right while Bubsie is closed. Put wording
+  and rules there.
+- [WidgetPainter.kt](android/src/main/kotlin/app/bubsie/mobile/WidgetPainter.kt)
+  draws text, icons and blobs with the app's own fonts, colors and shapes.
+  The launcher lays out everything else, because it can give a widget less
+  room than it reports.
+- A tap shows its result at once, then runs through the same job as the
+  tiles and notifications. Bubsie answers each tap by its ID, and the widget
+  shows any failure on the button itself. It never uses a toast, because
+  Android hides those when notifications are off.
+- A logged diaper, an Undo, or a timer finished before Bubsie answered has
+  been shown as done, so it holds however late, often or out of order it
+  arrives, for up to a day. The widget sends it again if Android loses the
+  job. A diaper is saved with the time of its tap, and an undone one never
+  comes back.
+- A timer start or a Done rolls back after 20 seconds without an answer.
+  Bubsie refuses it from 18 seconds, a limit the tap itself carries, so
+  "Not saved" stays true.
+- Taps belong to the account they were made in. Signing out, deleting the
+  account or choosing another server clears them, along with commands Android
+  has not delivered yet. Another baby or an expired session keeps them.
+- An alarm that never wakes the phone redraws Day stats about every five
+  minutes. It also catches midnight and the evening theme change. A copy
+  that is 25 minutes old, from yesterday or from another time zone starts
+  Bubsie in the background to save a new one.
+
+[WidgetPathTest.kt](android/src/test/kotlin/app/bubsie/mobile/WidgetPathTest.kt)
+sends taps as a launcher does and answers as Bubsie does, then reads what the
+widget shows. Add a case there for any new way a tap can fail.
+
+The layout tests compare every size with
+[widget-mockup.txt](android/src/test/resources/widget-mockup.txt), which
+holds the approved design's own answers. The device tests check privacy,
+spacing and touch targets, and that the widget picker's pictures match the
+widgets. With an emulator or phone connected, run
+
+```sh
+cd apps/rune/android
+./gradlew testDebugUnitTest connectedDebugAndroidTest
+```
+
+If a design change makes the pictures out of date, copy the new ones from the
+app's files directory into `res/drawable-xhdpi` and `res/drawable-night-xhdpi`.
+
+### Building for Android
+
 Install JDK 17 or 21 and Android command-line tools. Set `ANDROID_HOME`
 and put `sdkmanager` and `adb` on your path.
 

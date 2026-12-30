@@ -223,6 +223,10 @@ pub struct State {
     pub read_failed: bool,
     #[cfg(any(test, target_os = "ios"))]
     timer_gaps: HashMap<Id, shortcuts::TimerGap>,
+    #[cfg(any(test, target_os = "ios"))]
+    home_seen: Option<(String, Instant)>,
+    #[cfg(any(test, target_os = "ios"))]
+    home_profile_verified: bool,
     pub growth_failed: std::collections::HashSet<Id>,
     pub redirect_deadline: Option<Instant>,
     variants: HashMap<Kind, Details>,
@@ -307,6 +311,10 @@ impl Default for State {
             read_failed: false,
             #[cfg(any(test, target_os = "ios"))]
             timer_gaps: Default::default(),
+            #[cfg(any(test, target_os = "ios"))]
+            home_seen: None,
+            #[cfg(any(test, target_os = "ios"))]
+            home_profile_verified: false,
             growth_failed: Default::default(),
             redirect_deadline: None,
             variants: HashMap::new(),
@@ -878,11 +886,11 @@ fn valid_email(email: &str) -> bool {
         && !email.contains(char::is_whitespace)
 }
 
-#[cfg(any(test, target_os = "android"))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 mod home_widgets;
 #[cfg(any(test, target_os = "android"))]
 mod widget;
-#[cfg(any(test, target_os = "android"))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 pub use home_widgets::HandledTap;
 #[cfg(any(test, target_os = "android"))]
 pub(crate) use home_widgets::present;

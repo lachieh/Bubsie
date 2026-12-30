@@ -166,6 +166,8 @@ impl State {
             return false;
         }
         let previous = self.now;
+        #[cfg(all(target_os = "ios", not(test)))]
+        let previous_home = self.home_read();
         self.now = self.journal.corrected(Utc::now());
         let mut changed = false;
         while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
@@ -338,7 +340,9 @@ impl State {
         }
         #[cfg(all(target_os = "ios", not(test)))]
         {
-            changed |= super::shortcuts::bridge::poll(self, changed);
+            // Successful reads can advance the widget without repainting the app.
+            let publish = changed || previous_home != self.home_read();
+            changed |= super::shortcuts::bridge::poll(self, publish);
         }
         #[cfg(target_os = "android")]
         if let Some(engine) = &self.engine
@@ -820,6 +824,11 @@ impl State {
                 }
             }
             Reply::SignedIn(owner, local) => {
+                #[cfg(any(test, target_os = "ios"))]
+                {
+                    self.home_seen = None;
+                    self.home_profile_verified = false;
+                }
                 let paired = matches!(request, R::FinishPairing(_));
                 self.advanced = false;
                 self.web = owner.server.web.clone();
@@ -872,12 +881,14 @@ impl State {
             }
             Reply::Profile(profile) => {
                 #[cfg(any(test, target_os = "ios"))]
-                if self
-                    .owner
-                    .as_ref()
-                    .is_some_and(|owner| owner.user == profile.me.id)
                 {
-                    super::shortcuts::bridge::profile_received();
+                    self.home_profile_verified = self
+                        .owner
+                        .as_ref()
+                        .is_some_and(|owner| owner.user == profile.me.id);
+                    if self.home_profile_verified {
+                        super::shortcuts::bridge::profile_received();
+                    }
                 }
                 if self.page != Page::Loading
                     && self.pending_link.is_none()
@@ -976,6 +987,8 @@ impl State {
                     {
                         #[cfg(any(test, target_os = "ios"))]
                         let confirmed = self.timer_gaps.remove(&id).is_some();
+                        #[cfg(any(test, target_os = "ios"))]
+                        self.observe_home(id);
                         #[cfg(not(any(test, target_os = "ios")))]
                         let confirmed = false;
                         if self.journal.recent.get(&id) != Some(&events) {
@@ -1184,6 +1197,11 @@ impl State {
     fn failed(&mut self, request: Request, error: Error) {
         #[cfg(any(test, target_os = "ios"))]
         super::shortcuts::bridge::read_failed(&request, &error);
+        #[cfg(any(test, target_os = "ios"))]
+        if matches!(request, Request::Profile) && !error.is_outage() {
+            self.home_seen = None;
+            self.home_profile_verified = false;
+        }
         if let Request::Poll(code) = &request
             && !self.waiting_for_station(code)
         {

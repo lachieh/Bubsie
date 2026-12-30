@@ -78,6 +78,8 @@ struct TimerWidget: Widget {
 @main struct CareWidgets: WidgetBundle {
   var body: some Widget {
     TimerWidget()
+    DayStatsWidget()
+    TimerStarterWidget()
     if #available(iOS 18, *) {
       SleepControl()
       DiaperControl()

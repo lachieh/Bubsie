@@ -27,11 +27,13 @@ use crate::{
     app::{Confirm, Page, State},
     model::dark_mode,
 };
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 pub(crate) use activity::{concise, running_name};
 use kit::*;
 use rune::{BackGestureEvent, Cx, El, LiveRegion, ScrollSpec, Tx, col, el, row};
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "ios", test))]
+pub(crate) use summary::RADII;
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 pub(crate) use summary::{detail, shape_count};
 #[cfg(any(target_os = "android", test))]
 pub(crate) use tokens::tokens;

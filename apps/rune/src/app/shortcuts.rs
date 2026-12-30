@@ -77,7 +77,7 @@ impl State {
         self.timer_gaps.get(&self.journal.selected?)
     }
 
-    fn local_timer(&self, event: &Event) -> bool {
+    pub(super) fn local_timer(&self, event: &Event) -> bool {
         !self.journal.blocked(event.id)
             && self
                 .journal
@@ -200,6 +200,9 @@ impl State {
 
     fn run_shortcut(&mut self, action: &str, value: &str, offline: bool) -> String {
         if action == "widget" {
+            if value.split('/').nth(1) == Some("home") {
+                return self.run_home_action(value, offline);
+            }
             if offline && self.controls()["sleep"]["create"].as_str() == Some(value) {
                 return RECONNECT.into();
             }
@@ -615,7 +618,7 @@ pub(super) mod bridge {
 
     // Restoring recent logs delays control actions, but Swift still needs the
     // current identity to scope an intent arriving during that read.
-    fn verified_scope(s: &State) -> Option<String> {
+    pub(in crate::app) fn verified_scope(s: &State) -> Option<String> {
         let selected = s.journal.selected?;
         let owner = s.owner.as_ref()?;
         let profile = s.journal.profile.as_ref()?;
@@ -810,6 +813,7 @@ pub(super) mod bridge {
         };
         let kinds: Vec<_> = s.journal.prefs.timers.iter().map(|k| k.label()).collect();
         json!({"timers":timers, "preserve":preserve, "edited":edited, "kinds":kinds,
+               "home":s.ios_home(),
                "replayPending":s.replay_pending(),
                "commands":{"scope":scope, "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }

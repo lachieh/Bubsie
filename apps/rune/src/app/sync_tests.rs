@@ -1386,6 +1386,81 @@ mod ios_bridge {
     use super::*;
     use crate::app::shortcuts::bridge::{poll, reply, submit, test_bridge};
 
+    #[test]
+    fn home_needs_both_reads_and_drops_the_previous_family_on_sign_out() {
+        let mut s = signed_in();
+        let baby = s.journal.selected.unwrap();
+        let profile = s.journal.profile.clone().unwrap();
+        let recent = s.events();
+        let mut tx = Tx::default();
+        for _ in 0..2 {
+            s.respond(
+                Request::Recent(baby),
+                Reply::Events(recent.clone()),
+                &mut tx,
+            );
+            assert!(s.ios_home().is_none());
+            s.respond(Request::Profile, Reply::Profile(profile.clone()), &mut tx);
+            assert!(s.ios_home().is_some());
+            s.failed(Request::Profile, Error::Unauthorized);
+            assert!(s.ios_home().is_none());
+        }
+        s.respond(Request::Profile, Reply::Profile(profile), &mut tx);
+        s.respond(Request::Recent(baby), Reply::Events(recent), &mut tx);
+        assert!(s.ios_home().is_some());
+        s.signed_out();
+        assert!(s.ios_home().is_none());
+    }
+
+    #[test]
+    fn home_waits_for_refresh_and_a_durable_offline_write() {
+        let _guard = test_bridge();
+        let mut s = signed_in();
+        let baby = s.journal.selected.unwrap();
+        let profile = s.journal.profile.clone().unwrap();
+        let mut tx = Tx::default();
+        s.respond(Request::Profile, Reply::Profile(profile), &mut tx);
+        s.respond(Request::Recent(baby), Reply::Events(s.events()), &mut tx);
+        let home = s.ios_home().unwrap();
+        let tap = |index: usize| {
+            let action = home["actions"][index]["command"].as_str().unwrap();
+            format!("{action}/{}", Id::new_v4())
+        };
+        for (id, index) in [(10, 0), (11, 1)] {
+            start(&mut s, id, "widget", &tap(index));
+            offline(&mut s);
+            assert!(reply(id).unwrap().contains("Reconnect"));
+            assert!(s.journal.outbox.is_empty());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (wake, notice) = std::sync::mpsc::channel();
+        s.engine = Some(Engine::new(
+            Vault::isolated(dir.path().to_owned()),
+            std::sync::Arc::new(move || {
+                let _ = wake.send(());
+            }),
+        ));
+        let diaper = tap(2);
+        start(&mut s, 12, "widget", &diaper);
+        assert!(s.journal.outbox.is_empty());
+        offline(&mut s);
+        assert!(s.saving && reply(12).is_none() && s.toast.is_none());
+        assert!(s.ios_home().is_none());
+        notice.recv_timeout(Duration::from_secs(5)).unwrap();
+        let Some(Notice::Stored(revision, success)) = s.engine.as_ref().unwrap().take() else {
+            panic!("missing save")
+        };
+        assert!(success);
+        s.saved(revision, success);
+        poll(&mut s, false);
+        assert_eq!(reply(12).as_deref(), Some("Accepted"));
+        assert!(s.replay_pending());
+        start(&mut s, 13, "widget", &diaper);
+        offline(&mut s);
+        assert_ne!(reply(13).as_deref(), Some("Accepted"));
+        assert_eq!(s.journal.outbox.len(), 1);
+    }
+
     fn start(s: &mut State, id: u64, action: &str, value: &str) {
         submit(id, action, value);
         assert!(!poll(s, false));

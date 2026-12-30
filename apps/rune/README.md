@@ -333,6 +333,28 @@ pnpm rune:ios --target device --release --ipa --build-number 2 \
   --timer-profile "$IOS_TIMER_PROFILE" --out apps/rune/target/device
 ```
 
+### Home Screen widgets
+
+On iOS 17 or later, sign in, select a baby and wait for recent logs to load.
+Hold the Home Screen, choose **Edit → Add Widget** and search for Bubsie.
+**Day stats** shows today's totals. Medium and large add recent activity.
+**Timer starter** and large Day stats let you log the diaper shown, start
+a feed or sleep, and tap **Done** on a running timer.
+
+Buttons require local authentication. Bubsie checks the selected family and
+recent logs before saving. During an outage it can queue a diaper for a
+verified family. Starting a timer or finishing a synced timer needs a fresh
+read. Check the app before retrying a tap that didn't update the widget.
+
+WidgetKit schedules updates about five minutes apart. The timeline ends with
+a private placeholder at midnight or after 30 minutes without a fresh read,
+whichever comes first. Open Bubsie to refresh it. iOS controls the exact
+refresh time and redacts sensitive views according to device privacy settings.
+The gallery uses sample data. Both targets need the App Group described below.
+
+On a Mac, run `apps/rune/ios/tests/check-home.sh` from the repository root to
+check the Swift timeline and button requests against a synthetic Rune snapshot.
+
 ### Siri, Shortcuts and timers
 
 Sign in, select a baby and let recent logs load. Say “Start sleep in Bubsie”

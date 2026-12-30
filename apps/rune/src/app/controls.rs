@@ -1,10 +1,7 @@
 use super::State;
-#[cfg(any(target_os = "android", test))]
 use crate::journal::Change;
-#[cfg(any(target_os = "android", test))]
 use crate::model::Instant;
 use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
-#[cfg(any(target_os = "android", test))]
 use chrono::TimeDelta;
 use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -138,7 +135,6 @@ impl State {
         data
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(crate) fn control(&mut self, command: &str) -> bool {
         if matches!(command, "replay" | "refresh") {
             self.wake_replay();
@@ -269,7 +265,6 @@ impl State {
         false
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn entry_anywhere(&self, id: Id) -> Option<Event> {
         self.journal.recent.iter().find_map(|(baby, recent)| {
             let events = self.journal.visible(*baby, recent);
@@ -277,14 +272,12 @@ impl State {
         })
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn just_ended(&self, events: &[Event], kind: Kind) -> bool {
         events
             .iter()
             .any(|e| e.kind() == kind && self.now - e.end(self.now) < TimeDelta::seconds(3))
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn start_segment(
         &mut self,
         id: Id,

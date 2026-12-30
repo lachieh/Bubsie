@@ -33,12 +33,11 @@ internal class TimerStarterWidget : HomeWidget() {
         if (intent.action == TAP) intent.data?.let { tap(context, it) } else super.onReceive(context, intent)
     }
 
-    override fun fitsWithPadding(context: Context, view: WidgetView, space: SizeF): (Float) -> Boolean {
+    override fun padding(context: Context, view: WidgetView, space: SizeF): Float {
         fun plan(padding: Float) =
             TimerLayout.plan(space.width - 2 * padding, space.height - 2 * padding, view.actions.size, padding = padding)
-        val whole = plan(0f)
         val clocks = clockWidths(context.resources.displayMetrics)
-        return { plan(it).fitsWhatFits(whole, clocks) }
+        return paddings.first { plan(it).keepsWhatFits(plan(0f), clocks) }
     }
 
     // Android puts digits on whole pixels, so a clock can be wider than its font says.
@@ -68,7 +67,7 @@ internal class TimerStarterWidget : HomeWidget() {
             if (face == Face.Ready) ready(frame, action, plan, painter) else card(frame, action, face, plan, painter, now)
         }
         views.removeAllViews(R.id.buttons)
-        views.addView(R.id.buttons, frame.group(plan.row, space, cells))
+        views.addView(R.id.buttons, frame.group(plan.row, space, cells, plan.gap))
         return views
     }
 
@@ -130,7 +129,10 @@ internal class TimerStarterWidget : HomeWidget() {
         card.setViewVisibility(R.id.state, if (plan.tiny) View.GONE else View.VISIBLE)
         if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
         if (plan.wide) frame.image(card, R.id.icon) { painter.icon(action.kind, 20f, it.ink(action.kind)) }
-        if (!plan.flat && Build.VERSION.SDK_INT >= 31) card.setViewLayoutHeight(R.id.done, plan.done, TypedValue.COMPLEX_UNIT_DIP)
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (plan.flat) card.setViewLayoutHeight(R.id.clock_area, plan.flatClock, TypedValue.COMPLEX_UNIT_DIP)
+            else card.setViewLayoutHeight(R.id.done, plan.done, TypedValue.COMPLEX_UNIT_DIP)
+        }
         card.setViewVisibility(R.id.clock, if (logged) View.GONE else View.VISIBLE)
         card.setViewVisibility(R.id.logged, if (logged) View.VISIBLE else View.GONE)
         when (face) {

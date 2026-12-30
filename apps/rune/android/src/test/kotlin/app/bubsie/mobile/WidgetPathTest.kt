@@ -557,7 +557,7 @@ class WidgetPathTest {
     @Test fun theLayoutFilesMatchTheSizesUsedToFitThem() {
         for ((layout, height) in listOf(R.layout.timer_card to 102f, R.layout.timer_card_short to 102f, R.layout.timer_card_tiny to 60f)) {
             val card = LayoutInflater.from(context).inflate(layout, FrameLayout(context), false)
-            val plan = TimerLayout.plan(276f, height, 3, resizesDone = false)
+            val plan = TimerLayout.plan(276f, height, 3, resizes = false)
             assertEquals(plan.done, card.findViewById<View>(R.id.done).layoutParams.height.toFloat(), 0f)
             assertEquals(TimerLayout.SMALLEST_CLOCK, card.findViewById<TextView>(R.id.clock).autoSizeMinTextSize.toFloat(), 0f)
         }

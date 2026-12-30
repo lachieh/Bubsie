@@ -28,10 +28,15 @@ internal class DayStatsWidget : HomeWidget() {
         if (!still) Handler(Looper.getMainLooper()).postDelayed({ HomeWidgets.refreshSoon(context) }, 500)
     }
 
-    override fun fitsWithPadding(context: Context, view: WidgetView, space: SizeF): (Float) -> Boolean {
-        fun plan(padding: Float) = StatsLayout.plan(space.width - 2 * padding, space.height - 2 * padding, view.stats.size)
-        val whole = plan(0f)
-        return { plan(it).showsBlobsOf(whole) }
+    override fun padding(context: Context, view: WidgetView, space: SizeF): Float {
+        val texts = view.stats.map { it.text }
+        val painter = WidgetPainter(context, WidgetCore.design, 1f)
+        fun plan(padding: Float) = StatsLayout.plan(space.width - 2 * padding, space.height - 2 * padding, texts.size)
+        fun saysWhen(plan: StatsLayout.Plan) = StatsLayout.fit(texts, plan.width, plan.height, WidgetCore.design.shapes, painter).lines > 0
+        val readable = paddings.filter { plan(it).height >= min(plan(0f).height, StatsLayout.READABLE_BLOB) }
+        val visible = readable.filter { it >= 3 }.ifEmpty { readable }
+        val complete = visible.filter { plan(it).count == plan(0f).count }.ifEmpty { visible }
+        return complete.find { saysWhen(plan(it)) } ?: complete.first()
     }
 
     override fun build(frame: Frame, id: Int): RemoteViews {

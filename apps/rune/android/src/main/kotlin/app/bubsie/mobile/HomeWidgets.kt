@@ -53,7 +53,7 @@ internal class Frame(
     val baby = view.baby.takeIf { style.name }
     val top = if (baby == null) 0f else StatsLayout.NAME
 
-    val padding = if (style.backdrop) widget.mostPadding(context, view, SizeF(size.width, size.height - top)) else 0f
+    val padding = if (style.backdrop) widget.padding(context, view, SizeF(size.width, size.height - top)) else 0f
     val width = size.width - 2 * padding
     val height = size.height - 2 * padding
 
@@ -74,8 +74,9 @@ internal class Frame(
      * Cells that share [box] equally. The launcher divides the space it really has,
      * so gaps and edges stay exact when that is less than it reported.
      */
-    fun group(row: Boolean, box: Box, cells: List<RemoteViews>): RemoteViews {
-        val group = RemoteViews(context.packageName, if (row) R.layout.widget_row else R.layout.widget_column)
+    fun group(row: Boolean, box: Box, cells: List<RemoteViews>, gap: Float = StatsLayout.GAP): RemoteViews {
+        val layout = if (!row) R.layout.widget_column else if (gap < StatsLayout.GAP) R.layout.widget_row_close else R.layout.widget_row
+        val group = RemoteViews(context.packageName, layout)
         place(group, R.id.group, box)
         cells.forEach { group.addView(R.id.group, it) }
         return group
@@ -115,10 +116,8 @@ internal class Frame(
 internal abstract class HomeWidget : AppWidgetProvider() {
     abstract val usual: SizeF
     abstract fun build(frame: Frame, id: Int): RemoteViews
-    protected abstract fun fitsWithPadding(context: Context, view: WidgetView, space: SizeF): (Float) -> Boolean
-
-    fun mostPadding(context: Context, view: WidgetView, space: SizeF) =
-        generateSequence(StatsLayout.GAP) { it - .5f }.takeWhile { it > 0 }.firstOrNull(fitsWithPadding(context, view, space)) ?: 0f
+    abstract fun padding(context: Context, view: WidgetView, space: SizeF): Float
+    protected val paddings = generateSequence(StatsLayout.GAP) { it - .5f }.takeWhile { it >= 0 }.toList()
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = HomeWidgets.redraw(context)
 

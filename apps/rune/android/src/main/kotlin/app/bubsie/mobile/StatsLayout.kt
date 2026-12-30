@@ -26,6 +26,7 @@ internal object StatsLayout {
     const val NAME = 22f
     const val DOT = 6f
     const val DOT_GAP = 4f
+    const val READABLE_BLOB = 40f
     private const val MIN_WIDTH = 72f
     private const val MIN_HEIGHT = 54f
     private const val TALLEST = 7 / 8f
@@ -35,9 +36,6 @@ internal object StatsLayout {
         val usedWidth get() = if (row) width * count + GAP * (count - 1) else width
         val usedHeight get() = if (row) height else height * count + GAP * (count - 1)
         val dots get() = (span + usedWidth) / 2 + GAP - 2
-
-        fun showsBlobsOf(roomier: Plan) = count >= roomier.count &&
-            width >= min(roomier.width, MIN_WIDTH) && height >= min(roomier.height, MIN_HEIGHT)
     }
 
     fun plan(width: Float, height: Float, total: Int): Plan {

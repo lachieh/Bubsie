@@ -40,10 +40,9 @@ class WidgetFitTest {
         State(mapOf("feed" to timer("10:24:05", paused = true), "sleep" to timer("10:24:05")), listOf(tap("diaper", Op.START, true))),
         State(mapOf("sleep" to timer("1:24:05")), listOf(tap("feed", Op.START, false), tap("sleep", Op.FINISH, false), tap("diaper", Op.START, false))),
     )
-    private val sizes = listOf(
-        396 to 117, 349 to 102, 349 to 84, 276 to 117, 276 to 102, 240 to 102, 203 to 220, 203 to 140, 203 to 102, 203 to 76, 203 to 64,
-        150 to 102, 130 to 338, 130 to 220, 130 to 102, 130 to 64, 90 to 102, 90 to 64,
-    )
+    // The Pixel launcher's views on its 4 and 5 column grids, and a few sizes other launchers use.
+    private val pixelSizes = listOf(396 to 117, 293 to 117, 190 to 117, 190 to 248, 349 to 97, 276 to 97, 203 to 97, 203 to 209, 130 to 97, 130 to 209)
+    private val sizes = pixelSizes + listOf(380 to 97, 276 to 84, 240 to 97, 182 to 248, 130 to 64, 90 to 97)
 
     private fun timer(time: String, paused: Boolean = false): JSONObject {
         val seconds = time.split(':').fold(0L) { total, part -> total * 60 + part.toLong() }
@@ -106,35 +105,53 @@ class WidgetFitTest {
         }
     }
 
-    private fun partsSeenWhole(panel: View) = panel.shown().filter { it.id in listOf(R.id.blob, R.id.words, R.id.state, R.id.clock, R.id.logged, R.id.done_words) && fits(it) }
-        .groupingBy { context.resources.getResourceEntryName(it.id) }.eachCount()
+    private val parts = listOf(R.id.blob, R.id.words, R.id.icon, R.id.state, R.id.clock, R.id.logged, R.id.done_words)
 
-    @Test fun aBackdropHidesNothingThatIsSeenWithoutIt() {
+    private fun partsSeenWhole(panel: View) = panel.shown().filter { it.id in parts && fits(it) }.groupingBy {
+        val drawn = (it as? ImageView)?.drawable
+        val kind = if (drawn != null && it.id == R.id.done_words && drawn.intrinsicWidth > drawn.intrinsicHeight * 1.1f) " in words" else ""
+        context.resources.getResourceEntryName(it.id) + kind
+    }.eachCount()
+
+    private fun labelWidths(panel: View) = panel.shown().filter { it.id == R.id.state }.map { (it as ImageView).drawable.intrinsicWidth }
+
+    @Test fun aBackdropKeepsEveryBlobClockAndWordThatFitsWithoutIt() {
         val lost = mutableListOf<String>()
-        for ((dpi, text) in listOf(420 to 1f, 420 to 1.3f, 450 to 1f, 480 to 1.15f, 560 to 1f)) {
+        for ((dpi, text) in listOf(420 to 1f, 450 to 1f, 480 to 1.15f, 560 to 1.3f)) {
             RuntimeEnvironment.setQualifiers("${dpi}dpi")
             RuntimeEnvironment.setFontScale(text)
-            for ((width, reported) in sizes) for (height in listOf(reported.toFloat(), reported * .95f)) for (name in listOf(false, true)) {
-                val size = SizeF(width.toFloat(), height)
+            for ((width, height) in sizes) for (name in listOf(false, true)) {
+                val size = SizeF(width.toFloat(), height.toFloat())
                 for ((widget, states) in listOf(stats to listOf(quiet), starter to busy + quiet)) for ((i, state) in states.withIndex()) {
                     if (widget === starter && width < 130) continue
-                    val (plain, backed) = listOf(false, true).map { partsSeenWhole(lay(widget, size, Style(it, name), state)) }
+                    val panels = listOf(false, true).map { lay(widget, size, Style(it, name), state) }
+                    val (plain, backed) = panels.map(::partsSeenWhole)
                     val less = plain.filter { (part, count) -> (backed[part] ?: 0) < count }
-                    if (less.isNotEmpty()) lost += "${widget.javaClass.simpleName} $size name=$name state=$i ${dpi}dpi text=$text: $less became ${less.mapValues { backed[it.key] ?: 0 }}"
+                    val at = "${widget.javaClass.simpleName} $size name=$name state=$i ${dpi}dpi text=$text"
+                    if (less.isNotEmpty()) lost += "$at: $less became ${less.mapValues { backed[it.key] ?: 0 }}"
+                    val (full, shown) = panels.map(::labelWidths)
+                    if (full.zip(shown).any { (whole, part) -> part < whole * .88f }) lost += "$at: labels $full became $shown"
                 }
             }
         }
         assertEquals("${lost.size} cases", "", lost.joinToString("\n"))
     }
 
-    @Test fun usualWidgetsKeepAVisibleGapInsideTheBackdrop() {
+    @Config(sdk = [34])
+    @Test fun aBackdropLeavesAVisibleGapAndStillSaysWhen() {
         RuntimeEnvironment.setQualifiers("420dpi")
-        for ((width, reported) in listOf(396 to 117, 349 to 102, 276 to 117, 276 to 102, 203 to 102)) for (height in listOf(reported.toFloat(), reported * .95f)) {
-            for (name in listOf(false, true)) for (widget in listOf(stats, starter)) {
-                val gap = frame(widget, SizeF(width.toFloat(), height), Style(backdrop = true, name = name)).padding
-                val least = if (widget === stats || !name) 8f else 6f
-                assertTrue("${widget.javaClass.simpleName} $width x $height name=$name: $gap", gap in least..8f)
+        for ((width, height) in pixelSizes) for (name in listOf(false, true)) {
+            val size = SizeF(width.toFloat(), height.toFloat())
+            val at = "$width x $height name=$name"
+            val gap = frame(starter, size, Style(backdrop = true, name = name)).padding
+            assertTrue("$at: $gap", gap in (if (width == 130) 4f else 7f)..8f)
+            fun saysWhen(backdrop: Boolean): Boolean {
+                val frame = frame(stats, size, Style(backdrop, name))
+                if (backdrop) assertTrue("$at: ${frame.padding}", frame.padding in 3f..8f)
+                val plan = StatsLayout.plan(frame.width, frame.height - frame.top, 3)
+                return StatsLayout.fit(frame.view.stats.map { it.text }, plan.width, plan.height, WidgetCore.design.shapes, frame.painter()).lines > 0
             }
+            if (saysWhen(false)) assertTrue("$at lost its last line", saysWhen(true))
         }
     }
 

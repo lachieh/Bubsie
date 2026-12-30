@@ -136,6 +136,15 @@ class WidgetFitTest {
         assertEquals("${lost.size} cases", "", lost.joinToString("\n"))
     }
 
+    @Test fun aMessageOnACardIsNeverCutOff() {
+        RuntimeEnvironment.setQualifiers("420dpi")
+        for ((width, height) in pixelLauncherSizes) for (backdrop in listOf(false, true)) for (name in listOf(false, true)) for (state in busy) {
+            val panel = lay(starter, SizeF(width.toFloat(), height.toFloat()), Style(backdrop, name), state)
+            val cut = panel.shown().filter { it.id == R.id.logged && !fits(it) }
+            assertEquals("$width x $height backdrop=$backdrop name=$name", emptyList<View>(), cut)
+        }
+    }
+
     @Config(sdk = [34])
     @Test fun aBackdropLeavesAVisibleGapAndStillSaysWhen() {
         RuntimeEnvironment.setQualifiers("420dpi")

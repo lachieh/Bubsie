@@ -105,7 +105,7 @@ class WidgetLayoutTest {
     @Test fun aLoggedCardHasRoomForItsWordAboveUndo() {
         for (width in 114..420 step 10) for (height in 56..400) for (resizes in listOf(false, true)) {
             val plan = TimerLayout.plan(width.toFloat(), height.toFloat(), 3, resizes = resizes)
-            val word = plan.loggedSize(6)
+            val word = plan.loggedSize(3.8f)
             val shown = if (plan.slim) min(20f, plan.clockRoom) else word * 1.25f
             val at = "$shown in ${plan.width} x ${plan.height} with ${plan.done}"
             if (!plan.slim) assertTrue(at, word in 6f..17f)

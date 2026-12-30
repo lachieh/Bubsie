@@ -65,8 +65,7 @@ internal object TimerLayout {
         val clockRoom get() = max(10f, aboveDone)
         val flatClock get() = if (resizes) min(TALLEST_FLAT_CLOCK, clockRoom) else TALLEST_FLAT_CLOCK
         fun twoLineSize(ems: Float) = min(min(12f, clockRoom / 2.5f), (clockWidth - 2) / ems).takeIf { !tiny && it >= READABLE_CLOCK / 2.5f }
-        fun loggedSize(length: Int) =
-            min(min(largestDigits.toFloat(), 17f), min(clockWidth / (length * .62f), clockRoom / 1.25f))
+        fun loggedSize(ems: Float) = min(min(largestDigits.toFloat(), 17f), min((clockWidth - 2) / ems, clockRoom / 1.25f))
 
         fun keepsWhatFits(roomier: Plan, clocks: List<Float>) =
             aboveDone >= min(roomier.aboveDone, if (flat && !resizes) TALLEST_FLAT_CLOCK else READABLE_CLOCK) &&

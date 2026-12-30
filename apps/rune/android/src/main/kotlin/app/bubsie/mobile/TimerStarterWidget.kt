@@ -162,7 +162,8 @@ internal class TimerStarterWidget : HomeWidget() {
                 frame.image(card, R.id.logged) {
                     val split = lost != null && !plan.named && !plan.flat
                     val lines = if (split) word.split(' ') else listOf(word)
-                    val size = if (split) plan.twoLineSize(lines.maxOf { line -> painter.width(line, Type.STRONG, 1f) }) else plan.loggedSize(word.length)
+                    val ems = lines.maxOf { line -> painter.width(line, Type.STRONG, 1f) }
+                    val size = if (split) plan.twoLineSize(ems) else plan.loggedSize(ems)
                     val icon = if (lost == null) "check" else "close"
                     if (plan.slim || size == null) painter.icon(icon, min(20f, plan.clockRoom), it.text, 2.3f)
                     else painter.label(lines.joinToString("\n"), size, it.text)

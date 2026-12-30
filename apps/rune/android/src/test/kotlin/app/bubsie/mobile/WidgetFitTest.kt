@@ -135,7 +135,7 @@ class WidgetFitTest {
                 }
             }
         }
-        assertEquals("${lost.size} cases", "", lost.joinToString("\n"))
+        assertEquals("${lost.size} losses", "", lost.joinToString("\n"))
     }
 
     @Test fun aMessageOnACardIsNeverCutOff() {

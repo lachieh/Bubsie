@@ -1,5 +1,8 @@
 use chrono::Days;
 
+#[path = "reminder_tests.rs"]
+mod reminder_tests;
+
 use super::*;
 use crate::{
     app::{Confirm, History},
@@ -889,6 +892,8 @@ fn preferences_saved_before_timer_settings_keep_every_timer_visible() {
     let saved = r#"{"ounces":true,"station":false,"actions":["feed"]}"#;
     let prefs: crate::model::Preferences = serde_json::from_str(saved).unwrap();
     assert_eq!(prefs.timers, Kind::TIMED);
+    assert!(prefs.reminders.is_empty());
+    assert!(!prefs.night_mode);
     assert!(!prefs.lock_screen_details);
 }
 

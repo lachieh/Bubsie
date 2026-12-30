@@ -61,6 +61,7 @@ internal object Controls {
     private external fun bind()
     private external fun send(command: String)
     private external fun timersAllowed(allowed: Boolean)
+    private external fun remindersAllowed(allowed: Boolean)
 
     private fun init(context: Context) {
         generation++
@@ -75,12 +76,14 @@ internal object Controls {
         System.loadLibrary("bubsie")
         bind()
         TimerNotifications(app).createChannel()
+        Reminders(app).createChannel()
         reportPermission()
     }
 
     // Android can block the whole app or only this channel.
     fun reportPermission() {
         timersAllowed(TimerNotifications(app).enabled)
+        remindersAllowed(Reminders(app).enabled)
     }
 
     fun attach(host: BubsieActivity) {
@@ -174,6 +177,7 @@ internal object Controls {
             val value = next.toString()
             if (value == snapshot) return@post
             val first = snapshot == null
+            next.optJSONObject("reminders")?.let { Reminders(app).update(it, first) }
             snapshot = value
             state = next
             render()

@@ -25,6 +25,7 @@ pub fn page(s: &State, p: Paint, screen: Page) -> El {
             Setting::Account => account::page(s, p),
             Setting::Family => family::page(s, p),
             Setting::Preferences => preferences::page(s, p),
+            Setting::Reminders => os::reminders::page(s, p),
             Setting::Stations => stations::page(p),
             Setting::About => about::page(s, p),
             Setting::TimerNotifications => os::android::timer_notifications(s, p),

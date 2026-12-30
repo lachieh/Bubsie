@@ -20,6 +20,7 @@ func installShortcuts() {
     Task { @MainActor in
       if id == 0 {
         Replay.receive(text)
+        Reminders.shared.receive(text)
         if #available(iOS 17, *) { Activities.shared.receive(text) }
       } else {
         Journal.finish(id, text)

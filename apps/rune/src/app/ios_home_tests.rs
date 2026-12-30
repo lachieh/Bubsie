@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    app::shortcuts::{TimerGap, bridge::activity_snapshot},
+    app::{TimerGap, shortcuts::bridge::activity_snapshot},
     model::{Details, Feed, Side},
     scenes,
     storage::{Owner, Server},

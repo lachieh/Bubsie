@@ -10,6 +10,7 @@ pub(super) fn nav(s: &State, p: Paint) -> El {
         prefs.unit(),
         if prefs.imperial { "lb / in" } else { "kg / cm" },
         match prefs.theme {
+            _ if prefs.night_mode => "Night mode",
             Theme::Auto => "Auto appearance",
             Theme::Light => "Light",
             Theme::Dark => "Dark",
@@ -80,21 +81,34 @@ pub(super) fn page(s: &State, p: Paint) -> El {
                 .on_press(move |s: &mut State| s.measurement_unit(imperial)),
         );
     }
+    let (sound_detail, theme_detail) = if prefs.night_mode {
+        (
+            "Chimes are muted in night mode.",
+            "Used when night mode is off.",
+        )
+    } else {
+        (
+            "Play a soft chime when you log.",
+            "Auto follows your device and dims the screen from 8 pm to 7 am.",
+        )
+    };
     col()
         .w_full()
         .gap(8.)
+        .child(
+            switch(
+                p,
+                "night-mode-preference",
+                "Night mode",
+                Some(
+                    "Dim the app and silence alerts. Feel a tap when you log on supported devices.",
+                ),
+                prefs.night_mode,
+            )
+            .on_press(State::toggle_night_mode),
+        )
         .child(volume(s, p, false))
         .child(preference(p, "Height & weight unit", None, units))
-        .child(preference(
-            p,
-            "Sounds",
-            Some("A soft chime when you log, on phones that can’t vibrate."),
-            sounds,
-        ))
-        .child(preference(
-            p,
-            "Appearance",
-            Some("Auto follows your device and dims the screen from 8 pm to 7 am."),
-            theme,
-        ))
+        .child(preference(p, "Sounds", Some(sound_detail), sounds))
+        .child(preference(p, "Appearance", Some(theme_detail), theme))
 }

@@ -70,7 +70,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let [_, right, _, left] = viewport.safe;
     let p = Paint::new(
-        dark_mode(s.journal.prefs.theme, s.now, cx.system_dark()),
+        dark_mode(s.journal.prefs.appearance(), s.now, cx.system_dark()),
+        s.journal.prefs.night_mode,
         (width - left - right).min(MAX_COLUMN) - 32.,
         cx.system_text_scale(),
         cx.locale(),
@@ -400,7 +401,22 @@ fn header(s: &State, p: Paint, page: Page) -> El {
             1.92,
         ));
     }
+    let night = s.journal.prefs.night_mode;
     bar.child(
+        p.button("night-mode", "Night mode")
+            .role("switch")
+            .checked(night)
+            .size(44., 44.)
+            .absolute(0., 24.)
+            .child(glyph(
+                if night { "sun" } else { "sleep" },
+                20.,
+                if night { p.fg } else { p.subtle },
+                Stroke::Thin,
+            ))
+            .on_press(State::toggle_night_mode),
+    )
+    .child(
         p.button(key, title)
             .size(44., 44.)
             .absolute(p.width - 44., 24.)

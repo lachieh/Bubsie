@@ -5,6 +5,7 @@ mod controls;
 mod links;
 mod live;
 mod picker;
+mod reminders;
 #[cfg(any(test, target_os = "ios"))]
 mod shortcuts;
 mod sync;
@@ -61,6 +62,7 @@ pub enum Setting {
     Stations,
     About,
     TimerNotifications,
+    Reminders,
     LiveActivities,
 }
 
@@ -73,6 +75,7 @@ impl Setting {
             Self::Stations => "Stations",
             Self::About => "About Bubsie",
             Self::TimerNotifications => "Timer notifications",
+            Self::Reminders => "Reminders",
             Self::LiveActivities => "Live Activities",
         }
     }
@@ -168,6 +171,14 @@ pub struct Toast {
     pub undo: Option<Undo>,
 }
 
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
+// Missing server timers in a restored journal are not evidence that they ended.
+#[derive(PartialEq, Eq)]
+enum TimerGap {
+    Unconfirmed,
+    Denied,
+}
+
 pub struct State {
     pub page: Page,
     pub history: History,
@@ -214,6 +225,7 @@ pub struct State {
     /// Whether the OS lets Bubsie show timers. `None` until it says, and always
     /// where it has nowhere to show them.
     pub timers_allowed: Option<bool>,
+    pub reminders_allowed: Option<bool>,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     autofill: Option<crate::platform::Autofill>,
     last_link: Option<(String, Instant)>,
@@ -223,8 +235,8 @@ pub struct State {
     waiting_for_recent: Option<(Id, Instant)>,
     pub reading: bool,
     pub read_failed: bool,
-    #[cfg(any(test, target_os = "ios"))]
-    timer_gaps: HashMap<Id, shortcuts::TimerGap>,
+    #[cfg(any(test, target_os = "ios", target_os = "android"))]
+    timer_gaps: HashMap<Id, TimerGap>,
     #[cfg(any(test, target_os = "ios"))]
     home_seen: Option<(String, Instant)>,
     #[cfg(any(test, target_os = "ios"))]
@@ -305,6 +317,7 @@ impl Default for State {
             credential: None,
             os: crate::platform::Os::CURRENT,
             timers_allowed: None,
+            reminders_allowed: None,
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
             autofill: None,
             last_link: None,
@@ -314,7 +327,7 @@ impl Default for State {
             waiting_for_recent: None,
             reading: false,
             read_failed: false,
-            #[cfg(any(test, target_os = "ios"))]
+            #[cfg(any(test, target_os = "ios", target_os = "android"))]
             timer_gaps: Default::default(),
             #[cfg(any(test, target_os = "ios"))]
             home_seen: None,
@@ -877,9 +890,14 @@ impl State {
         tx.haptic(rune::Haptic::Selection);
         #[cfg(target_arch = "wasm32")]
         crate::browser::vibrate();
-        if self.journal.prefs.sound {
+        if self.journal.prefs.chime_enabled() {
             crate::platform::chime();
         }
+    }
+
+    pub fn toggle_night_mode(&mut self, tx: &mut Tx) {
+        self.preferences(|prefs| prefs.night_mode = !prefs.night_mode);
+        tx.haptic(rune::Haptic::Selection);
     }
 
     pub fn field(&mut self, key: &'static str) -> &mut TextEdit {

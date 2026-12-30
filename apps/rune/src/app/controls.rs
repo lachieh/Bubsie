@@ -152,6 +152,7 @@ impl State {
     #[cfg(any(target_os = "android", test))]
     pub(super) fn control_update(&self, receipts: &[(String, bool)]) -> Value {
         let mut data = self.shown_controls();
+        data["reminders"] = self.reminder_snapshot();
         data["receipts"] = json!(receipts);
         if let Some(owner) = &self.owner {
             data["account"] = json!(format!("{} {}", owner.user, owner.server.web));

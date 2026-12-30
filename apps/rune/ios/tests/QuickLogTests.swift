@@ -23,6 +23,7 @@ struct Activities {
 }
 
 func bubsie_register_settings(_ open: () -> Void) {}
+func bubsie_reminders_allowed(_ allowed: Bool) {}
 func bubsie_register(_ receive: (UInt64, UnsafePointer<CChar>?) -> Void) {}
 func bubsie_cancel(_ id: UInt64) {}
 
@@ -51,6 +52,7 @@ func bubsie_cancel(_ id: UInt64) {}
   static var reply = "Saved locally."
 
   static func main() async throws {
+    try checkReminders()
     precondition(QuickLog.authenticationPolicy == .requiresLocalDeviceAuthentication)
     let menu = QuickLog()
     precondition(menu.action == nil)

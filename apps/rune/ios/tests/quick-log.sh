@@ -7,5 +7,5 @@ trap 'rm -rf "$work"' EXIT
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-ios16.0-macabi" \
   -F "$sdk/System/iOSSupport/System/Library/Frameworks" \
-  Actions.swift tests/QuickLogTests.swift -o "$work/quick-log-tests"
+  Actions.swift Reminders.swift tests/QuickLogTests.swift tests/ReminderTests.swift -o "$work/quick-log-tests"
 "$work/quick-log-tests"

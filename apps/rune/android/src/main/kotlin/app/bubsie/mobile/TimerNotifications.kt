@@ -71,19 +71,21 @@ internal class TimerNotifications(
         }
         if (visible.isEmpty() || importance == NotificationManager.IMPORTANCE_NONE) return
         val details = state.optBoolean("lockScreenDetails")
+        // The timer channel starts quiet, but Android lets the user add sound or vibration.
+        val silent = state.optJSONObject("reminders")?.optBoolean("silent") == true
         val ambiguous = state.optBoolean("multiple") || timers.length() > 1
         val allowLive = importance > NotificationManager.IMPORTANCE_MIN && canPromote()
         for ((tag, event) in visible) {
-            val hidden = builder(event, actions = !ambiguous).setContentTitle("Bubsie timer")
+            val hidden = builder(event, actions = !ambiguous, silent).setContentTitle("Bubsie timer")
             if (ambiguous) hidden.setContentText("Unlock to manage timers")
             val publicVersion = hidden.build()
             val timer = if (redact && !details) publicVersion
-                else notification(event, publicVersion, details, allowLive)
+                else notification(event, publicVersion, details, allowLive, silent)
             manager.notify(tag, 1, timer)
         }
     }
 
-    private fun builder(event: JSONObject, actions: Boolean): NotificationCompat.Builder {
+    private fun builder(event: JSONObject, actions: Boolean, silent: Boolean): NotificationCompat.Builder {
         val open = PendingIntent.getActivity(app, 0, Intent(app, BubsieActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_timer)
@@ -91,6 +93,7 @@ internal class TimerNotifications(
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setSilent(silent)
             .setWhen(0)
             .setShowWhen(false)
         if (!actions) return builder
@@ -104,10 +107,10 @@ internal class TimerNotifications(
     }
 
     private fun notification(
-        event: JSONObject, publicVersion: Notification, details: Boolean, allowLive: Boolean
+        event: JSONObject, publicVersion: Notification, details: Boolean, allowLive: Boolean, silent: Boolean
     ): Notification {
         val side = event.string("side")?.let { " · $it" }.orEmpty()
-        val builder = builder(event, actions = true)
+        val builder = builder(event, actions = true, silent)
             .setContentTitle(event.getString("baby") + " · " + event.getString("title") + side)
             .setVisibility(if (details) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)

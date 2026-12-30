@@ -38,6 +38,28 @@ the tests cover each OS on one machine. Reach native features through
 
 See [Caregiver queries](ASSISTANT.md) for spoken answers, handovers and undo.
 
+### Reminders and night mode
+
+On iOS and Android, select a child and open **Settings → Reminders**. Each
+reminder starts off. Choose an interval from 15 minutes to 24 hours in
+15-minute steps. The initial value is two hours. Feeding and pumping count
+from the start of the latest session, diapers from the last change and
+sleep from the last wake-up. A running or paused timer puts its reminder
+on hold. A reminder needs a matching log and a deadline still in the future.
+
+This phone schedules one local notification per child and activity. A new
+log, edit, deletion or undo updates the schedule, including offline changes.
+Another caregiver’s changes take effect when this phone syncs. Switching
+children keeps their reminders active. Removing a child clears that child’s
+settings. Signing out clears pending reminders. Notification delivery depends
+on system permissions, Focus and battery settings, and can be delayed.
+
+Tap the moon beside the child’s name or use **Settings → Preferences → Night
+mode** to dim the app, mute logging sounds and silence reminder alerts.
+Logging still gives a tactile confirmation where supported. Tap the sun
+to return to the previous appearance and sound settings. Night mode stays
+on until you turn it off and leaves the device brightness alone.
+
 Run the commands below from the repository root. Use a current stable Rust
 toolchain (1.99 or newer) with rustup. Cargo pins Rune and its dependencies in
 `Cargo.lock`. The first build fetches the pinned Git revision.

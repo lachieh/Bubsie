@@ -255,6 +255,7 @@ impl Journal {
             }
         }
         self.recent.retain(|id, _| allowed(id));
+        self.prefs.reminders.retain(|id, _| allowed(id));
         self.growth.retain(|id, _| allowed(id));
         #[cfg(any(target_os = "android", test))]
         self.local_starts.retain(|id, _| allowed(id));

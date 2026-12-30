@@ -145,6 +145,16 @@ class TimerNotificationsTest {
         assertTrue(manager.activeNotifications.isEmpty())
     }
 
+    @Test fun nightModeSilencesTimersOnBothSidesOfTheLockScreen() {
+        state.put("reminders", JSONObject().put("silent", true))
+        val live = render()
+        assertEquals(Notification.GROUP_ALERT_SUMMARY, live.groupAlertBehavior)
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(live))
+        assertEquals(Notification.GROUP_ALERT_SUMMARY, render(locked = true).groupAlertBehavior)
+        state.getJSONObject("reminders").put("silent", false)
+        assertEquals(Notification.GROUP_ALERT_ALL, render().groupAlertBehavior)
+    }
+
     @Test fun dismissalSurvivesRedrawAndOnlyAppliesToOneBabysCurrentSegment() {
         val second = "two/feed"
         timers.put(second, timer(second))

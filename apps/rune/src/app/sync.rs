@@ -3,8 +3,8 @@ use std::time::Duration;
 use chrono::{TimeDelta, Utc};
 use rune::{ColorScheme, Tx, Waker};
 
-#[cfg(any(test, target_os = "ios"))]
-use super::shortcuts::TimerGap;
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
+use super::TimerGap;
 use super::{Page, Period, Setting, State, Transfer};
 use crate::{
     api::{Error, Reply, Request},
@@ -322,6 +322,9 @@ impl State {
             let allowed = crate::platform::timers_allowed();
             changed |= self.timers_allowed != allowed;
             self.timers_allowed = allowed;
+            let allowed = crate::platform::reminders_allowed();
+            changed |= self.reminders_allowed != allowed;
+            self.reminders_allowed = allowed;
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         if !self.can_autofill() {
@@ -335,7 +338,7 @@ impl State {
                 engine.inbox.clone(),
             ));
         }
-        let scheme = match self.journal.prefs.theme {
+        let scheme = match self.journal.prefs.appearance() {
             Theme::Light => ColorScheme::Light,
             Theme::Dark => ColorScheme::Dark,
             Theme::Auto if dark_mode(Theme::Auto, self.now, false) => ColorScheme::Dark,
@@ -465,6 +468,7 @@ impl State {
 
     fn visible_clock(&self, previous: Instant) -> Option<i64> {
         match self.page {
+            Page::Setting(Setting::Reminders) => Some(10),
             Page::Device if self.pairing.is_some() => Some(1),
             Page::DeleteAccount | Page::DeletionCode
                 if self.deletion_resend_at.is_some_and(|end| end > previous) =>
@@ -574,24 +578,12 @@ impl State {
                 self.fetch_range();
             }
         }
-        #[cfg(target_os = "android")]
-        if let Some(profile) = &self.journal.profile {
-            let others: Vec<_> = profile
-                .my_babies
-                .iter()
-                .map(|b| b.id)
-                .filter(|id| Some(*id) != self.journal.selected)
-                .collect();
-            for id in others {
-                self.enqueue(Request::Recent(id));
-            }
-        }
         self.enqueue(Request::Profile);
-        #[cfg(any(test, target_os = "ios"))]
+        #[cfg(any(test, target_os = "ios", target_os = "android"))]
         self.refresh_timers();
     }
 
-    #[cfg(any(test, target_os = "ios"))]
+    #[cfg(any(test, target_os = "ios", target_os = "android"))]
     fn refresh_timers(&mut self) {
         let Some(profile) = &self.journal.profile else {
             return;
@@ -669,6 +661,12 @@ impl State {
             self.account_gone = false;
         }
         if let Some(owner) = recovery {
+            // Recovery can hold the loading screen indefinitely. Withdraw native
+            // reminders and controls now, before waiting for the journal writer.
+            #[cfg(all(target_os = "ios", not(test)))]
+            super::shortcuts::bridge::membership_changed(self);
+            #[cfg(target_os = "android")]
+            crate::platform::publish_controls(&self.control_update(&[]).to_string());
             self.page = Page::Loading;
             self.recovery_owner = Some(owner);
             self.journal.outbox = pending;
@@ -729,7 +727,7 @@ impl State {
         }
         let changed = self.journal.profile.as_ref() != Some(&profile);
         let loading = self.page == Page::Loading;
-        #[cfg(any(test, target_os = "ios"))]
+        #[cfg(any(test, target_os = "ios", target_os = "android"))]
         for baby in &profile.my_babies {
             if loading
                 || !self
@@ -815,7 +813,7 @@ impl State {
         {
             self.begin_recent(baby);
         }
-        #[cfg(any(test, target_os = "ios"))]
+        #[cfg(any(test, target_os = "ios", target_os = "android"))]
         if changed || loading {
             self.refresh_timers();
         }
@@ -1042,11 +1040,11 @@ impl State {
                         .as_ref()
                         .is_some_and(|p| p.my_babies.iter().any(|b| b.id == id))
                     {
-                        #[cfg(any(test, target_os = "ios"))]
+                        #[cfg(any(test, target_os = "ios", target_os = "android"))]
                         let confirmed = self.timer_gaps.remove(&id).is_some();
                         #[cfg(any(test, target_os = "ios"))]
                         self.observe_home(id);
-                        #[cfg(not(any(test, target_os = "ios")))]
+                        #[cfg(not(any(test, target_os = "ios", target_os = "android")))]
                         let confirmed = false;
                         if self.journal.recent.get(&id) != Some(&events) {
                             self.reconcile_ranges(id, &events);
@@ -1311,7 +1309,7 @@ impl State {
             return;
         }
         if let Request::Recent(id) = &request {
-            #[cfg(any(test, target_os = "ios"))]
+            #[cfg(any(test, target_os = "ios", target_os = "android"))]
             {
                 if matches!(error, Error::Unauthorized | Error::Refused(_)) {
                     self.timer_gaps.insert(*id, TimerGap::Denied);

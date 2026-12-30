@@ -1,14 +1,7 @@
-use super::{Details, Event, Id, Kind, Side, State};
+use super::{Details, Event, Id, Kind, Side, State, TimerGap};
 use crate::assistant::{Data, Feed, Log, Query, Timer};
 
 pub(super) mod background;
-
-// Missing server timers in a restored journal are not evidence that they ended.
-#[derive(PartialEq, Eq)]
-pub(super) enum TimerGap {
-    Unconfirmed,
-    Denied,
-}
 
 const RECONNECT: &str = "Reconnect to Bubsie to check for timers.";
 const DENIED: &str = "Open Bubsie to check access to this baby.";
@@ -438,6 +431,14 @@ pub(super) mod bridge {
     #[unsafe(no_mangle)]
     extern "C" fn bubsie_timers_allowed(allowed: bool) {
         crate::platform::set_timers_allowed(allowed);
+        if let Some(wake) = WAKE.get() {
+            wake();
+        }
+    }
+    #[cfg(target_os = "ios")]
+    #[unsafe(no_mangle)]
+    extern "C" fn bubsie_reminders_allowed(allowed: bool) {
+        crate::platform::set_reminders_allowed(allowed);
         if let Some(wake) = WAKE.get() {
             wake();
         }
@@ -933,6 +934,7 @@ pub(super) mod bridge {
         let kinds: Vec<_> = s.journal.prefs.timers.iter().map(|k| k.label()).collect();
         json!({"timers":timers, "preserve":preserve, "edited":edited, "kinds":kinds,
                "home":s.ios_home(),
+               "reminders":s.reminder_snapshot(),
                "replayPending":s.replay_pending(),
                "commands":{"scope":scope, "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }

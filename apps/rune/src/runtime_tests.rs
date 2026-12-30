@@ -171,7 +171,73 @@ fn each_os_adds_only_its_own_settings() {
         for name in ["Account", "Family", "Preferences", "Stations"] {
             rt.find_by_role("button", name).unwrap();
         }
+        assert_eq!(
+            rt.find_by_role("button", "Reminders").is_ok(),
+            matches!(os, Os::Ios | Os::Android)
+        );
     }
+}
+
+#[test]
+fn reminders_are_adjustable_and_permission_is_separate_from_timer_access() {
+    for os in [Os::Android, Os::Ios] {
+        let mut rt = screen(390., 844., scenes::today);
+        rt.update(|s, _| {
+            s.os = os;
+            s.timers_allowed = Some(false);
+            s.open(Page::Settings);
+        });
+        rt.frame(0.5);
+        rt.click_by_role("button", "Reminders");
+        rt.frame(0.5);
+        for name in ["Feeding", "Pumping", "Diaper", "Sleep"] {
+            rt.find_by_role("switch", name).unwrap();
+        }
+        let baby = rt.state.baby().unwrap().id;
+        rt.click_by_role("switch", "Feeding");
+        rt.frame(0.1);
+        rt.click_by_role("button", "Increase feeding interval");
+        rt.frame(0.1);
+        assert_eq!(rt.state.reminder(baby, Kind::Feed).minutes, 135);
+        rt.click_by_role("switch", "Feeding");
+        rt.frame(0.1);
+        assert!(!rt.state.reminder(baby, Kind::Feed).enabled);
+        rt.click_by_role("switch", "Feeding");
+        rt.frame(0.1);
+        assert_eq!(rt.state.reminder(baby, Kind::Feed).minutes, 135);
+        assert!(
+            rt.find_by_role("button", "Open notification settings")
+                .is_err()
+        );
+        rt.update(|s, _| s.reminders_allowed = Some(false));
+        rt.frame(0.5);
+        rt.find_by_role("button", "Open notification settings")
+            .unwrap();
+    }
+}
+
+#[test]
+fn night_logging_is_tactile_and_restores_the_chime_and_appearance() {
+    use crate::model::Theme;
+    let mut rt = screen(390., 844., scenes::today);
+    rt.update(|s, _| s.journal.prefs.sound = true);
+    rt.click_by_role("switch", "Night mode");
+    rt.frame(0.1);
+    assert_eq!(rt.take_haptics(), [rune::Haptic::Selection]);
+    assert_eq!(rt.state.journal.prefs.appearance(), Theme::Dark);
+    assert!(!rt.state.journal.prefs.chime_enabled());
+    rt.click_by_role("button", "Diaper");
+    rt.frame(0.1);
+    assert_eq!(rt.take_haptics(), [rune::Haptic::Selection]);
+    assert_eq!(rt.state.events()[0].kind(), Kind::Diaper);
+    rt.click_by_role("button", "Settings");
+    rt.frame(0.5);
+    rt.click_by_role("button", "Preferences");
+    rt.frame(0.5);
+    rt.click_by_role("switch", "Night mode");
+    rt.frame(0.1);
+    assert!(rt.state.journal.prefs.chime_enabled());
+    assert_eq!(rt.state.journal.prefs.appearance(), Theme::Light);
 }
 
 #[test]

@@ -35,4 +35,3 @@ ASC_PRIVATE_KEY = { provider = "project", value = "apple-app-store-connect/crede
 ANDROID_UPLOAD_ALIAS = { provider = "project", value = "android-upload-key/username", env = false, if_missing = "ignore" }
 ANDROID_UPLOAD_KEY_PASSWORD = { provider = "project", value = "android-upload-key/credential", env = false, if_missing = "ignore" }
 ANDROID_UPLOAD_STORE_PASSWORD = { provider = "project", value = "android-upload-keystore/credential", env = false, if_missing = "ignore" }
-GOOGLE_PLAY_SERVICE_ACCOUNT = { provider = "project", value = "google-play-publisher/credential", env = false, if_missing = "ignore" }

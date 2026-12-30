@@ -71,7 +71,7 @@ jobs:
       - name: Check the shared app and browser host
         working-directory: apps/rune
         run: |
-          node --test scripts/testflight.test.mjs
+          node --test scripts/testflight.test.mjs scripts/play.test.mjs
           cargo test --locked --manifest-path ../../crates/offline-sync/Cargo.toml
           cargo clippy --locked --manifest-path ../../crates/offline-sync/Cargo.toml --all-targets -- -D warnings
           cargo fmt --all --check

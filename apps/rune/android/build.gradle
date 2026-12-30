@@ -34,7 +34,7 @@ android {
         minSdk 26
         targetSdk 36
         versionCode providers.gradleProperty('buildNumber').getOrElse('1').toInteger()
-        versionName metadata.packages.find { it.name == 'bubsie' }.version
+        versionName providers.gradleProperty('versionName').getOrElse(metadata.packages.find { it.name == 'bubsie' }.version)
         manifestPlaceholders = [webHost: providers.gradleProperty('webHost').getOrElse('bubsie.app')]
         ndk { abiFilters.addAll(abis) }
     }
@@ -47,6 +47,19 @@ android {
 
     testOptions.unitTests.includeAndroidResources = true
 
+    // Without a keystore, release builds stay unsigned.
+    def uploadKeystore = System.getenv('ANDROID_UPLOAD_KEYSTORE_FILE')
+    if (uploadKeystore) {
+        signingConfigs {
+            upload {
+                storeFile file(uploadKeystore)
+                storePassword System.getenv('ANDROID_UPLOAD_STORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_UPLOAD_ALIAS')
+                keyPassword System.getenv('ANDROID_UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
+
     buildTypes {
         voice {
             applicationIdSuffix '.voice'
@@ -54,6 +67,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
+            if (uploadKeystore) signingConfig signingConfigs.upload
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
                 new File(runeHost, 'proguard-rules.pro'), 'proguard-rules.pro'

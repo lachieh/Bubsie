@@ -46,7 +46,8 @@ bubsie/
 ├── .github/workflows/
 │   ├── ci.yml            # Lint → type-check → migrate → build
 │   ├── cd.yml            # Changesets version/tag + Docker build → GHCR
-│   └── deploy.yml        # Roll staging or production by hand
+│   ├── deploy.yml        # Roll staging or production by hand
+│   └── play.yml          # Android app → Google Play
 ├── docker-compose.yml      # Local dev services (Postgres + Mailpit)
 ├── docker-compose.test.yml # Full stack from local Dockerfiles
 ├── docker-compose.prod.yml # Full stack from GHCR images
@@ -331,6 +332,13 @@ waits for its migrations and `/readyz`, rolls the web app, then checks the
 public pages. Each GitHub environment holds its application IDs as variables
 and its addresses as secrets, because this repository's logs are public.
 Self-hosted servers don't use this workflow.
+
+### Google Play (`.github/workflows/play.yml`)
+
+A production deployment then builds the newest `@bubsie/web` tag and puts it
+on Play's internal track. Changes to `apps/rune` need a `@bubsie/web` changeset,
+or they never reach that tag. Promotion to production is a manual run. See
+[the release steps](apps/rune/README.md#google-play).
 
 Images published to GHCR:
 

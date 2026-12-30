@@ -330,6 +330,28 @@ cd apps/rune/android
 The unsigned APK and App Bundle are in `build/outputs/apk/release` and
 `build/outputs/bundle/release`. Sign with the intended distribution key.
 Set `-PwebHost=family.example.com` to change the verified app-link host.
+To sign as you build, set `ANDROID_UPLOAD_KEYSTORE_FILE`,
+`ANDROID_UPLOAD_ALIAS`, `ANDROID_UPLOAD_STORE_PASSWORD` and
+`ANDROID_UPLOAD_KEY_PASSWORD`.
+
+### Google Play
+
+Updates follow the web release, because the app needs the API it was
+released with.
+
+1. Add a `@bubsie/web` changeset to any pull request that changes the app.
+   An empty changeset doesn't make a release, so Play users won't get it.
+2. Merge the **Version Packages** pull request and wait for CD.
+3. Run **Deploy** for `production`. When it finishes, it calls the
+   [Google Play workflow](../../.github/workflows/play.yml), which builds the
+   newest `@bubsie/web` tag, signs it and puts it on the internal track.
+4. Try that build on a phone, then run **Google Play** with `promote`. Add
+   what's new. Set `percent` below 100 to start with a share of people, and
+   run it again to raise the share.
+
+The version is the web release's, and the build number is the number of
+commits up to its tag. Running `publish` again for the same release changes
+nothing. Follow the [first release steps](android/GooglePlay.md) once.
 
 The [Bubsie Voice experiment](android/VOICE.md) has a separate Android
 package. It adds Ask Bubsie, on-device Gemini Nano and two opt-in AppFunctions.
@@ -504,13 +526,13 @@ Both apps use `app.bubsie.mobile`. The web service returns empty association
 lists until configured. Set these optional environment variables on the
 installation serving the app, then restart the services.
 
-| Variable                                | Value                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------- |
-| `BUBSIE_WEB_APPLE_TEAM_ID`              | The signing team’s 10-character Apple Developer Team ID                               |
-| `BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256` | The Android app signing certificate SHA-256 fingerprint, 32 colon-separated hex bytes |
-| `BUBSIE_API_ANDROID_CERTIFICATE_SHA256` | The same fingerprint, used to verify the Android passkey origin                       |
+| Variable                                | Value                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| `BUBSIE_WEB_APPLE_TEAM_ID`              | The signing team’s 10-character Apple Developer Team ID                         |
+| `BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256` | The Android app signing certificates’ SHA-256 fingerprints, separated by commas |
+| `BUBSIE_API_ANDROID_CERTIFICATE_SHA256` | The same fingerprints, used to verify the Android passkey origin                |
 
-Use the Play app signing certificate for Play-distributed builds. Keep
+For Play-distributed builds, list every app signing certificate Play shows. Keep
 debug certificates out of production. The iOS signer derives `applinks`
 and `webcredentials` from `BUBSIE_MOBILE_WEB_URL`. Check that the host
 matches `BUBSIE_API_WEB_URL` and the Android `webHost` setting. Serve

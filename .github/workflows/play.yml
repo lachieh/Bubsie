@@ -1,0 +1,126 @@
+name: Google Play
+
+# publish  builds the newest released app and puts it on the internal track.
+#          The Deploy workflow calls it after a production deployment.
+# promote  sends the build on the internal track to production. Run it by hand.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Publish the newest release for testing, or promote the tested build
+        type: choice
+        options:
+          - publish
+          - promote
+        required: true
+      percent:
+        description: Share of people who get a promoted build (first release must be 100)
+        default: "100"
+      notes:
+        description: What's new, shown in the store when promoting
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write # signs in to Google without a stored key
+
+concurrency:
+  group: google-play
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish for testing
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && inputs.action != 'promote'
+    environment: google-play
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # main can be ahead of the server. The release tag is what it runs.
+      # The commit count only grows, so it orders builds for Play.
+      - name: Check out the newest release
+        run: |
+          tag=$(git describe --tags --abbrev=0 --match '@bubsie/web@*')
+          git checkout --quiet "$tag"
+          {
+            echo "VERSION=${tag##*@}"
+            echo "BUILD=$(git rev-list --count HEAD)"
+          } >>"$GITHUB_ENV"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the Android toolchain
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"
+      - name: Build and sign the App Bundle
+        working-directory: apps/rune/android
+        env:
+          ANDROID_UPLOAD_ALIAS: ${{ secrets.ANDROID_UPLOAD_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          ANDROID_UPLOAD_KEYSTORE_FILE: ${{ runner.temp }}/upload.keystore
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+        run: |
+          trap 'rm -f "$ANDROID_UPLOAD_KEYSTORE_FILE"' EXIT
+          base64 --decode <<<"${ANDROID_UPLOAD_KEYSTORE:?Add the google-play secrets first}" >"$ANDROID_UPLOAD_KEYSTORE_FILE"
+          ./gradlew --no-daemon bundleRelease -Pabis=arm64-v8a,armeabi-v7a,x86_64 \
+            -PbuildNumber="$BUILD" -PversionName="$VERSION"
+          jarsigner -verify build/outputs/bundle/release/Bubsie-release.aab | grep -F 'jar verified.'
+      # Kept so a failed upload can be finished in Play Console.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Bubsie-Play
+          path: apps/rune/android/build/outputs/bundle/release/Bubsie-release.aab
+          if-no-files-found: error
+          retention-days: 7
+      - name: Sign in to Google
+        id: google
+        uses: google-github-actions/auth@v3
+        with:
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          service_account: ${{ vars.GOOGLE_PLAY_ACCOUNT }}
+          token_format: access_token
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_IDENTITY_PROVIDER }}
+      - name: Upload to the internal track
+        working-directory: apps/rune
+        env:
+          GOOGLE_PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          node scripts/play.mjs publish --version "$VERSION" --build-number "$BUILD" \
+            --bundle android/build/outputs/bundle/release/Bubsie-release.aab
+
+  promote:
+    name: Promote to production
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && inputs.action == 'promote'
+    environment: google-play
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Sign in to Google
+        id: google
+        uses: google-github-actions/auth@v3
+        with:
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          service_account: ${{ vars.GOOGLE_PLAY_ACCOUNT }}
+          token_format: access_token
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_IDENTITY_PROVIDER }}
+      - name: Send the tested build to production
+        working-directory: apps/rune
+        env:
+          GOOGLE_PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
+          NOTES: ${{ inputs.notes }}
+          PERCENT: ${{ inputs.percent }}
+        run: node scripts/play.mjs promote --percent "$PERCENT" --notes "$NOTES"

@@ -3,7 +3,7 @@
 
 
 export interface Config {
-  /** SHA-256 fingerprint of the trusted Bubsie Android signing certificate */
+  /** SHA-256 fingerprints of the trusted Bubsie Android signing certificates, separated by commas */
   androidCertificateSha256?: string;
   /** Apple Developer Team ID for Bubsie universal links and passkeys */
   appleTeamId?: string;

@@ -601,7 +601,7 @@ its web origin before running both suites.
 ```sh
 export BUBSIE_TEST_WEB=http://localhost:3000
 export BUBSIE_TEST_MAIL=http://127.0.0.1:8025
-TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --lib --features live-tests
+TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --lib --features live-tests,android-voice
 pnpm exec playwright install chromium webkit firefox
 BASE_URL="$BUBSIE_TEST_WEB" MAILPIT_URL="$BUBSIE_TEST_MAIL" pnpm exec playwright test --config=e2e/rune.config.ts --workers=2
 ```

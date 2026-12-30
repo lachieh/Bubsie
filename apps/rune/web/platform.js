@@ -18,6 +18,7 @@ let locks;
 let selectedOwner;
 let held;
 let activeIdentity;
+let householdWait;
 let notifyBrowser;
 let installPrompt;
 let installed =
@@ -192,6 +193,7 @@ export function listen(notify) {
     }
   });
   const resume = () => {
+    if (document.hidden || !navigator.onLine) householdWait?.abort();
     if (!document.hidden) notify(navigator.onLine ? "online" : "offline");
   };
   addEventListener("online", resume);
@@ -256,9 +258,13 @@ export function navigate(path, depth) {
   }
 }
 
-export async function request(url, token, body) {
+export async function request(url, token, body, timeoutMs, watch) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
+  if (watch) {
+    householdWait?.abort();
+    householdWait = controller;
+  }
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const headers = { Accept: "application/json" };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -278,6 +284,7 @@ export async function request(url, token, body) {
     ]);
   } finally {
     clearTimeout(timeout);
+    if (householdWait === controller) householdWait = undefined;
   }
 }
 
@@ -312,6 +319,7 @@ export function writeSession(value) {
   else localStorage.removeItem(SESSION);
   activeIdentity = identity(value);
   if (activeIdentity !== identity(before)) {
+    householdWait?.abort();
     route = undefined;
     for (const { release } of recovered.values()) release();
     recovered.clear();

@@ -33,6 +33,7 @@ fn event(id: u128, t: &str, activity: Details) -> Event {
     Event {
         id: Uuid::from_u128(id),
         baby_id: OLIVE,
+        paused: false,
         version: None,
         logged_by_id: Some(OTHER),
         created_at: Some(at(t)),

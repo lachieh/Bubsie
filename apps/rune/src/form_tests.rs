@@ -22,6 +22,7 @@ fn changing_only_notes_preserves_recorded_milliseconds_and_millilitres() {
         ..Default::default()
     };
     let original = Event {
+        paused: false,
         version: None,
         logged_by_id: None,
         created_at: None,
@@ -60,6 +61,7 @@ fn edits_keep_legacy_timing_until_a_time_control_changes() {
         (Kind::Feed, now(), Some(now())),
     ] {
         let original = Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,
@@ -233,6 +235,7 @@ fn only_recent_stopped_timers_prompt_in_order_of_completion() {
     let mut s = State::default();
     scenes::today(&mut s);
     let pump = |started, ended| Event {
+        paused: false,
         version: None,
         logged_by_id: None,
         created_at: None,

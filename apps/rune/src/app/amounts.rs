@@ -85,6 +85,7 @@ impl State {
             .filter(|e| {
                 e.kind() == kind
                     && e.details.takes_amount()
+                    && !e.paused
                     && e.details.amount().is_none()
                     && e.ended_at.is_some_and(|end| {
                         end > e.started_at && (earliest..=self.now).contains(&end)

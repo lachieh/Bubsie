@@ -12,7 +12,7 @@ use crate::{
     storage::{Local, Owner, Vault},
 };
 
-fn run(api: &mut Api, request: Request) -> Reply {
+pub(crate) fn run(api: &mut Api, request: Request) -> Reply {
     pollster::block_on(api.run(&request)).unwrap()
 }
 
@@ -37,7 +37,7 @@ fn local_web(name: &str) -> Url {
     web
 }
 
-fn client(temp: &TempDir, name: &str) -> (Api, Vault) {
+pub(crate) fn client(temp: &TempDir, name: &str) -> (Api, Vault) {
     let vault = Vault::isolated(temp.path().join(name));
     let mut api = Api::new(vault.clone());
     run(&mut api, Request::SaveServer(local_web("BUBSIE_TEST_WEB")));
@@ -69,7 +69,7 @@ fn mail_text(email: &str, deletion: bool) -> String {
     panic!("No email was received by Mailpit")
 }
 
-fn verify(api: &mut Api, email: &str) -> Option<String> {
+pub(crate) fn verify(api: &mut Api, email: &str) -> Option<String> {
     let link = mail_text(email, false)
         .split_whitespace()
         .filter(|s| s.starts_with("http"))
@@ -230,6 +230,7 @@ fn deletion_ends_other_sessions_and_clears_only_the_deleted_caregivers_journal()
     };
     let draft = |text: &str| {
         Change::Create(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,
@@ -420,6 +421,7 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             _ => Details::inferred(kind, &[]),
         };
         let e = Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,
@@ -642,6 +644,7 @@ fn android_controls_sync_segments_and_tiles_to_the_selected_server() {
     let pump = write(
         &mut api,
         Change::Create(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,

@@ -293,7 +293,7 @@ impl State {
         let event = Id::parse_str(id)
             .ok()
             .and_then(|id| self.entry_anywhere(id));
-        event.is_some_and(|e| !e.running() && !self.journal.paused.contains(&e.id))
+        event.is_some_and(|e| !e.active_timer())
     }
 
     fn handled_tap(&self, entry: Id) -> Option<HandledTap> {

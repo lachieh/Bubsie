@@ -8,6 +8,14 @@ use crate::{
     model::{Details, Event, Feed, Id, Kind, Preferences, Side, duration},
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TimerAction {
+    Pause,
+    Resume,
+    Switch,
+    Finish,
+}
+
 fn toggle(kinds: &mut Vec<Kind>, kind: Kind, order: &[Kind]) {
     if kinds.contains(&kind) {
         kinds.retain(|k| *k != kind);
@@ -130,6 +138,7 @@ impl State {
         if self.station_note
             && self.page == Page::Station
             && self.log(Event {
+                paused: false,
                 version: None,
                 logged_by_id: None,
                 created_at: None,
@@ -159,6 +168,7 @@ impl State {
         };
         let details = self.suggested(kind, &self.events());
         let event = Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,
@@ -186,7 +196,7 @@ impl State {
             && self
                 .events()
                 .iter()
-                .any(|e| e.kind() == kind && e.running())
+                .any(|e| e.kind() == kind && e.active_timer())
         {
             self.warn("Finish the current timer first.");
             return false;
@@ -369,7 +379,7 @@ impl State {
         if self.blocked(id) {
             return;
         }
-        let Some(before) = self.event(id).filter(Event::running) else {
+        let Some(before) = self.event(id).filter(Event::active_timer) else {
             return;
         };
         let ask = self.queue_stop(before);
@@ -382,6 +392,10 @@ impl State {
     }
 
     pub(super) fn queue_stop(&mut self, before: Event) -> bool {
+        self.close_interval(before, false)
+    }
+
+    fn close_interval(&mut self, before: Event, pause: bool) -> bool {
         let mut after = before.clone();
         // A timer can be stopped before the next clock tick. Equal timestamps
         // denote a direct, already-finished log and would suppress its prompt.
@@ -391,13 +405,91 @@ impl State {
             self.now
         };
         self.now = stopped.max(self.now);
-        if self.now == after.started_at {
-            self.now += TimeDelta::milliseconds(1);
+        if before.running() {
+            if self.now == after.started_at {
+                self.now += TimeDelta::milliseconds(1);
+            }
+            // Another caregiver's clock can be ahead. Bound the interval
+            // without postponing the write until that device's start time.
+            after.ended_at = Some(self.now.max(after.started_at));
         }
-        after.ended_at = Some(self.now.max(after.started_at));
+        after.paused = pause;
         let ask = after.details.takes_amount() && after.details.amount().is_none();
-        self.journal.queue(Change::Edit { before, after }, self.now);
+        // A local-only pause from an older Android build is already finished
+        // on the server. It has no shared pause to clear.
+        if !self.journal.paused.remove(&before.id) || before.running() {
+            self.journal.queue(Change::Edit { before, after }, self.now);
+        }
         ask
+    }
+
+    pub fn timer_action(&mut self, id: Id, action: TimerAction) -> bool {
+        let Some(event) = self.events().into_iter().find(|e| e.id == id) else {
+            return false;
+        };
+        if !self.ready() || self.blocked(id) || !event.active_timer() {
+            return false;
+        }
+        if action == TimerAction::Finish {
+            self.stop(id);
+            return true;
+        }
+        self.change_timer(event, action)
+    }
+
+    pub(super) fn change_timer(&mut self, event: Event, action: TimerAction) -> bool {
+        use TimerAction::*;
+        if !event.active_timer()
+            || self.journal.blocked(event.id)
+            || (action == Resume && !event.paused)
+            || (matches!(action, Pause | Switch) && !event.running())
+            || (matches!(action, Switch | Resume)
+                && self.journal.timer_conflict(event.baby_id, event.kind()))
+        {
+            return false;
+        }
+        let baby_id = event.baby_id;
+        let mut details = event.details.clone();
+        if action == Switch {
+            let opposite = |side| {
+                if side == Side::Left {
+                    Side::Right
+                } else {
+                    Side::Left
+                }
+            };
+            match &mut details {
+                Details::Feed {
+                    feed: Feed::Breast { side },
+                    ..
+                } => {
+                    *side = Some(opposite(side.unwrap_or(Side::Both)));
+                }
+                Details::Pump { side, .. } => *side = opposite(*side),
+                _ => return false,
+            }
+        }
+        self.close_interval(event, action == Pause);
+        if matches!(action, Switch | Resume) {
+            details.set_notes("");
+            details.set_amount(None);
+            self.journal.queue(
+                Change::Create(Event {
+                    paused: false,
+                    version: None,
+                    logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
+                    created_at: Some(self.now),
+                    id: Id::new_v4(),
+                    baby_id,
+                    started_at: self.now,
+                    ended_at: None,
+                    details,
+                }),
+                self.now,
+            );
+        }
+        self.persist();
+        true
     }
 
     pub(super) fn confirm_timer(&mut self, id: Id) {

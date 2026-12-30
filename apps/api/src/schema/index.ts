@@ -5,6 +5,7 @@ import "./mutations.js";
 import "./account-deletion.js";
 import "./household-types.js";
 import "./household-queries.js";
+import "./household-changes.js";
 import "./household-mutations.js";
 import "./event-range-queries.js";
 import "./measurement-types.js";

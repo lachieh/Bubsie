@@ -28,8 +28,10 @@ impl Change {
 
     fn closes_timer(&self) -> bool {
         match self {
-            Self::Edit { before, after } => before.running() && !after.running(),
-            Self::Delete(e) => e.running(),
+            Self::Edit { before, after } => {
+                before.running() && !after.running() || before.paused && !after.paused
+            }
+            Self::Delete(e) => e.active_timer(),
             Self::Create(_) => false,
         }
     }
@@ -57,6 +59,9 @@ impl Change {
         }
         if previous.is_none_or(|b| b.ended_at != e.ended_at) {
             vars["endedAt"] = json!(e.ended_at);
+        }
+        if previous.is_some_and(|b| b.paused != e.paused) {
+            vars["paused"] = json!(e.paused);
         }
         if previous.is_none_or(|b| b.details != e.details) {
             vars[format!("{}Meta", e.kind().key())] = e.details.metadata();
@@ -89,6 +94,9 @@ impl Change {
                 }
                 if before.ended_at != after.ended_at {
                     e.ended_at = after.ended_at;
+                }
+                if before.paused != after.paused {
+                    e.paused = after.paused;
                 }
                 if before.details != after.details {
                     e.details = after.details.clone();
@@ -125,6 +133,10 @@ pub struct Journal {
     pub recent: HashMap<Id, Vec<Event>>,
     pub growth: HashMap<Id, Vec<Measurement>>,
     pub outbox: Vec<Pending>,
+    // Pending timer IDs that disappeared after a confirmed read. Keep
+    // replaying their operations, but never redraw them from a late receipt.
+    #[serde(skip_serializing_if = "HashSet::is_empty")]
+    withdrawn: HashSet<Id>,
     pub prefs: Preferences,
     #[serde(skip_serializing_if = "HashSet::is_empty")]
     pub paused: HashSet<Id>,
@@ -184,7 +196,7 @@ impl Journal {
             let key = (e.baby_id, e.kind());
             if conflict(op) {
                 failed.insert(e.id);
-                if e.running() {
+                if e.active_timer() {
                     timers.hold_for_review(e.id);
                 }
             }
@@ -360,6 +372,35 @@ impl Journal {
         self.replayable().find(|p| p.due <= now)
     }
 
+    pub fn replace_recent(&mut self, baby: Id, rows: Vec<Event>) {
+        let outstanding = |id| self.outbox.iter().any(|p| p.change.event().id == id);
+        self.withdrawn
+            .retain(|id| outstanding(*id) && !rows.iter().any(|e| e.id == *id));
+        if !self.outbox.is_empty()
+            && let Some(previous) = self.recent.get(&baby)
+        {
+            for timer in previous.iter().filter(|e| e.active_timer()) {
+                if outstanding(timer.id) && !rows.iter().any(|e| e.id == timer.id) {
+                    self.withdrawn.insert(timer.id);
+                }
+            }
+        }
+        self.recent.insert(baby, rows);
+    }
+
+    pub fn withdrawn(&self, event: Id) -> bool {
+        self.withdrawn.contains(&event)
+    }
+
+    pub fn acknowledge_superseded(&mut self, id: Id) -> Option<Id> {
+        let pending = Pending::acknowledge(&mut self.outbox, id)?;
+        let event = pending.change.event();
+        if self.pending(event.id).is_none() {
+            self.withdrawn.remove(&event.id);
+        }
+        self.active_child(&pending.change).then_some(event.baby_id)
+    }
+
     pub fn visible(&self, baby: Id, snapshot: &[Event]) -> Vec<Event> {
         if self
             .profile
@@ -374,17 +415,37 @@ impl Journal {
             .map(|e| (e.id, e.clone()))
             .collect();
         let conflicts = self.timer_transitions().conflicts;
-        let mut deleted = HashSet::new();
+        let mut hidden = self.withdrawn.clone();
         for pending in &self.outbox {
             let e = pending.change.event();
-            if conflicts.contains_key(&e.id) || deleted.contains(&e.id) {
+            if e.baby_id != baby || conflicts.contains_key(&e.id) || hidden.contains(&e.id) {
+                continue;
+            }
+            // A notification may beat a write receipt. Do not draw an extra
+            // optimistic start beside the winning timer, or reapply a pause
+            // on top of a newer finish. Leave the commands intact for replay.
+            if pending.change.starts_timer()
+                && by_id.values().any(|row| {
+                    row.version.is_some()
+                        && row.id != e.id
+                        && row.kind() == e.kind()
+                        && row.active_timer()
+                })
+            {
+                hidden.insert(e.id);
+                continue;
+            }
+            if let Change::Edit { before, .. } = &pending.change
+                && before.active_timer()
+                && before.version.is_some()
+                && by_id
+                    .get(&e.id)
+                    .is_some_and(|row| row.version > pending.base)
+            {
                 continue;
             }
             if matches!(pending.change, Change::Delete(_)) && pending.error.is_none() {
-                deleted.insert(e.id);
-            }
-            if e.baby_id != baby {
-                continue;
+                hidden.insert(e.id);
             }
             if matches!(pending.change, Change::Delete(_)) && pending.error.is_some() {
                 by_id.entry(e.id).or_insert_with(|| e.clone());
@@ -394,6 +455,21 @@ impl Journal {
         }
         let mut events: Vec<_> = by_id.into_values().collect();
         sort_events(&mut events);
+        // Android releases before shared pauses kept only the latest segment's
+        // ID locally. Never infer a pause for an older interval or a conflict.
+        if !self.paused.is_empty() {
+            let mut seen = HashSet::new();
+            for e in &mut events {
+                if seen.insert(e.kind())
+                    && self.paused.contains(&e.id)
+                    && !self.blocked(e.id)
+                    && !e.details.instant()
+                    && !e.running()
+                {
+                    e.paused = true;
+                }
+            }
+        }
         events
     }
 
@@ -443,6 +519,7 @@ impl Journal {
             return false;
         }
         self.outbox.retain(|p| !ids.contains(&p.change.event().id));
+        self.withdrawn.retain(|id| !ids.contains(id));
         self.paused.retain(|id| !ids.contains(id));
         self.skipped_amounts.retain(|id| !ids.contains(id));
         true
@@ -469,7 +546,7 @@ impl Journal {
         };
         // A stale Undo must not restore a running timer underneath a new one.
         let old = self.outbox[index].change.event();
-        if old.running() {
+        if old.active_timer() {
             for op in &self.outbox[index + 1..] {
                 let e = op.change.event();
                 if e.id == old.id && op.change.closes_timer() {
@@ -523,7 +600,11 @@ impl Journal {
         }
         // A delayed receipt may have been superseded in another period.
         // Publish the newer row and persist the conflict in the same save.
-        if op.change.closes_timer() && saved.as_ref().is_some_and(Event::running) {
+        if op.change.closes_timer()
+            && saved
+                .as_ref()
+                .is_some_and(|row| row.running() || row.paused && !e.paused)
+        {
             self.reject(pending_id, "SYNC_CONFLICT Timer is still running");
         } else {
             let pending = Pending::acknowledge(&mut self.outbox, pending_id)?;
@@ -538,7 +619,7 @@ impl Journal {
             let mut position = 0;
             recent.retain(|event| {
                 position += 1;
-                position <= RECENT_LIMIT || event.running()
+                position <= RECENT_LIMIT || event.active_timer()
             });
         }
         Some((id, baby))

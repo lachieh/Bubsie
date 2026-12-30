@@ -119,6 +119,7 @@ impl Unsent {
         // Keep an entry whose time was not loaded out of today's log.
         let unloaded = started_at.is_none() && !self.patch.contains_key("endedAt");
         let after = Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,

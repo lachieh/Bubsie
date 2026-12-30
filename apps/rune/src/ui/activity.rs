@@ -167,15 +167,15 @@ fn quick_action(s: &State, p: Paint, kind: Kind, events: &[Event], station: bool
     } else {
         p.tone(kind)
     };
-    let active = events.iter().any(|e| e.kind() == kind && e.running());
+    let timer = events.iter().find(|e| e.kind() == kind && e.active_timer());
     let suggested = s.suggested(kind, events);
     let variant = concise(&suggested);
-    let name = if active {
+    let name = if timer.is_some_and(Event::running) {
         running_name(kind)
     } else {
         kind.label()
     };
-    let disabled = active || !s.ready();
+    let disabled = timer.is_some() || !s.ready();
     let mut action = p
         .button(format!("log-{}", kind.key()), name)
         .w_full()
@@ -305,7 +305,7 @@ fn note(s: &State, p: Paint) -> El {
 }
 
 fn tile(s: &State, p: Paint, events: &[Event], kind: Kind) -> El {
-    let panel = if let Some(event) = events.iter().find(|e| e.kind() == kind && e.running()) {
+    let panel = if let Some(event) = events.iter().find(|e| e.kind() == kind && e.active_timer()) {
         timers::timer(s, p, event, Layout::Tile)
     } else if kind == Kind::Note && s.station_note {
         note(s, p)

@@ -3,12 +3,14 @@ mod care;
 #[cfg(any(target_os = "android", target_os = "ios", test))]
 mod controls;
 mod links;
+mod live;
 mod picker;
 #[cfg(any(test, target_os = "ios"))]
 mod shortcuts;
 mod sync;
 
 pub use amounts::{AmountDraft, Prompt};
+pub use care::TimerAction;
 pub use picker::Picker;
 
 use std::collections::{HashMap, VecDeque};
@@ -233,6 +235,9 @@ pub struct State {
     startup_wake: Option<rune::Waker>,
     requests: VecDeque<Request>,
     current: Option<Request>,
+    live: live::Live,
+    read_superseded: bool,
+    disconnected: bool,
     revision: u64,
     #[cfg(target_os = "android")]
     control_receipts: Vec<(String, bool)>,
@@ -314,6 +319,9 @@ impl Default for State {
             startup_wake: None,
             requests: VecDeque::new(),
             current: None,
+            live: Default::default(),
+            read_superseded: false,
+            disconnected: false,
             revision: 0,
             #[cfg(target_os = "android")]
             control_receipts: vec![],

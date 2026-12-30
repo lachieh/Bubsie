@@ -1,6 +1,6 @@
 use super::State;
 #[cfg(any(target_os = "android", test))]
-use crate::journal::Change;
+use super::TimerAction;
 #[cfg(any(target_os = "android", test))]
 use crate::model::Instant;
 use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
@@ -44,14 +44,7 @@ impl State {
     pub(super) fn timer(&self, events: &[Event], kind: Kind) -> Option<Event> {
         events
             .iter()
-            .find(|e| e.kind() == kind && e.running())
-            .or_else(|| {
-                events.iter().find(|e| e.kind() == kind).filter(|e| {
-                    !e.details.instant()
-                        && self.journal.paused.contains(&e.id)
-                        && !self.journal.blocked(e.id)
-                })
-            })
+            .find(|e| e.kind() == kind && e.active_timer())
             .cloned()
     }
 
@@ -204,67 +197,13 @@ impl State {
             let Some(event) = self.entry_anywhere(id) else {
                 return false;
             };
-            if self.journal.blocked(id) {
-                return false;
-            }
-            let mut details = event.details.clone();
-            let resume = op == "toggle" && !event.running();
-            if (op == "switch" || resume)
-                && self.journal.timer_conflict(event.baby_id, event.kind())
-            {
-                return false;
-            }
-            if op == "switch" {
-                let next = if side(&details) == Some(Side::Left) {
-                    Side::Right
-                } else {
-                    Side::Left
-                };
-                match &mut details {
-                    Details::Feed {
-                        feed: Feed::Breast { side },
-                        ..
-                    } => *side = Some(next),
-                    Details::Pump { side, .. } => *side = next,
-                    _ => return false,
-                }
-            }
-            if event.running() {
-                self.now = self.now.max(event.started_at + TimeDelta::milliseconds(1));
-                let mut after = event.clone();
-                after.ended_at = Some(self.now);
-                self.journal.queue(
-                    Change::Edit {
-                        before: event.clone(),
-                        after,
-                    },
-                    self.now,
-                );
-            }
-            if op == "toggle" && !resume {
-                self.journal.paused.insert(event.id);
-            } else {
-                self.journal.paused.remove(&event.id);
-            }
-            if op == "switch" || resume {
-                details.set_notes("");
-                details.set_amount(None);
-                self.journal.queue(
-                    Change::Create(Event {
-                        version: None,
-                        logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
-                        created_at: Some(self.now),
-                        id: Id::new_v4(),
-                        baby_id: event.baby_id,
-                        started_at: self.now,
-                        ended_at: None,
-                        details,
-                    }),
-                    self.now,
-                );
-            }
-            self.persist();
-            return true;
+            let action = match op {
+                "switch" => TimerAction::Switch,
+                "toggle" if event.paused => TimerAction::Resume,
+                "toggle" => TimerAction::Pause,
+                _ => TimerAction::Finish,
+            };
+            return self.change_timer(event, action);
         }
         false
     }
@@ -292,6 +231,7 @@ impl State {
         ended: Option<Instant>,
     ) -> bool {
         self.log(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,

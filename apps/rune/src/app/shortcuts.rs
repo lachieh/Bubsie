@@ -172,25 +172,9 @@ impl State {
             Some(Side::Right) => Side::Left,
             _ => return "Start a left or right breastfeed first.".into(),
         };
-        let baby_id = timer.baby_id;
-        self.queue_stop(timer);
-        self.journal.queue(
-            crate::journal::Change::Create(Event {
-                version: None,
-                logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
-                created_at: Some(self.now),
-                id: Id::new_v4(),
-                baby_id,
-                started_at: self.now,
-                ended_at: None,
-                details: Details::Feed {
-                    feed: Feed::Breast { side: Some(side) },
-                    notes: None,
-                },
-            }),
-            self.now,
-        );
-        self.persist();
+        if !self.change_timer(timer, super::TimerAction::Switch) {
+            return "That timer is no longer available.".into();
+        }
         format!("Switched to {}.", side.label())
     }
 
@@ -306,6 +290,7 @@ impl State {
             return RECONNECT.into();
         }
         if self.log(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,

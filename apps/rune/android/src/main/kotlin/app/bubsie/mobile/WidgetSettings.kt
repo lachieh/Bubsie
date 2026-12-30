@@ -73,7 +73,7 @@ class WidgetSettings : Activity() {
         val preview = Preview(this)
         fun paint() = preview.show(HomeWidgets.preview(this, widget, id, size, style), size)
         paint()
-        fun option(name: Int, hint: Int, on: Boolean, change: (Boolean) -> Unit) = LinearLayout(this).apply {
+        fun option(name: Int, hint: Int?, on: Boolean, change: (Boolean) -> Unit) = LinearLayout(this).apply {
             val toggle = Toggle(context, colors, on)
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(60)
@@ -82,7 +82,7 @@ class WidgetSettings : Activity() {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(text(getString(name), Type.STRONG, 16f, colors.text))
-                addView(text(getString(hint), Type.SMALL, 13f, colors.muted))
+                if (hint != null) addView(text(getString(hint), Type.SMALL, 13f, colors.muted))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
             addView(toggle, LinearLayout.LayoutParams(dp(48), dp(28)))
             setOnClickListener {
@@ -100,15 +100,11 @@ class WidgetSettings : Activity() {
                 }
             }
         }
-        val blobs = widget is DayStatsWidget
+        val hint = if (widget is DayStatsWidget) R.string.settings_blobs else R.string.settings_buttons
         val options = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(option(R.string.settings_backdrop, if (blobs) R.string.settings_blobs else R.string.settings_buttons, style.backdrop) {
-                style = style.copy(backdrop = it)
-            })
-            addView(option(R.string.settings_name, if (blobs) R.string.settings_name_blobs else R.string.settings_name_buttons, style.name) {
-                style = style.copy(name = it)
-            })
+            addView(option(R.string.settings_backdrop, hint, style.backdrop) { style = style.copy(backdrop = it) })
+            addView(option(R.string.settings_name, null, style.name) { style = style.copy(name = it) })
         }
         val save = Button(this).apply {
             text = getString(R.string.settings_save)

@@ -48,7 +48,8 @@ class HomeWidgetsTest {
     private val starterSizes = listOf(396 to 117, 349 to 102, 276 to 102, 203 to 102, 130 to 102, 130 to 338, 130 to 220, 203 to 220, 203 to 64, 130 to 64)
 
     private fun facts(
-        baby: String? = null, asleep: Boolean = false, pausedFeed: Boolean = false, dark: Boolean = false, now: Long = this.now,
+        baby: String? = null, asleep: Boolean = false, pausedFeed: Boolean = false, dark: Boolean = false,
+        theme: String = if (dark) "Dark" else "Light", now: Long = this.now,
     ): String {
         fun minutesAgo(minutes: Int) = now - minutes * 60_000L
         fun time(minutes: Int) = Instant.ofEpochMilli(minutesAgo(minutes)).toString()
@@ -64,7 +65,7 @@ class HomeWidgetsTest {
         fun timer(minutes: Int, seconds: Long?) = JSONObject().put("id", ID).put("started", minutesAgo(minutes))
             .put("elapsed_seconds", seconds ?: JSONObject.NULL).put("finish", "secret-scope/finish")
         return JSONObject().put("scope", "secret-scope").put("clock_offset_ms", 0).put("day", Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString())
-            .put("theme", if (dark) "Dark" else "Light").put("baby", baby ?: JSONObject.NULL).put("several", baby != null)
+            .put("theme", theme).put("baby", baby ?: JSONObject.NULL).put("several", baby != null)
             .put("stats", JSONArray(listOf(
                 stat("feed", "Fed", "18 oz", 80, 62, "4 oz · Bottle"),
                 stat("sleep", "Sleep", "5h 40m", 135, if (asleep) null else 85, if (asleep) "" else "slept 50m"),
@@ -128,8 +129,7 @@ class HomeWidgetsTest {
     private fun onMain(check: () -> Unit) = instrumentation.runOnMainSync(check)
 
     @Test fun nothingPrivateReachesALockedKeyguardOrUnknownHost() = onMain {
-        // A signed-out widget turns dark in the evening, so this family's has to as well.
-        val saved = facts(baby = "River", asleep = true, pausedFeed = true).replace("Light", "Auto")
+        val saved = facts(baby = "River", asleep = true, pausedFeed = true, theme = "Auto")
         val taps = listOf(true, false).map { answer -> listOf(logged(answer)) }
         for (widget in listOf(stats, starter)) for (size in listOf(349 to 124, 130 to 102)) for (tap in taps) {
             val home = build(widget, saved, size, taps = tap)

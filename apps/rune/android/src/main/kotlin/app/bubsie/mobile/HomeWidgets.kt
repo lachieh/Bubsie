@@ -53,9 +53,8 @@ internal class Frame(
     val baby = view.baby.takeIf { style.name }
     val top = if (baby == null) 0f else StatsLayout.NAME
 
-    /** The backdrop reaches the widget's edges, so this comes out of the content's room. The smallest widgets spare half. */
-    val padding = if (!style.backdrop) 0f
-        else (min(size.width - 130, size.height - top - 64) / 2).coerceIn(StatsLayout.GAP / 2, StatsLayout.GAP)
+    private val spare = min(size.width - SMALLEST.width, size.height - top - SMALLEST.height)
+    val padding = if (style.backdrop) (spare / 2).coerceIn(StatsLayout.GAP / 2, StatsLayout.GAP) else 0f
     val width = size.width - 2 * padding
     val height = size.height - 2 * padding
 
@@ -112,6 +111,10 @@ internal class Frame(
         if (baby == null) views.setImageViewBitmap(R.id.baby_name, null)
         else image(views, R.id.baby_name) { painter.name(baby, width, it) }
     }
+
+    private companion object {
+        val SMALLEST = SizeF(130f, 64f)
+    }
 }
 
 internal abstract class HomeWidget : AppWidgetProvider() {
@@ -154,7 +157,6 @@ internal object HomeWidgets {
 
     fun setStyle(context: Context, id: Int, view: WidgetView, style: Style) = store(context).edit {
         putBoolean("backdrop-$id", style.backdrop)
-        // Without a choice of its own, a widget starts naming babies when there is a second one.
         if (style.name == view.several) remove("name-$id") else putBoolean("name-$id", style.name)
     }
 
@@ -283,7 +285,7 @@ internal object HomeWidgets {
     }
 
     private fun outdated(context: Context, view: WidgetView) =
-        !view.current || context.store().getString("edition", null) != context.edition()
+        !view.current || context.store().getString("saved-under", null) != context.zoneAndInstall()
 
     private fun askForUpdate(context: Context, view: WidgetView) {
         val saved = context.store()

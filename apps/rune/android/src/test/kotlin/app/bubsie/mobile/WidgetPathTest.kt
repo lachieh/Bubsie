@@ -544,8 +544,8 @@ class WidgetPathTest {
         assertEquals(emptyList<String>(), HomeWidgets.store(context).all.keys.filter { "-900" in it })
     }
 
-    /** What is drawn in front of the backdrop, at a size in dp. Robolectric's screen has one pixel per dp. */
-    private fun space(type: HomeWidget, width: Int, height: Int, style: Style): Pair<Rect, Rect> {
+    // Robolectric's screen has one pixel per dp.
+    private fun backdropAndContent(type: HomeWidget, width: Int, height: Int, style: Style): Pair<Rect, Rect> {
         val view = HomeWidgets.view(context, false)
         val size = SizeF(width.toFloat(), height.toFloat())
         val frame = HomeWidgets.frame(context, view, size, style, false, WIDGET_CATEGORY_HOME_SCREEN, 1)
@@ -562,17 +562,16 @@ class WidgetPathTest {
 
     @Test fun aBackdropFillsTheWidgetAndKeepsItsContentOffTheEdges() {
         for (type in listOf(DayStatsWidget(), TimerStarterWidget())) for (name in listOf(false, true)) {
-            assertEquals(Rect() to Rect(0, 0, 349, 102), space(type, 349, 102, Style(name = name && type is TimerStarterWidget)))
+            assertEquals(Rect() to Rect(0, 0, 349, 102), backdropAndContent(type, 349, 102, Style(name = name && type is TimerStarterWidget)))
             for ((width, height) in listOf(349 to 102, 203 to 220, 160 to 102)) {
-                val (backdrop, content) = space(type, width, height, Style(backdrop = true, name = name))
+                val (backdrop, content) = backdropAndContent(type, width, height, Style(backdrop = true, name = name))
                 assertEquals(Rect(0, 0, width, height), backdrop)
                 assertTrue("$width $height $content", Rect(8, 8, width - 8, height - 8).contains(content))
             }
         }
-        val (_, buttons) = space(TimerStarterWidget(), 349, 102, Style(backdrop = true))
+        val (_, buttons) = backdropAndContent(TimerStarterWidget(), 349, 102, Style(backdrop = true))
         assertEquals(Rect(8, 8, 341, 94), buttons)
-        // The smallest widgets can only spare half.
-        assertEquals(Rect(4, 4, 126, 60), space(TimerStarterWidget(), 130, 64, Style(backdrop = true)).second)
+        assertEquals(Rect(4, 4, 126, 60), backdropAndContent(TimerStarterWidget(), 130, 64, Style(backdrop = true)).second)
     }
 
     @Test fun anOldCopyOrANewTimeZoneAsksForAnother() {

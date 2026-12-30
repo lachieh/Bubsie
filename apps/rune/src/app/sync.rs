@@ -55,7 +55,9 @@ impl State {
             return;
         }
         #[cfg(target_os = "ios")]
-        super::shortcuts::bridge::attach(wake.clone());
+        if super::shortcuts::background::attach(self, wake.clone()) {
+            return;
+        }
         let Some(vault) = Vault::system() else {
             self.startup_wake = Some(wake);
             self.warn("Bubsie couldn’t open device storage. Unlock your device and try again.");
@@ -68,6 +70,10 @@ impl State {
                 self.pending_link = Some(incoming);
             }
         }
+        self.start_engine(vault, wake);
+    }
+
+    pub(super) fn start_engine(&mut self, vault: Vault, wake: Waker) {
         let engine = Engine::new(vault, wake);
         #[cfg(target_arch = "wasm32")]
         crate::browser::listen(engine.inbox.clone());

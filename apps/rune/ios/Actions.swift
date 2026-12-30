@@ -22,34 +22,120 @@ func installShortcuts() {
         Replay.receive(text)
         if #available(iOS 17, *) { Activities.shared.receive(text) }
       } else {
-        Journal.pending.removeValue(forKey: id)?.resume(returning: text)
+        Journal.finish(id, text)
       }
     }
   }
 }
 
-@MainActor enum Journal {
-  static var pending: [UInt64: CheckedContinuation<String, Never>] = [:]
-  static var sequence: UInt64 = 0
+private struct VoiceError: LocalizedError, CustomLocalizedStringResourceConvertible {
+  let message: String
+  var errorDescription: String? { message }
+  var localizedStringResource: LocalizedStringResource { "\(message)" }
+}
 
-  static func run(_ action: String, _ value: String = "") async -> String {
+@MainActor enum Journal {
+  private struct Pending {
+    let reply: CheckedContinuation<String, Never>
+    let deadline: ContinuousClock.Instant
+    let voiceScope: String?
+  }
+
+  private struct Answer: Decodable {
+    let spoken: String
+  }
+
+  private static var pending: [UInt64: Pending] = [:]
+  private static var sequence: UInt64 = 0
+  private static let interrupted =
+    "Check Bubsie on your iPhone before retrying. The action was interrupted."
+
+  static func finish(_ id: UInt64, _ text: String) {
+    guard let request = pending.removeValue(forKey: id) else { return }
+    request.reply.resume(returning: .now < request.deadline ? text : interrupted)
+  }
+
+  private static func cancel(_ id: UInt64) {
+    guard pending[id] != nil else { return }
+    bubsie_cancel(id)
+    finish(id, interrupted)
+  }
+
+  // Rune's engine can wake us from its API worker. Only the main actor may
+  // poll or transfer the journal to a connecting window.
+  private static func pollBackground() {
+    bubsie_poll_background {
+      Task { @MainActor in Journal.pollBackground() }
+    }
+  }
+
+  private static var unlockedScope: String? {
+    guard UIApplication.shared.isProtectedDataAvailable,
+      let scope = SharedControls.commands["scope"], !scope.isEmpty
+    else { return nil }
+    return scope
+  }
+
+  static func voice(_ action: String, _ value: String = "") async throws -> String {
+    guard let scope = unlockedScope else {
+      throw VoiceError(message: "Unlock your iPhone, open Bubsie and select a baby first.")
+    }
+    let text = await request("\(scope)/\(action)", value, inBackground: true, voiceScope: scope)
+    try Task.checkCancellation()
+    guard unlockedScope == scope else {
+      throw VoiceError(message: "Check Bubsie on your iPhone before trying again.")
+    }
+    guard let answer = try? JSONDecoder().decode(Answer.self, from: Data(text.utf8)) else {
+      throw VoiceError(message: text)
+    }
+    return answer.spoken
+  }
+
+  static func run(
+    _ action: String, _ value: String = "", inBackground: Bool = false
+  ) async -> String {
+    if inBackground && !UIApplication.shared.isProtectedDataAvailable {
+      return "Unlock your iPhone to use Bubsie."
+    }
+    let command: String
+    if ["widget", "liveSwitch", "liveStop"].contains(action) {
+      command = action
+    } else {
+      command = "\(SharedControls.commands["scope"] ?? "")/\(action)"
+    }
+    return await request(command, value, inBackground: inBackground, voiceScope: nil)
+  }
+
+  private static func request(
+    _ command: String, _ value: String, inBackground: Bool, voiceScope: String?
+  ) async -> String {
     sequence += 1
     let id = sequence
-    return await withCheckedContinuation { continuation in
-      pending[id] = continuation
-      let command: String
-      if ["widget", "liveSwitch", "liveStop"].contains(action) {
-        command = action
-      } else {
-        command = "\(SharedControls.commands["scope"] ?? "")/\(action)"
+    let deadline = ContinuousClock.now + .seconds(10)
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { reply in
+        pending[id] = Pending(reply: reply, deadline: deadline, voiceScope: voiceScope)
+        guard !Task.isCancelled else { return cancel(id) }
+        if voiceScope != nil {
+          bubsie_voice(id, command, value) { id in
+            MainActor.assumeIsolated {
+              guard let request = Journal.pending[id], let scope = request.voiceScope else {
+                return false
+              }
+              return .now < request.deadline && Journal.unlockedScope == scope
+            }
+          }
+        } else {
+          bubsie_action(id, command, value)
+        }
+        if inBackground { pollBackground() }
+        Task { @MainActor in
+          try? await Task.sleep(until: deadline, clock: .continuous)
+          cancel(id)
+        }
       }
-      bubsie_action(id, command, value)
-      Task { @MainActor in
-        try? await Task.sleep(for: .seconds(10))
-        guard let waiting = pending.removeValue(forKey: id) else { return }
-        bubsie_cancel(id)
-        waiting.resume(returning: "Check Bubsie before retrying. The action timed out.")
-      }
+    } onCancel: {
+      Task { @MainActor in cancel(id) }
     }
   }
 }
@@ -69,110 +155,102 @@ enum DiaperType: String, AppEnum {
   ]
 }
 enum Question: String, AppEnum {
-  case lastFeed, lastSide, elapsed, diapers, missed
+  case lastFeed, lastSide, elapsed, diapers, missed, overnight
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Care question"
   static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
     .lastFeed: "When was the last feed", .lastSide: "Which side was last",
     .elapsed: "How long have the timers been running", .diapers: "How many diapers today",
-    .missed: "What did I miss",
+    .missed: "What did I miss", .overnight: "What happened overnight",
   ]
 }
 
 struct StartSleep: AppIntent {
   static let title: LocalizedStringResource = "Start sleep"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run("sleep")
+    let answer = try await Journal.voice("sleep")
     return .result(value: answer, dialog: "\(answer)")
   }
 }
 
 struct FinishSleep: AppIntent {
   static let title: LocalizedStringResource = "Finish sleep"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run("finishSleep")
+    let answer = try await Journal.voice("finishSleep")
     return .result(value: answer, dialog: "\(answer)")
   }
 }
 
 struct LogDiaper: AppIntent {
   static let title: LocalizedStringResource = "Log a diaper"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
-  @Parameter(title: "Diaper type") var type: DiaperType
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+  @Parameter(title: "Diaper type", requestValueDialog: "Wet, soiled, or both?") var type: DiaperType
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run("diaper", type.rawValue)
+    let answer = try await Journal.voice("diaper", type.rawValue)
     return .result(value: answer, dialog: "\(answer)")
   }
 }
 
 struct LogBottle: AppIntent {
   static let title: LocalizedStringResource = "Log a bottle"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
-  @Parameter(title: "Milliliters") var amount: Int
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+  @Parameter(title: "Milliliters", requestValueDialog: "How many milliliters?") var amount: Int
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run("bottle", String(amount))
+    let answer = try await Journal.voice("bottle", String(amount))
     return .result(value: answer, dialog: "\(answer)")
   }
 }
 
 struct StartFeed: AppIntent {
   static let title: LocalizedStringResource = "Start breastfeeding"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
-  @Parameter(title: "Side") var side: BreastSide
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+  @Parameter(title: "Side", requestValueDialog: "Left or right?") var side: BreastSide
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run("breast", side.rawValue)
+    let answer = try await Journal.voice("breast", side.rawValue)
     return .result(value: answer, dialog: "\(answer)")
   }
 }
 
 struct SwitchSide: AppIntent {
   static let title: LocalizedStringResource = "Switch sides"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run("switch")
+    let answer = try await Journal.voice("switch")
     return .result(value: answer, dialog: "\(answer)")
   }
 }
 
 struct StartPump: AppIntent {
   static let title: LocalizedStringResource = "Start pumping"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run("pump")
+    let answer = try await Journal.voice("pump")
     return .result(value: answer, dialog: "\(answer)")
   }
 }
 
 struct LogPump: AppIntent {
   static let title: LocalizedStringResource = "Log pumped milk"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
-  @Parameter(title: "Milliliters") var amount: Int
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+  @Parameter(title: "Milliliters", requestValueDialog: "How many milliliters?") var amount: Int
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run("milk", String(amount))
+    let answer = try await Journal.voice("milk", String(amount))
     return .result(value: answer, dialog: "\(answer)")
   }
 }
 
 struct AskCare: AppIntent {
   static let title: LocalizedStringResource = "Ask about care"
-  static let openAppWhenRun = true
-  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
-  @Parameter(title: "Question") var question: Question
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+  @Parameter(title: "Question", requestValueDialog: "What would you like to know about care?")
+  var question: Question
   func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-    let answer = await Journal.run(question.rawValue, TimeZone.current.identifier)
+    let answer = try await Journal.voice(question.rawValue, TimeZone.current.identifier)
     return .result(value: answer, dialog: "\(answer)")
   }
 }
@@ -185,13 +263,20 @@ struct Shortcuts: AppShortcutsProvider {
       intent: FinishSleep(), phrases: ["Finish sleep in \(.applicationName)"],
       shortTitle: "Finish sleep", systemImageName: "sunrise.fill")
     AppShortcut(
-      intent: LogDiaper(), phrases: ["Log a diaper in \(.applicationName)"],
+      intent: LogDiaper(),
+      phrases: [
+        "Log a diaper in \(.applicationName)", "Log a \(\.$type) diaper in \(.applicationName)",
+      ],
       shortTitle: "Log a diaper", systemImageName: "drop.fill")
     AppShortcut(
       intent: LogBottle(), phrases: ["Log a bottle in \(.applicationName)"],
       shortTitle: "Log a bottle", systemImageName: "waterbottle.fill")
     AppShortcut(
-      intent: StartFeed(), phrases: ["Start breastfeeding in \(.applicationName)"],
+      intent: StartFeed(),
+      phrases: [
+        "Start breastfeeding in \(.applicationName)",
+        "Start breastfeeding on the \(\.$side) in \(.applicationName)",
+      ],
       shortTitle: "Start breastfeeding", systemImageName: "heart.fill")
     AppShortcut(
       intent: SwitchSide(), phrases: ["Switch sides in \(.applicationName)"],
@@ -203,7 +288,10 @@ struct Shortcuts: AppShortcutsProvider {
       intent: LogPump(), phrases: ["Log pumped milk in \(.applicationName)"],
       shortTitle: "Log pumped milk", systemImageName: "drop.fill")
     AppShortcut(
-      intent: AskCare(), phrases: ["\(\.$question) in \(.applicationName)"],
+      intent: AskCare(),
+      phrases: [
+        "\(\.$question) in \(.applicationName)", "Ask \(.applicationName) \(\.$question)",
+      ],
       shortTitle: "Ask about care", systemImageName: "questionmark.circle")
   }
 }

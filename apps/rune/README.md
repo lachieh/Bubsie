@@ -338,7 +338,9 @@ pnpm rune:ios --target device --release --ipa --build-number 2 \
 Sign in, select a baby and let recent logs load. Say “Start sleep in Bubsie”
 or open Shortcuts → Bubsie to log diapers, bottles or pumped milk, start
 breastfeeding or pumping, switch sides, finish sleep or ask about care.
-Actions open Bubsie and require authentication. Amounts are in milliliters.
+These actions can run in the background on an unlocked iPhone. Amounts are
+in milliliters. For spoken answers, named shortcuts, Personal Requests and
+physical testing, see [Siri on HomePod](ios/HomePod.md).
 
 On iOS 17 or later, allow Live Activities to see running timers on the Lock
 Screen or hold the Dynamic Island to stop a timer or switch nursing sides.

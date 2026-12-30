@@ -1,6 +1,8 @@
 use super::{Details, Event, Id, Kind, Side, State};
 use crate::assistant::{Data, Feed, Log, Query, Timer};
 
+pub(super) mod background;
+
 // Missing server timers in a restored journal are not evidence that they ended.
 #[derive(PartialEq, Eq)]
 pub(super) enum TimerGap {
@@ -21,12 +23,17 @@ fn breast(event: &Event) -> Option<Side> {
     }
 }
 
-fn answer(state: &State, question: &str, zone: &str, offline: bool) -> String {
+fn answer(
+    state: &State,
+    question: &str,
+    zone: &str,
+    offline: bool,
+) -> Result<String, &'static str> {
     let Some(profile) = &state.journal.profile else {
-        return "Open Bubsie and select a baby.".into();
+        return Err("Open Bubsie and select a baby.");
     };
     let Ok(zone) = zone.parse() else {
-        return "Bubsie couldn’t read your time zone.".into();
+        return Err("Bubsie couldn’t read your time zone.");
     };
     let incomplete = question == "elapsed" && (offline || state.selected_timer_gap().is_some());
     let mut entries = state.events();
@@ -48,11 +55,12 @@ fn answer(state: &State, question: &str, zone: &str, offline: bool) -> String {
         "lastSide" => Query::LastSide,
         "diapers" => Query::DiapersToday,
         "missed" => Query::SinceLastEntry,
+        "overnight" => Query::Overnight,
         "elapsed" => {
             let mut active = Vec::new();
             for kind in [Timer::Feed, Timer::Sleep, Timer::Pump] {
                 let Ok(answer) = ask(Query::Timer { kind }) else {
-                    return unavailable.into();
+                    return Err(unavailable);
                 };
                 if matches!(answer.data, Data::Timer { .. }) {
                     active.push(answer.spoken);
@@ -61,15 +69,17 @@ fn answer(state: &State, question: &str, zone: &str, offline: bool) -> String {
             if incomplete {
                 active.push(RECONNECT.into());
             }
-            return if active.is_empty() {
+            return Ok(if active.is_empty() {
                 "No timers running.".into()
             } else {
                 active.join(" ")
-            };
+            });
         }
-        _ => return "Unknown action.".into(),
+        _ => return Err("Unknown action."),
     };
-    ask(query).map_or_else(|_| unavailable.into(), |answer| answer.spoken)
+    ask(query)
+        .map(|answer| answer.spoken)
+        .map_err(|_| unavailable)
 }
 
 impl State {
@@ -244,6 +254,16 @@ impl State {
         if action == "stop" || (action == "switch" && !value.is_empty()) {
             return self.control_timer(action, value, offline);
         }
+        self.selected_shortcut(action, value, offline, None)
+    }
+
+    fn selected_shortcut(
+        &mut self,
+        action: &str,
+        value: &str,
+        offline: bool,
+        reject_repeats_since: Option<crate::model::Instant>,
+    ) -> String {
         let Some(baby_id) = self.journal.selected.filter(|_| self.ready()) else {
             return "Open Bubsie and select a baby with recent logs.".into();
         };
@@ -298,10 +318,21 @@ impl State {
                     notes: None,
                 }
             }
-            _ => return answer(self, action, value, offline),
+            _ => return answer(self, action, value, offline).unwrap_or_else(String::from),
         };
         let kind = details.kind();
         let instant = matches!(action, "milk" | "bottle" | "diaper");
+        if instant
+            && let Some(since) = reject_repeats_since
+            && self.events().iter().any(|event| {
+                event.details == details
+                    && event.logged_by_id == self.owner.as_ref().map(|owner| owner.user)
+                    && event.started_at >= since
+                    && event.effective_end() == Some(event.started_at)
+            })
+        {
+            return "Check the recent entry in Bubsie before repeating this action.".into();
+        }
         if !instant && (offline || self.selected_timer_gap().is_some()) {
             return RECONNECT.into();
         }
@@ -336,7 +367,9 @@ pub(super) mod bridge {
     };
     type Callback = extern "C" fn(u64, *const c_char);
     static CALLBACK: OnceLock<Callback> = OnceLock::new();
-    static WAKE: OnceLock<rune::Waker> = OnceLock::new();
+    pub(super) static WAKE: OnceLock<rune::Waker> = OnceLock::new();
+    mod voice;
+
     #[derive(PartialEq)]
     enum ProfileRead {
         Pending,
@@ -362,11 +395,12 @@ pub(super) mod bridge {
         selected: Option<Id>,
         binding: Option<Binding>,
         profile: ProfileRead,
+        voice: Option<voice::Request>,
         #[cfg(test)]
         thread: std::thread::ThreadId,
     }
     static REQUESTS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
-    static REPLIES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+    static REPLIES: Mutex<Vec<(Command, String)>> = Mutex::new(Vec::new());
     const EMPTY: &str = r#"{"edited":[],"kinds":[],"preserve":[],"timers":[]}"#;
     static LAST: Mutex<(u64, String)> = Mutex::new((0, String::new()));
     #[unsafe(no_mangle)]
@@ -383,6 +417,24 @@ pub(super) mod bridge {
     }
     #[unsafe(no_mangle)]
     unsafe extern "C" fn bubsie_action(id: u64, action: *const c_char, value: *const c_char) {
+        unsafe { enqueue(id, action, value, None) }
+    }
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn bubsie_voice(
+        id: u64,
+        action: *const c_char,
+        value: *const c_char,
+        allowed: extern "C" fn(u64) -> bool,
+    ) {
+        unsafe { enqueue(id, action, value, Some(voice::Request::new(allowed))) }
+    }
+
+    unsafe fn enqueue(
+        id: u64,
+        action: *const c_char,
+        value: *const c_char,
+        voice: Option<voice::Request>,
+    ) {
         // Swift lends both null-terminated strings for the duration of this call.
         let copy = |p| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
         let action = copy(action);
@@ -400,6 +452,7 @@ pub(super) mod bridge {
             selected: None,
             binding: None,
             profile: ProfileRead::Pending,
+            voice,
             #[cfg(test)]
             thread: std::thread::current().id(),
         });
@@ -408,44 +461,45 @@ pub(super) mod bridge {
         }
     }
     #[unsafe(no_mangle)]
-    extern "C" fn bubsie_cancel(id: u64) {
+    pub(in crate::app) extern "C" fn bubsie_cancel(id: u64) {
         REQUESTS.lock().unwrap().retain(|command| command.id != id);
+        REPLIES
+            .lock()
+            .unwrap()
+            .retain(|(command, _)| command.id != id);
     }
-    #[cfg(target_os = "ios")]
-    pub fn attach(wake: rune::Waker) {
-        let _ = WAKE.set(wake);
+
+    fn reject_commands(send: Callback, message: &CStr) {
+        let commands = std::mem::take(&mut *REQUESTS.lock().unwrap());
+        let replies = std::mem::take(&mut *REPLIES.lock().unwrap());
+        for command in commands
+            .into_iter()
+            .chain(replies.into_iter().map(|r| r.0))
+            .filter(|c| c.id != 0)
+        {
+            send(command.id, message.as_ptr());
+        }
     }
     #[cfg(all(target_os = "ios", not(test)))]
     pub fn membership_changed(s: &State) {
-        let Some(send) = CALLBACK.get() else { return };
-        let commands = std::mem::take(&mut *REQUESTS.lock().unwrap());
-        let replies = std::mem::take(&mut *REPLIES.lock().unwrap());
-        for id in commands
-            .into_iter()
-            .map(|c| c.id)
-            .chain(replies.into_iter().map(|r| r.0))
-        {
-            send(
-                id,
-                c"Family profiles changed. Check Bubsie and try again.".as_ptr(),
-            );
-        }
+        let Some(&send) = CALLBACK.get() else { return };
+        reject_commands(
+            send,
+            c"Family profiles changed. Check Bubsie before trying again.",
+        );
         let snapshot = activity_snapshot(s);
         *LAST.lock().unwrap() = (s.revision, snapshot.clone());
         send(0, CString::new(snapshot).unwrap().as_ptr());
     }
     pub fn reject_pending() {
-        if let Some(send) = CALLBACK.get() {
+        if let Some(&send) = CALLBACK.get() {
             let mut last = LAST.lock().unwrap();
             if last.1 != EMPTY {
                 last.1 = EMPTY.into();
                 send(0, CString::new(EMPTY).unwrap().as_ptr());
             }
             drop(last);
-            let pending = std::mem::take(&mut *REQUESTS.lock().unwrap());
-            for command in pending.into_iter().filter(|c| c.id != 0) {
-                send(command.id, c"Open Bubsie and retry startup first.".as_ptr());
-            }
+            reject_commands(send, c"Open Bubsie and retry startup first.");
         }
     }
     #[cfg(test)]
@@ -474,6 +528,18 @@ pub(super) mod bridge {
         let action = CString::new(action).unwrap();
         let value = CString::new(value).unwrap();
         unsafe { bubsie_action(id, action.as_ptr(), value.as_ptr()) };
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn submit_voice(
+        id: u64,
+        action: &str,
+        value: &str,
+        allowed: extern "C" fn(u64) -> bool,
+    ) {
+        let action = CString::new(action).unwrap();
+        let value = CString::new(value).unwrap();
+        unsafe { bubsie_voice(id, action.as_ptr(), value.as_ptr(), allowed) };
     }
 
     #[cfg(test)]
@@ -652,6 +718,9 @@ pub(super) mod bridge {
             {
                 return "Check the selected child in Bubsie and try again.".into();
             }
+            if let Some(voice) = &self.voice {
+                return voice.execute(self, s);
+            }
             if self.profile == ProfileRead::Confirmed {
                 return s.shortcut(&self.action, &self.value);
             }
@@ -724,11 +793,15 @@ pub(super) mod bridge {
                     ProfileRead::Rejected
                 };
             }),
-            Request::Recent(id) if !error.is_outage() => update_reads(|command| {
+            Request::Recent(id) => update_reads(|command| {
                 if command.selected == Some(*id)
                     || command.binding.as_ref().is_some_and(|b| b.target == *id)
                 {
-                    command.profile = ProfileRead::Rejected;
+                    if !error.is_outage() {
+                        command.profile = ProfileRead::Rejected;
+                    } else if let Some(voice) = &mut command.voice {
+                        voice.recent_unavailable = true;
+                    }
                 }
             }),
             _ => {}
@@ -754,6 +827,9 @@ pub(super) mod bridge {
                 if !command.refresh_started && s.owner.is_some() {
                     command.selected = s.journal.selected;
                     command.binding = command.binding(s);
+                    if let Some(voice) = &mut command.voice {
+                        voice.bind(s, &command.action);
+                    }
                     command.refresh_started = true;
                     s.refresh();
                 }
@@ -850,18 +926,20 @@ pub(super) mod bridge {
             if s.revision == revision {
                 send(id, CString::new(result).unwrap().as_ptr());
             } else {
-                REPLIES.lock().unwrap().push((id, result));
+                REPLIES.lock().unwrap().push((command, result));
             }
         }
         if !s.saving {
-            for (id, result) in REPLIES.lock().unwrap().drain(..) {
+            for (command, result) in std::mem::take(&mut *REPLIES.lock().unwrap()) {
                 let message = CString::new(if s.unsaved {
                     "Couldn’t save. Check Bubsie.".into()
+                } else if command.voice.is_some() && command.binding != command.binding(s) {
+                    "The selection changed. Check Bubsie before trying again.".into()
                 } else {
                     result
                 })
                 .unwrap();
-                send(id, message.as_ptr());
+                send(command.id, message.as_ptr());
             }
         }
         let mut last = LAST.lock().unwrap();

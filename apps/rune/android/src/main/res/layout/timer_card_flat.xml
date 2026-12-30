@@ -6,7 +6,7 @@
         android:paddingVertical="6dp" android:paddingLeft="10dp" android:paddingRight="6dp">
         <ImageView android:id="@+id/icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginRight="6dp" android:visibility="gone"/>
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginRight="6dp" android:orientation="vertical">
-            <FrameLayout android:layout_width="match_parent" android:layout_height="28dp">
+            <FrameLayout android:id="@+id/clock_area" android:layout_width="match_parent" android:layout_height="28dp">
                 <Chronometer android:id="@+id/clock" style="@style/WidgetClock" android:gravity="left|center_vertical" android:autoSizeMaxTextSize="24sp"/>
                 <ImageView android:id="@+id/logged" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="left|center_vertical"/>
             </FrameLayout>

@@ -47,15 +47,13 @@ internal class Look(val now: Palette, val night: Palette?) {
 internal data class Style(val backdrop: Boolean = false, val name: Boolean = false)
 
 internal class Frame(
-    val context: Context, val view: WidgetView, val look: Look, size: SizeF, val style: Style,
+    val context: Context, widget: HomeWidget, val view: WidgetView, val look: Look, size: SizeF, val style: Style,
     val hidden: Boolean, val tap: PendingIntent, val copies: Int,
 ) {
     val baby = view.baby.takeIf { style.name }
     val top = if (baby == null) 0f else StatsLayout.NAME
 
-    private val narrowest = TimerLayout.narrowestRow(context.resources.configuration.fontScale)
-    private val spare = min(size.width - narrowest, size.height - top - TimerLayout.SHORTEST)
-    val padding = if (style.backdrop) (spare / 2).coerceIn(0f, StatsLayout.GAP) else 0f
+    val padding = if (style.backdrop) widget.padding(context, view, SizeF(size.width, size.height - top)) else 0f
     val width = size.width - 2 * padding
     val height = size.height - 2 * padding
 
@@ -76,8 +74,13 @@ internal class Frame(
      * Cells that share [box] equally. The launcher divides the space it really has,
      * so gaps and edges stay exact when that is less than it reported.
      */
-    fun group(row: Boolean, box: Box, cells: List<RemoteViews>): RemoteViews {
-        val group = RemoteViews(context.packageName, if (row) R.layout.widget_row else R.layout.widget_column)
+    fun group(row: Boolean, box: Box, cells: List<RemoteViews>, gap: Float = StatsLayout.GAP): RemoteViews {
+        val layout = when {
+            !row -> R.layout.widget_column
+            gap < StatsLayout.GAP -> R.layout.widget_row_close
+            else -> R.layout.widget_row
+        }
+        val group = RemoteViews(context.packageName, layout)
         place(group, R.id.group, box)
         cells.forEach { group.addView(R.id.group, it) }
         return group
@@ -117,6 +120,8 @@ internal class Frame(
 internal abstract class HomeWidget : AppWidgetProvider() {
     abstract val usual: SizeF
     abstract fun build(frame: Frame, id: Int): RemoteViews
+    abstract fun padding(context: Context, view: WidgetView, space: SizeF): Float
+    protected val paddings = generateSequence(StatsLayout.GAP) { it - .5f }.takeWhile { it >= 0 }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = HomeWidgets.redraw(context)
 
@@ -226,7 +231,7 @@ internal object HomeWidgets {
 
     fun preview(context: Context, widget: HomeWidget, id: Int, size: SizeF, style: Style): RemoteViews {
         val view = view(context, context.locked())
-        return widget.build(frame(context, view, size, style, context.locked(), WIDGET_CATEGORY_HOME_SCREEN, 1), id)
+        return widget.build(frame(context, widget, view, size, style, context.locked(), WIDGET_CATEGORY_HOME_SCREEN, 1), id)
     }
 
     /** Launchers can lay out fewer pixels than they report. The Pixel launcher's rows are 5% shorter. */
@@ -237,7 +242,7 @@ internal object HomeWidgets {
         val view = view(context, !WidgetPolicy.showDetails(category, locked))
         val sizes = sizes(options).ifEmpty { listOf(widget.usual) }
         val style = style(context, id, view)
-        fun build(size: SizeF, copies: Int) = widget.build(frame(context, view, size, style, locked, category, copies), id)
+        fun build(size: SizeF, copies: Int) = widget.build(frame(context, widget, view, size, style, locked, category, copies), id)
         // Android 12 picks by the view's real size, not the reported one.
         if (Build.VERSION.SDK_INT >= 31) {
             val copies = sizes.size + 2
@@ -253,7 +258,7 @@ internal object HomeWidgets {
     }
 
     fun frame(
-        context: Context, view: WidgetView, size: SizeF, style: Style, locked: Boolean, category: Int, copies: Int,
+        context: Context, widget: HomeWidget, view: WidgetView, size: SizeF, style: Style, locked: Boolean, category: Int, copies: Int,
     ): Frame {
         val hidden = !WidgetPolicy.showDetails(category, locked)
         val recover = locked && category == WIDGET_CATEGORY_HOME_SCREEN && context.store().getString("snapshot", "{}") != "{}"
@@ -263,7 +268,7 @@ internal object HomeWidgets {
         } else {
             open(context)
         }
-        return Frame(context, view, Look.of(context, view), size, style, hidden, tap, copies)
+        return Frame(context, widget, view, Look.of(context, view), size, style, hidden, tap, copies)
     }
 
     fun open(context: Context): PendingIntent = PendingIntent.getActivity(

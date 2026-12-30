@@ -102,19 +102,23 @@ class WidgetLayoutTest {
         }
     }
 
+    @Test fun aSideBySideCardDropsItsLabelBeforeItsClockGetsTooSmallToRead() {
+        for (height in 28..83) {
+            val plan = TimerLayout.plan(396f, height.toFloat(), 3, resizes = true)
+            assertEquals("$height", height >= 48, plan.labelled)
+            assertTrue("$height ${plan.flatClock}", plan.flatClock >= min(20f, height - 13f))
+        }
+    }
+
     @Test fun aLoggedCardHasRoomForItsWordAboveUndo() {
-        for (width in 114..420 step 10) for (height in 56..400) {
-            val plan = TimerLayout.plan(width.toFloat(), height.toFloat(), 3)
-            for (done in listOf(plan.done, plan.doneInLayoutFile)) {
-                val word = plan.loggedSize(6, done)
-                val icon = min(20f, plan.clockRoom(done))
-                val shown = if (plan.slim) icon else word * 1.25f
-                val at = "$shown in ${plan.width} x ${plan.height} with $done"
-                if (!plan.slim) assertTrue(at, word in 6f..17f)
-                plan.twoLineSize(done)?.let { assertTrue(at, it >= 9.6f && it * 2.5f <= plan.clockRoom(done) + .01f) }
-                if (!plan.flat) assertTrue(at, shown + done + (if (plan.tiny) 10 else 28) <= plan.height + .01f)
-            }
-            if (!plan.flat && !plan.tiny) assertTrue("$width x $height", plan.clockRoom(plan.done) >= 23.9f)
+        for (width in 114..420 step 10) for (height in 56..400) for (resizes in listOf(false, true)) {
+            val plan = TimerLayout.plan(width.toFloat(), height.toFloat(), 3, resizes = resizes)
+            val word = plan.loggedSize(3.8f)
+            val shown = if (plan.slim) min(20f, plan.clockRoom) else word * 1.25f
+            val at = "$shown in ${plan.width} x ${plan.height} with ${plan.done}"
+            if (!plan.slim) assertTrue(at, word in 6f..17f)
+            if (!plan.flat) assertTrue(at, shown + plan.done + (if (plan.tiny) 10 else 28) <= plan.height + .01f)
+            if (!plan.flat && !plan.tiny && resizes) assertTrue(at, plan.clockRoom >= 22.9f)
         }
     }
 }

@@ -26,6 +26,7 @@ internal object StatsLayout {
     const val NAME = 22f
     const val DOT = 6f
     const val DOT_GAP = 4f
+    const val READABLE_BLOB = 40f
     private const val MIN_WIDTH = 72f
     private const val MIN_HEIGHT = 54f
     private const val TALLEST = 7 / 8f

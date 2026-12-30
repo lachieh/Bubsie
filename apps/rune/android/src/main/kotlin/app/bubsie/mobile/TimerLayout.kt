@@ -1,5 +1,6 @@
 package app.bubsie.mobile
 
+import android.os.Build
 import kotlin.math.max
 import kotlin.math.min
 
@@ -11,66 +12,95 @@ internal class Box(val left: Float, val top: Float, val width: Float, val height
 internal object TimerLayout {
     const val GAP = 8f
     const val TOUCH = 44f
-    const val SHORTEST = 64f
     const val SMALLEST_CLOCK = 8f
-    private const val HOUR_CLOCK_EMS = 3.35f
+    private const val STACKED_FROM = 84f
+    private const val FLAT_FROM = 120f
+    private const val WORDS_FROM = 56f
+    private const val LABELLED_FROM = 48f
+    private const val READABLE_CLOCK = 20f
+    private const val TALLEST_FLAT_CLOCK = 28f
+    private const val STATE_WORD = 48f
+    private const val ROUNDING = 1f
 
-    fun narrowestRow(fontScale: Float) = 3 * (HOUR_CLOCK_EMS * SMALLEST_CLOCK * fontScale + 10) + 2 * GAP
-
-    class Plan(val row: Boolean, val width: Float, val height: Float, val buttons: List<Box>) {
-        val flat = height < 84 && width >= 120
-        val tiny = !flat && height < 84
-        val named = width >= 84
-        val slim = width < 56
-        val icons = slim || flat && width < 180
-        val full = !flat && width >= 100 && height >= 96
-        val wide = flat && width >= 180
+    class Plan(
+        val row: Boolean, val gap: Float, val width: Float, val height: Float, val buttons: List<Box>,
+        private val unpadded: Box, private val resizes: Boolean,
+    ) {
+        val flat = unpadded.height < STACKED_FROM && unpadded.width >= FLAT_FROM
+        val tiny = !flat && unpadded.height < STACKED_FROM
+        val compact = !flat && height < STACKED_FROM
+        val labelled = !tiny && unpadded.height >= LABELLED_FROM
+        val named = unpadded.width >= 84
+        val slim = unpadded.width < WORDS_FROM
+        val wide = flat && unpadded.width >= 180
+        val icons = slim || flat && !wide
+        val full = !flat && unpadded.width >= 100 && unpadded.height >= 96
         val iconSize = when {
             flat -> 24f
             tiny -> 22f
-            width < 84 -> 26f
+            !named -> 26f
             full && height < 112 -> 28f
             else -> 32f
         }
-        val nameSize = if (width < 84 || tiny) 13f else 16f
+        val nameSize = if (!named || tiny) 13f else 16f
         val largestDigits = when {
-            tiny -> 20
+            compact -> 20
             flat -> 24
             height < 112 -> 22
             else -> 30
         }
 
         val stateRoom get() = if (flat) width - if (wide) 124 else 66 else width - 10
-        val clockPadding get() = if (flat || slim) 0f else 6f
-        val doneInLayoutFile get() = if (tiny) 30f else 42f
-        val done get() = if (tiny) max(doneInLayoutFile, (height - 10) * .46f) else min(doneInLayoutFile, height - 52)
-        fun clockRoom(done: Float) = max(10f, height - if (flat) 10f else done + if (tiny) 10 else 28)
-        fun twoLineSize(done: Float) = min(12f, clockRoom(done) / 2.5f).takeIf { !tiny && it >= 9.6f }
-        fun loggedSize(length: Int, done: Float): Float {
-            val wide = (if (flat) stateRoom else width - 22) / (length * .62f)
-            return min(min(largestDigits.toFloat(), 17f), min(wide, clockRoom(done) / 1.25f))
+        val clockPadding get() = if (flat || slim) 0f else max(0f, 6 - (unpadded.width - width))
+        private val clockWidth get() = if (flat) stateRoom else width - 10 - 2 * clockPadding
+        val done get() = when {
+            compact -> if (tiny && resizes) max(30f, (height - 10) * .46f) else 30f
+            else -> if (resizes) min(42f, height - 52) else 42f
         }
+        private val besideClock get() = when {
+            flat -> 12f + if (labelled) 15 else 0
+            tiny -> 10 + done
+            compact -> 10 + 16 + done
+            else -> 12 + 16 + done
+        }
+        private val aboveDone get() = height - besideClock - ROUNDING
+        val clockRoom get() = max(10f, aboveDone)
+        val flatClock get() = if (resizes) min(TALLEST_FLAT_CLOCK, clockRoom) else TALLEST_FLAT_CLOCK
+        fun twoLineSize(ems: Float) = min(min(12f, clockRoom / 2.5f), (clockWidth - 2) / ems).takeIf { !tiny && it >= READABLE_CLOCK / 2.5f }
+        fun loggedSize(ems: Float) = min(min(largestDigits.toFloat(), 17f), min((clockWidth - 2) / ems, clockRoom / 1.25f))
+
+        fun keepsWhatFits(roomier: Plan, clocks: List<Float>) =
+            aboveDone >= min(roomier.aboveDone, if (flat && !resizes) TALLEST_FLAT_CLOCK else READABLE_CLOCK) &&
+                (!flat || stateRoom >= min(roomier.stateRoom, STATE_WORD)) &&
+                clocks.none { it - ROUNDING < roomier.clockWidth && it + ROUNDING > clockWidth }
     }
 
-    fun plan(width: Float, height: Float, total: Int, top: Float = 0f): Plan {
+    fun plan(
+        width: Float, height: Float, total: Int, top: Float = 0f, padding: Float = 0f, resizes: Boolean = Build.VERSION.SDK_INT >= 31,
+    ): Plan {
+        val (wholeWidth, wholeHeight) = width + 2 * padding to height + 2 * padding
         val gaps = GAP * (total - 1)
-        val rowWidth = (width - gaps) / total
-        val columnHeight = (height - gaps) / total
-        val rowScore = min(min(rowWidth / 100, height / 90), 1f)
-        val columnScore = if (columnHeight < 50) 0f else min(min(width / 100, columnHeight / 90), 1f)
+        val rowScore = min(min((wholeWidth - gaps) / total / 100, wholeHeight / 90), 1f)
+        val columnHeight = (wholeHeight - gaps) / total
+        val columnScore = if (columnHeight < 50) 0f else min(min(wholeWidth / 100, columnHeight / 90), 1f)
         val row = rowScore >= columnScore
-        val buttonWidth = if (row) rowWidth else min(width, 220f)
-        val buttonHeight = min(132f, if (row) height else columnHeight)
-        val usedWidth = if (row) buttonWidth * total + gaps else buttonWidth
-        val usedHeight = if (row) buttonHeight else buttonHeight * total + gaps
+        fun card(width: Float, height: Float, gaps: Float) =
+            if (row) Box(0f, 0f, (width - gaps) / total, min(132f, height))
+            else Box(0f, 0f, min(width, 220f), min(132f, (height - gaps) / total))
+        val unpadded = card(wholeWidth, wholeHeight, gaps)
+        val gap = if (padding > 0 && unpadded.width < WORDS_FROM) GAP / 2 else GAP
+        val usedGaps = gap * (total - 1)
+        val card = card(width, height, usedGaps)
+        val usedWidth = if (row) card.width * total + usedGaps else card.width
+        val usedHeight = if (row) card.height else card.height * total + usedGaps
         val left = (width - usedWidth) / 2
         val first = top + (height - usedHeight) / 2
-        return Plan(row, buttonWidth, buttonHeight, List(total) { i ->
+        return Plan(row, gap, card.width, card.height, List(total) { i ->
             Box(
-                left + if (row) i * (buttonWidth + GAP) else 0f,
-                first + if (row) 0f else i * (buttonHeight + GAP),
-                buttonWidth, buttonHeight,
+                left + if (row) i * (card.width + gap) else 0f,
+                first + if (row) 0f else i * (card.height + gap),
+                card.width, card.height,
             )
-        })
+        }, unpadded, resizes)
     }
 }

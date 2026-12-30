@@ -28,6 +28,20 @@ internal class DayStatsWidget : HomeWidget() {
         if (!still) Handler(Looper.getMainLooper()).postDelayed({ HomeWidgets.refreshSoon(context) }, 500)
     }
 
+    override fun padding(context: Context, view: WidgetView, space: SizeF): Float {
+        val texts = view.stats.map { it.text }
+        val painter = WidgetPainter(context, WidgetCore.design, 1f)
+        fun plan(padding: Float) = StatsLayout.plan(space.width - 2 * padding, space.height - 2 * padding, texts.size)
+        fun saysWhen(plan: StatsLayout.Plan) = StatsLayout.fit(texts, plan.width, plan.height, WidgetCore.design.shapes, painter).lines > 0
+        fun Sequence<Float>.prefer(test: (Float) -> Boolean) = filter(test).ifEmpty { this }
+        return paddings
+            .prefer { plan(it).height >= min(plan(0f).height, StatsLayout.READABLE_BLOB) }
+            .prefer { plan(it).count == plan(0f).count }
+            .prefer { it >= 3 }
+            .prefer { saysWhen(plan(it)) }
+            .first()
+    }
+
     override fun build(frame: Frame, id: Int): RemoteViews {
         val page = HomeWidgets.page(frame.context, id)
         return build(frame, id, page, if (moving == id) page - 1 else page)

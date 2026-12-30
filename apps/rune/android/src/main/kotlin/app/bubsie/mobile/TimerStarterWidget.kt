@@ -3,9 +3,12 @@ package app.bubsie.mobile
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.text.TextPaint
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.util.SizeF
@@ -30,13 +33,38 @@ internal class TimerStarterWidget : HomeWidget() {
         if (intent.action == TAP) intent.data?.let { tap(context, it) } else super.onReceive(context, intent)
     }
 
+    override fun padding(context: Context, view: WidgetView, space: SizeF): Float {
+        fun plan(padding: Float) =
+            TimerLayout.plan(space.width - 2 * padding, space.height - 2 * padding, view.actions.size, padding = padding)
+        val unpadded = plan(0f)
+        val clocks = clockWidths(context)
+        return paddings.find { plan(it).keepsWhatFits(unpadded, clocks) } ?: 0f
+    }
+
+    // Android puts digits on whole pixels and thickens them for Bold text, so a clock can be wider than its font says.
+    private fun clockWidths(context: Context): List<Float> {
+        val metrics = context.resources.displayMetrics
+        val paint = TextPaint().apply {
+            typeface = Typeface.SANS_SERIF
+            if (Build.VERSION.SDK_INT >= 31) {
+                val bolder = context.resources.configuration.fontWeightAdjustment
+                if (bolder != Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) {
+                    typeface = Typeface.create(typeface, (typeface.weight + bolder).coerceIn(1, 1000), false)
+                }
+            }
+            fontFeatureSettings = "tnum"
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TimerLayout.SMALLEST_CLOCK, metrics).roundToInt().toFloat()
+        }
+        return listOf(0L, 3_600, 36_000).map { paint.measureText(DateUtils.formatElapsedTime(it)) / metrics.density }
+    }
+
     override fun build(frame: Frame, id: Int) = build(frame, taps(frame.context))
 
     fun build(frame: Frame, taps: List<Tap>): RemoteViews {
         val now = HomeWidgets.clock()
         val views = RemoteViews(frame.context.packageName, R.layout.timer_starter)
         val actions = frame.view.actions
-        val plan = TimerLayout.plan(frame.width, frame.height - frame.top, actions.size, frame.top)
+        val plan = TimerLayout.plan(frame.width, frame.height - frame.top, actions.size, frame.top, frame.padding)
         val (first, last) = plan.buttons.first() to plan.buttons.last()
         val space = Box(first.left, first.top, last.right - first.left, last.bottom - first.top)
         val painter = frame.painter()
@@ -47,7 +75,7 @@ internal class TimerStarterWidget : HomeWidget() {
             if (face == Face.Ready) ready(frame, action, plan, painter) else card(frame, action, face, plan, painter, now)
         }
         views.removeAllViews(R.id.buttons)
-        views.addView(R.id.buttons, frame.group(plan.row, space, cells))
+        views.addView(R.id.buttons, frame.group(plan.row, space, cells, plan.gap))
         return views
     }
 
@@ -87,7 +115,7 @@ internal class TimerStarterWidget : HomeWidget() {
         val layout = when {
             plan.wide -> R.layout.timer_card_wide
             plan.flat -> R.layout.timer_card_flat
-            plan.tiny -> R.layout.timer_card_tiny
+            plan.compact -> R.layout.timer_card_tiny
             plan.largestDigits == 22 -> R.layout.timer_card_short
             else -> R.layout.timer_card
         }
@@ -106,10 +134,13 @@ internal class TimerStarterWidget : HomeWidget() {
         }
         val state = states.first()
         card.setContentDescription(R.id.card, if (face is Face.Running && !back) state else "${action.name}, $state")
-        if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
+        card.setViewVisibility(R.id.state, if (plan.labelled) View.VISIBLE else View.GONE)
+        if (plan.labelled) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
         if (plan.wide) frame.image(card, R.id.icon) { painter.icon(action.kind, 20f, it.ink(action.kind)) }
-        val done = if (Build.VERSION.SDK_INT >= 31) plan.done else plan.doneInLayoutFile
-        if (!plan.flat && Build.VERSION.SDK_INT >= 31) card.setViewLayoutHeight(R.id.done, done, TypedValue.COMPLEX_UNIT_DIP)
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (plan.flat) card.setViewLayoutHeight(R.id.clock_area, plan.flatClock, TypedValue.COMPLEX_UNIT_DIP)
+            else card.setViewLayoutHeight(R.id.done, plan.done, TypedValue.COMPLEX_UNIT_DIP)
+        }
         card.setViewVisibility(R.id.clock, if (logged) View.GONE else View.VISIBLE)
         card.setViewVisibility(R.id.logged, if (logged) View.VISIBLE else View.GONE)
         when (face) {
@@ -137,10 +168,12 @@ internal class TimerStarterWidget : HomeWidget() {
                 card.setContentDescription(R.id.card, "${action.name}, $word, $state")
                 frame.image(card, R.id.logged) {
                     val split = lost != null && !plan.named && !plan.flat
-                    val size = if (split) plan.twoLineSize(done) else plan.loggedSize(word.length, done)
+                    val lines = if (split) word.split(' ') else listOf(word)
+                    val ems = lines.maxOf { line -> painter.width(line, Type.STRONG, 1f) }
+                    val size = if (split) plan.twoLineSize(ems) else plan.loggedSize(ems)
                     val icon = if (lost == null) "check" else "close"
-                    if (plan.slim || size == null) painter.icon(icon, min(20f, plan.clockRoom(done)), it.text, 2.3f)
-                    else painter.label(if (split) word.replace(' ', '\n') else word, size, it.text)
+                    if (plan.slim || size == null) painter.icon(icon, min(20f, plan.clockRoom), it.text, 2.3f)
+                    else painter.label(lines.joinToString("\n"), size, it.text)
                 }
             }
         }

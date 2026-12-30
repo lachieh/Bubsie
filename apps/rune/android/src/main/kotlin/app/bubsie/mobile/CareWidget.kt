@@ -110,7 +110,7 @@ class CareWidget : AppWidgetProvider() {
                 } else UUID.randomUUID().toString()
                 prefs.edit().putString("snapshot", value).putString("generation", generation)
                     .putString("saved-under", context.zoneAndInstall())
-                    .putLong("observed", System.currentTimeMillis()).apply()
+                    .putLong("observed", HomeWidgets.clock()).apply()
                 refresh(context)
                 HomeWidgets.refreshSoon(context)
             }

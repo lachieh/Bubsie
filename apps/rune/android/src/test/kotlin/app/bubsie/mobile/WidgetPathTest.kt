@@ -119,7 +119,6 @@ class WidgetPathTest {
 
     private fun publish() {
         CareWidget.exchange(context, "{\"scope\":\"x\",\"home\":{},\"n\":${published++}}", false)
-        context.store().edit().putLong("observed", now).commit()
         drawn()
     }
 

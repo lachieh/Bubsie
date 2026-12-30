@@ -90,9 +90,25 @@ impl State {
                     "finish":format!("{action}/finish"),
                     "toggle":format!("{action}/{}", if paused {"resume"} else {"pause"}),
                     "switch": (side(&e.details).is_some() && !paused).then(||format!("{action}/switch"))});
-                    data["timers"][&prefix] = timer.clone();
                     if selected {
-                        data[key] = timer;
+                        data[key] = timer.clone();
+                    }
+                    data["timers"][&prefix] = timer;
+                    #[cfg(any(target_os = "android", test))]
+                    {
+                        let notification = &mut data["timers"][&prefix];
+                        // Android counts from a wall-clock time on this device.
+                        notification["start"] = json!(
+                            e.started_at
+                                .timestamp_millis()
+                                .saturating_sub(self.journal.clock_offset_ms)
+                        );
+                        notification["liveUpdate"] = json!(
+                            !paused
+                                && e.started_at <= self.now
+                                && e.logged_by_id == Some(profile.me.id)
+                                && !self.journal.blocked(e.id)
+                        );
                     }
                 } else if selected && kind != Kind::Pump {
                     let last = events

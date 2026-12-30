@@ -1,0 +1,184 @@
+package app.bubsie.mobile
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.core.app.NotificationCompat
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TimerNotificationsTest {
+    private val app: Context get() = RuntimeEnvironment.getApplication()
+    private val manager get() = app.getSystemService(NotificationManager::class.java)
+    private val tag = "one/feed"
+    private val start = System.currentTimeMillis() - 120_000L
+    private val timers = JSONObject()
+    private val state = JSONObject().put("timers", timers)
+    private var allowed = true
+    private val notifications get() = TimerNotifications(app) { allowed }
+
+    private fun timer(scope: String, id: String = "a", paused: Boolean = false): JSONObject {
+        val prefix = "$scope/$id/" + if (paused) "paused" else "live"
+        return JSONObject().put("baby", "River").put("title", "Feed").put("side", "Left")
+            .put("start", start).put("elapsed", if (paused) "2:00" else JSONObject.NULL)
+            .put("liveUpdate", !paused).put("finish", "$prefix/finish")
+            .put("toggle", if (paused) "$prefix/resume" else "$prefix/pause")
+            .put("switch", if (paused) JSONObject.NULL else "$prefix/switch")
+    }
+
+    @Before fun setup() {
+        notifications.createChannel()
+        timers.put(tag, timer(tag))
+    }
+
+    private fun render(locked: Boolean = false): Notification {
+        notifications.render(state, locked)
+        return manager.activeNotifications.single { it.tag == tag }.notification
+    }
+
+    private fun commands(notification: Notification) = notification.actions.map {
+        val intent = shadowOf(it.actionIntent).savedIntent
+        assertEquals(TimerReceiver::class.java.name, intent.component!!.className)
+        assertTrue(it.actionIntent.isImmutable)
+        intent.action
+    }
+
+    @Test fun promotionUpdatesOneStopwatchAndKeepsActionsBoundToTheRightSegment() {
+        val live = render()
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(live))
+        assertTrue(live.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue(live.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals(0, live.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_FOREGROUND_SERVICE))
+        assertEquals("River · Feed · Left", live.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(Notification.CATEGORY_STOPWATCH, live.category)
+        assertEquals(start, live.`when`)
+        assertTrue(live.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(0, live.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertFalse(live.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+        assertEquals(listOf("finish", "pause", "switch").map { "$tag/a/live/$it" }, commands(live))
+
+        timers.put(tag, timer(tag, paused = true))
+        val paused = render()
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(paused))
+        assertFalse(paused.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals("Paused · 2:00", paused.extras.getString(Notification.EXTRA_TEXT))
+        assertEquals(listOf("finish", "resume").map { "$tag/a/paused/$it" }, commands(paused))
+
+        timers.put(tag, timer(tag, "b"))
+        val resumed = render()
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(resumed))
+        assertEquals("$tag/b/live/finish", commands(resumed).first())
+        assertEquals(1, manager.activeNotifications.single().id)
+    }
+
+    private fun assertRedacted(n: Notification) {
+        assertEquals("Bubsie timer", n.extras.getString(Notification.EXTRA_TITLE))
+        assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+        assertEquals(0L, n.`when`)
+        assertNull(NotificationCompat.getShortCriticalText(n))
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(n))
+    }
+
+    @Test fun aPrivateChipNeverFallsBackToTimeEvenBeforeTheLockBroadcast() {
+        val live = render()
+        assertEquals(Notification.VISIBILITY_PRIVATE, live.visibility)
+        assertEquals("Timer", NotificationCompat.getShortCriticalText(live))
+        assertRedacted(live.publicVersion)
+        assertRedacted(render(locked = true))
+        state.put("multiple", true)
+        val ambiguous = render(locked = true)
+        assertTrue(ambiguous.actions.isNullOrEmpty())
+        assertEquals("Unlock to manage timers", ambiguous.extras.getString(Notification.EXTRA_TEXT))
+
+        state.put("lockScreenDetails", true)
+        val public = render(locked = true)
+        assertEquals(Notification.VISIBILITY_PUBLIC, public.visibility)
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(public))
+        assertNull(NotificationCompat.getShortCriticalText(public))
+        assertTrue(public.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertRedacted(public.publicVersion)
+    }
+
+    @Test fun promotionSettingsAndCaregiverChangesLeaveTheOrdinaryTimerUsable() {
+        allowed = false
+        val ordinary = render()
+        assertTrue(notifications.enabled)
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(ordinary))
+        assertEquals(start, ordinary.`when`)
+        allowed = true
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(render()))
+        timers.getJSONObject(tag).put("liveUpdate", false)
+        val other = render()
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(other))
+        assertEquals(commands(ordinary), commands(other))
+        assertNull(NotificationCompat.getShortCriticalText(other))
+        assertEquals(1, manager.activeNotifications.size)
+    }
+
+    @Test fun lowPriorityAndBlockedNotificationsRespectAndroidSettings() {
+        fun importance(value: Int) =
+            manager.createNotificationChannel(NotificationChannel("ongoing_care_timers", "Care timers", value))
+        importance(NotificationManager.IMPORTANCE_MIN)
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(render()))
+        importance(NotificationManager.IMPORTANCE_NONE)
+        assertFalse(notifications.enabled)
+        notifications.render(state, false)
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    @Test fun disablingAllNotificationsRemovesActiveTimers() {
+        render()
+        shadowOf(manager).setNotificationsEnabled(false)
+        assertFalse(notifications.enabled)
+        notifications.render(state, false)
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    @Test fun dismissalSurvivesRedrawAndOnlyAppliesToOneBabysCurrentSegment() {
+        val second = "two/feed"
+        timers.put(second, timer(second))
+        val live = render()
+        assertEquals(setOf(tag, second), manager.activeNotifications.map { it.tag }.toSet())
+        manager.cancel(tag, 1)
+        val deleted = shadowOf(live.deleteIntent).savedIntent
+        assertEquals(TimerDismissal::class.java.name, deleted.component!!.className)
+        assertTrue(live.deleteIntent.isImmutable)
+        TimerDismissal().onReceive(app, deleted)
+        notifications.render(state, true)
+        notifications.render(state, false)
+        assertEquals(second, manager.activeNotifications.single().tag)
+
+        timers.remove(second)
+        timers.put(tag, timer(tag, "b"))
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(render()))
+        assertEquals(tag, manager.activeNotifications.single().tag)
+        timers.remove(tag)
+        notifications.render(state, false)
+        assertTrue(manager.activeNotifications.isEmpty())
+        timers.put(tag, timer(tag))
+        render()
+        notifications.render(JSONObject(), false)
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    @Test @Config(sdk = [26, 34])
+    fun olderAndroidKeepsItsOrdinaryOngoingTimer() {
+        TimerNotifications(app).render(state, false)
+        val n = manager.activeNotifications.single().notification
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(n))
+        assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(3, n.actions.size)
+    }
+}

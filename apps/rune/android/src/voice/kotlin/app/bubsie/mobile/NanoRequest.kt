@@ -19,8 +19,9 @@ internal fun GenAiException.guidance(): String {
         ErrorCode.STRUCTURED_OUTPUT_REQUEST_ERROR -> "Gemini Nano couldn’t use the requested format."
         ErrorCode.STRUCTURED_OUTPUT_RESPONSE_ERROR -> "Gemini Nano returned an unreadable result."
         ErrorCode.STRUCTURED_OUTPUT_MAX_TOKENS_ERROR -> "Gemini Nano stopped before completing its result."
-        ErrorCode.REQUEST_PROCESSING_ERROR, ErrorCode.RESPONSE_GENERATION_ERROR,
-        ErrorCode.RESPONSE_PROCESSING_ERROR -> "Android’s safety checks blocked this request or its reply."
+        ErrorCode.REQUEST_PROCESSING_ERROR, ErrorCode.RESPONSE_GENERATION_ERROR ->
+            "Android’s safety check blocked the request."
+        ErrorCode.RESPONSE_PROCESSING_ERROR -> "Android’s safety check blocked the reply."
         ErrorCode.CANCELLED -> "Android cancelled the Gemini Nano request."
         else -> "Gemini Nano failed on this phone. Check Android and AICore updates."
     }

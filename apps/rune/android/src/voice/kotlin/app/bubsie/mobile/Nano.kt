@@ -48,7 +48,13 @@ internal fun NanoRequest.content() = generateContentRequest(TextPart(prompt())) 
 
 @OptIn(ExperimentalGenAiApi::class)
 internal fun NanoRequest.typedContent() =
-    generateTypedContentRequest(generateContentRequest = content(), outputClass = CareIntent::class)
+    generateTypedContentRequest(
+        generateContentRequest = content(),
+        outputClass = CareIntent::class,
+        // The prompt already declares the JSON shape and actions for this turn.
+        // Keep the typed constraint without adding every write to read questions.
+        includeSchemaInPrompt = false,
+    )
 
 @OptIn(ExperimentalGenAiApi::class)
 internal class Nano : NanoClient {

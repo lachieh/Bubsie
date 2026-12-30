@@ -32,6 +32,7 @@ class NanoRequestTest {
         val request = NanoRequest(Selection(selected).forNano(question)!!)
         val typed = request.typedContent()
         assertEquals(CareIntent::class, typed.outputClass)
+        assertFalse("Avoid appending the full schema to the question", typed.includeSchemaInPrompt)
         val provider = ServiceLoader.load(GenerableProvider::class.java, CareIntent::class.java.classLoader)
             .single { it.targetClass == typed.outputClass }
         assertNotNull(provider.getGenerableDetail())
@@ -41,6 +42,16 @@ class NanoRequestTest {
             assertFalse(part.textString.contains("Robin"))
             assertFalse(part.textString.contains(json))
         }
+    }
+
+    @Test fun policyMessagesDistinguishTheSubmittedRequestFromTheGeneratedReply() {
+        val request = GenAiException(Exception(), ErrorCode.REQUEST_PROCESSING_ERROR).guidance()
+        val reply = GenAiException(Exception(), ErrorCode.RESPONSE_PROCESSING_ERROR).guidance()
+        assertTrue(request.contains("blocked the request"))
+        assertTrue(request.contains("ML Kit 4"))
+        assertFalse(request.contains("reply"))
+        assertTrue(reply.contains("blocked the reply"))
+        assertTrue(reply.contains("ML Kit 11"))
     }
 
     @Test fun selectedNameStaysLocalAndOnlyTheDirtyDiaperToolCanAnswer() = runTest {

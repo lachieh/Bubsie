@@ -62,6 +62,43 @@ You don't need to share your logs.
 Use a compatible physical device to check inference. An emulator can run the
 rest of the app even when ML Kit reports Gemini Nano unavailable.
 
+### Diagnose a blocked request
+
+[ML Kit code 4](https://developers.google.com/android/reference/kotlin/com/google/mlkit/genai/common/GenAiException.ErrorCode)
+means the request failed a policy check. Code 11 means the generated reply
+failed a check. Neither failure triggers another model call or a journal read.
+
+In a controlled test on a Pixel 9 Pro XL running Android 17, the same nap
+question passed with the instructions alone and failed with build 12's
+typed request. ML Kit [includes the schema in the prompt by default](https://developers.google.com/android/reference/kotlin/com/google/mlkit/genai/prompt/GenerateTypedContentRequest#includeSchemaInPrompt).
+The app now sets `includeSchemaInPrompt = false` because the instructions
+already describe the JSON fields and permitted operations. Typed generation,
+Android's safety checks and the app's validation still apply.
+
+Test with fixed sample questions and expected operations on each supported
+model version, as recommended in [Google's evaluation guide](https://developers.google.com/ml-kit/genai/prompt/android/evaluate-prompt).
+Check the operation and its arguments before testing with records. Passing
+the sample in Settings only verifies one question.
+
+One run of the revised interpreter on that phone gave the following results.
+The isolated test had no journal, so it could only evaluate tool selection.
+
+| Sample input                                | Expected operation                | Observed                            |
+| ------------------------------------------- | --------------------------------- | ----------------------------------- |
+| When was the last nap?                      | Latest sleep                      | Correct                             |
+| When did the baby last poop?                | Latest soiled diaper              | Correct                             |
+| Look at full logs, when was most recent poo | Latest soiled diaper              | Correct                             |
+| How many dirty diapers today?               | Count soiled diapers today        | Correct                             |
+| When did she last eat?                      | Latest feed                       | Rejected a nonempty child field     |
+| What did I miss?                            | Care summary since the last entry | No valid prediction after one retry |
+| Log a 90 ml bottle                          | Propose a 90 ml bottle            | Rejected a nonempty child field     |
+
+For the next experiment, follow [Google's prompt design guidance](https://developers.google.com/ml-kit/genai/prompt/android/prompt-design).
+Classify the kind of request first, then ask only for the arguments that
+operation needs. A summary needs no amount or time window. Keep the selected
+child bound in Bubsie. An ambiguous child reference must still stop the
+request, and every proposed change must still require confirmation.
+
 ## Try Nano
 
 Type a short English request and tap **Ask**. To try the same request by

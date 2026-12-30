@@ -4,7 +4,7 @@ import { magicLinks, users } from "@bubsie/db";
 import { and, eq, gt, like } from "drizzle-orm";
 import { z } from "zod";
 
-import { mcpLinkKey, verifyMagicLink } from "../auth/magic-link.js";
+import { mcpLinkKey, verifyMcpLink } from "../auth/magic-link.js";
 import { sendMcpLoginEmail } from "../email/send.js";
 import { config } from "../env.js";
 import { builder } from "./builder.js";
@@ -79,7 +79,7 @@ builder.mutationField("verifyMcpSignIn", (t) =>
         !z.uuid().safeParse(token).success
       )
         return null;
-      const session = await verifyMagicLink(token, origin);
+      const session = await verifyMcpLink(token, origin);
       if (!session) return null;
       return {
         ...session,

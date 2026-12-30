@@ -8,6 +8,9 @@ and WebAuthn. The app shares its theme colors, icon paths, fonts and
 [privacy policy](../web/src/lib/privacy.json) with the public pages in
 `apps/web`. Build from the full checkout so Cargo can include those files.
 
+See [Launching on the App Store and Google Play](STORE-LAUNCH.md) for
+signing, reviewer access, store listings and release checks.
+
 Change a screen once in [src/ui](src/ui). For instance, the
 [entry editor](src/ui/entry.rs) uses the [shared sheet](src/ui/sheet.rs)
 over the current log on all three targets. The sheet keeps the underlying
@@ -141,10 +144,26 @@ adb reverse tcp:3000 tcp:3000
 adb reverse tcp:4000 tcp:4000
 ```
 
-For local magic links, open Mailpit on the development machine, copy the
-link and paste it into **Use a link** in the app. Use the same web origin as
-the link, including the port. If the link opens in a browser, copying it
-before opening it avoids consuming the single-use token there.
+## Signing in by email
+
+Choose **Continue with email**. Tap the link on the phone or type the
+six-digit code where you requested it. Either works once within 15 minutes.
+For local development, read the code in Mailpit. Older servers still send
+only a link. **Use a link** accepts pasted links and invitations from the
+selected origin, including its port.
+
+Native requests use `/auth/verify#token=…`. If the browser opens this link,
+it leaves the request intact unless you explicitly sign in there. Browser
+requests use `/auth/verify/web#token=…`, outside the native link filters.
+The fragment stays out of the HTTP request. Disable click tracking and
+link rewriting for sign-in emails. Legacy URLs with query parameters and
+invitations continue to work.
+
+If the phone closes Bubsie while you read the email, the app can reopen
+the code screen from a short-lived record in the system credential store.
+It contains only the request ID, address, server and request time. The
+server limits incorrect guesses to five per request. You can still use
+the link after that. Resends wait 30 seconds and use a new request ID.
 
 Invitations, station QR codes and shared weeks use `/dashboard/join`,
 `/auth/approve` and `/history/week` on every platform.
@@ -328,7 +347,7 @@ cd apps/rune/android
 ```
 
 The unsigned APK and App Bundle are in `build/outputs/apk/release` and
-`build/outputs/bundle/release`. Sign with the intended distribution key.
+`build/outputs/bundle/release`. Sign the Play bundle with the upload key.
 Set `-PwebHost=family.example.com` to change the verified app-link host.
 To sign as you build, set `ANDROID_UPLOAD_KEYSTORE_FILE`,
 `ANDROID_UPLOAD_ALIAS`, `ANDROID_UPLOAD_STORE_PASSWORD` and
@@ -493,8 +512,9 @@ Apple verifies the organization, work contact and authority to sign before
 the agreement and membership purchase. Use the organization’s team in
 Xcode and App Store Connect after activation.
 
-Register `app.bubsie.mobile` with
-Associated Domains and create the Bubsie iOS app record in App Store
+Register `app.bubsie.mobile` with Associated Domains. Register the
+`app.bubsie.mobile.timers` extension on the same team. Enable the
+`group.app.bubsie.mobile` App Group for both targets. Create the iOS app record in App Store
 Connect if it doesn't already exist. Choose the team under Signing &
 Capabilities, select Any iOS Device, then use Product → Archive and
 Distribute App → App Store Connect. Choose a build number higher than
@@ -516,9 +536,8 @@ and dSYM for crash reports. Use the [TestFlight guide](ios/TestFlight.md)
 for the beta description, tester instructions, review access and public
 invitation. Apple reviews the first build before external testing.
 
-When testing email sign-in on a host without verified links, copy the
-emailed URL before opening it and paste it into **Use a link** in
-Bubsie. Opening the URL in the browser can consume the sign-in token.
+When testing on a host without verified links, enter the email code in
+the app. Test both app return and code entry before rolling out the build.
 
 ## Verified links and native passkeys
 
@@ -537,8 +556,10 @@ debug certificates out of production. The iOS signer derives `applinks`
 and `webcredentials` from `BUBSIE_MOBILE_WEB_URL`. Check that the host
 matches `BUBSIE_API_WEB_URL` and the Android `webHost` setting. Serve
 `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`
-as JSON over HTTPS without redirects. Email links remain usable on servers
-without these associations.
+as JSON over HTTPS without redirects. With the two web settings exported
+locally, run `pnpm rune:check-links` to check the deployed files against
+the release identities. It reads `BUBSIE_MOBILE_WEB_URL` or defaults to
+`https://bubsie.app`. This check does not contact a store or change a server.
 
 ## Sharing timers with another caregiver
 

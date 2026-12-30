@@ -3,7 +3,7 @@
 
 
 export interface Config {
-  /** SHA-256 fingerprints of the trusted Bubsie Android signing certificates, separated by commas */
+  /** Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates */
   androidCertificateSha256?: string;
   /** PostgreSQL connection string */
   databaseUrl: string;

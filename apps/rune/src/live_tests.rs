@@ -9,7 +9,7 @@ use crate::{
     api::{Api, Error, Reply, Request},
     journal::{Change, Pending},
     model::{Details, Event, Feed, Id, Kind, Profile},
-    storage::{Local, Owner, Vault},
+    storage::{Local, Owner, SignInEmail, Vault},
 };
 
 pub(crate) fn run(api: &mut Api, request: Request) -> Reply {
@@ -81,8 +81,16 @@ pub(crate) fn verify(api: &mut Api, email: &str) -> Option<String> {
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.to_string())
     };
+    let token = match link.fragment() {
+        Some(fragment) => {
+            assert_eq!(link.path(), "/auth/verify");
+            assert!(link.query().is_none());
+            fragment.strip_prefix("token=").unwrap().to_owned()
+        }
+        None => field("token").unwrap(),
+    };
     assert!(matches!(
-        run(api, Request::Verify(field("token").unwrap())),
+        run(api, Request::Verify(token)),
         Reply::SignedIn(..)
     ));
     field("join")
@@ -179,6 +187,57 @@ fn transfer_station(temp: &TempDir, caregiver: &mut Api, baby: Id) {
 }
 
 #[test]
+fn sign_in_code_and_link_share_one_session_on_the_selected_server() {
+    let temp = TempDir::new().unwrap();
+    let (mut app, vault) = client(&temp, "code");
+    let email = format!("{}@example.test", Id::new_v4());
+    let Reply::SignInEmail(SignInEmail {
+        request_id: Some(request_id),
+        ..
+    }) = run(&mut app, Request::SendLink(email.clone()))
+    else {
+        panic!("expected an email code");
+    };
+    drop(app);
+    let mut app = Api::new(vault.clone());
+    assert!(matches!(
+        run(&mut app, Request::Restore),
+        Reply::SignInEmail(mail) if mail.request_id == Some(request_id) && mail.email == email
+    ));
+    let text = mail_text(&email, false);
+    let code = text
+        .split_whitespace()
+        .find(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit()))
+        .unwrap()
+        .to_owned();
+    let link = text
+        .split_whitespace()
+        .find_map(|part| Url::parse(part).ok().filter(|url| url.has_host()))
+        .unwrap();
+    assert_eq!(link.origin(), service("BUBSIE_TEST_WEB").origin());
+    let token = link.fragment().unwrap().strip_prefix("token=").unwrap();
+    let request = Request::VerifyCode { request_id, code };
+    assert!(matches!(
+        run(&mut app, request.clone()),
+        Reply::SignedIn(..)
+    ));
+    assert_eq!(profile(&mut app).me.email, email);
+    assert!(vault.pending_email(&service("BUBSIE_TEST_WEB")).is_none());
+    assert_eq!(
+        vault.read_session().unwrap().unwrap().tokens.user.email,
+        email
+    );
+    let (mut other, empty) = client(&temp, "other");
+    for retry in [request, Request::Verify(token.to_owned())] {
+        assert!(matches!(
+            pollster::block_on(other.run(&retry)),
+            Err(Error::Invalid(_))
+        ));
+        assert!(empty.read_session().unwrap().is_none());
+    }
+}
+
+#[test]
 fn the_signed_out_server_survives_a_restart_and_supersedes_a_cached_api() {
     let web = local_web("BUBSIE_TEST_WEB");
     let temp = TempDir::new().unwrap();
@@ -196,7 +255,9 @@ fn the_signed_out_server_survives_a_restart_and_supersedes_a_cached_api() {
     assert!(vault.read_session().unwrap().is_none());
 
     let mut reopened = Api::new(vault.clone());
-    assert!(matches!(run(&mut reopened, Request::Restore), Reply::SignedOut(url) if url == web));
+    assert!(
+        matches!(run(&mut reopened, Request::Restore), Reply::SignInEmail(mail) if mail.web == web && mail.email == email)
+    );
     verify(&mut reopened, &email);
     assert_eq!(profile(&mut reopened).me.email, email);
     let change = Request::SaveServer(Url::parse("https://other.example.test").unwrap());

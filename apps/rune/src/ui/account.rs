@@ -13,7 +13,8 @@ pub fn page(s: &State, p: Paint, height: f32) -> El {
     match s.page {
         Page::Loading => loading(s, p, height),
         Page::Login => login(s, p),
-        Page::Mail => mail(s, p),
+        Page::Mail | Page::PasteLink => mail(s, p),
+        Page::AppLink => app_link(s, p),
         Page::Device => device(s, p),
         Page::Approve => approve(s, p),
         Page::Redirect => redirect(s, p),
@@ -201,7 +202,7 @@ fn sign_in(s: &State, p: Paint) -> El {
         .gap(4.)
         .child(p.centered_title("Sign in or get started", 24.))
         .child(p.centered_text(
-            "Enter your email and we'll send you a link. No password needed.",
+            "We’ll email you a sign-in link and a six-digit code.",
             14.,
             20.,
             p.weak,
@@ -216,7 +217,7 @@ fn sign_in(s: &State, p: Paint) -> El {
         .gap(12.)
         .child(p.form_input(s, "email", "Email address", "you@example.com"))
         .child(
-            p.primary("send-link", "Send magic link")
+            p.primary("send-link", "Continue with email")
                 .min_h(48.)
                 .disable_if(disabled)
                 .on_press(State::send_link),
@@ -258,9 +259,30 @@ fn sign_in(s: &State, p: Paint) -> El {
             .child(
                 p.link("paste", "Use a link")
                     .disable_if(disabled)
-                    .on_press(|s: &mut State| s.open(Page::Mail)),
+                    .on_press(|s: &mut State| s.open(Page::PasteLink)),
             ),
     )
+}
+
+fn app_link(s: &State, p: Paint) -> El {
+    let page = stack()
+        .items_center()
+        .gap(16.)
+        .child(p.centered_title("Return to the Bubsie app", 24.))
+        .child(p.centered_text(
+            "Enter the six-digit code from your email in the app that requested it. You can close this page.",
+            16., 24., p.subtle,
+        ));
+    if s.owner.is_some() {
+        return page;
+    }
+    page.child(
+        p.secondary("browser-sign-in", "Sign in to this browser instead")
+            .mt(12.)
+            .disable_if(s.busy())
+            .on_press(State::continue_in_browser),
+    )
+    .child(p.centered_text("Signing in here will use up the code.", 14., 21., p.subtle))
 }
 
 fn mail(s: &State, p: Paint) -> El {
@@ -281,56 +303,68 @@ fn mail(s: &State, p: Paint) -> El {
                 )),
         )
         .child(p.centered_title("Check your email", 24.).mt(24.));
-    if let Some(remaining) = s.resend_delay() {
-        let name = if remaining == 0 {
-            "Resend link".into()
-        } else {
-            format!("Resend link in {remaining}s")
-        };
-        let help = "The link works once and lasts 15 minutes. \
-                    If it isn't there in a minute, check your spam folder.";
-        page = page
-            .child(
-                p.centered_text("We sent a sign-in link to", 16., 24., p.subtle)
-                    .mt(8.),
-            )
-            .child(
-                p.label(s.fields.get("email"), 16., 500., p.fg)
-                    .min_h(24.)
-                    .wrap_anywhere()
-                    .align(Align::Center)
-                    .mt(4.),
-            )
-            .child(p.centered_text(help, 14., 20., p.subtle).mt(16.))
-            .child(
-                p.secondary("resend", &name)
-                    .mt(40.)
-                    .min_h(50.)
-                    .disable_if(s.busy() || remaining > 0)
-                    .on_press(State::send_link),
-            )
-            .child(
-                p.link("change-email", "Use a different email")
-                    .mt(12.)
-                    .on_press(|s: &mut State| {
-                        s.back();
-                    }),
-            );
+    if s.page == Page::PasteLink {
+        return page.child(paste_link(s, p));
     }
-    let instructions = if cfg!(target_arch = "wasm32") {
-        "You can also copy a Bubsie link from your email and paste it here."
+    let remaining = s.resend_delay().unwrap_or_default();
+    let resend = if remaining == 0 {
+        "Resend email".into()
     } else {
-        "To sign in here, copy the link from your email before opening it and paste it below. Each link works once."
+        format!("Resend email in {remaining}s")
     };
-    page.child(p.centered_text(instructions, 14., 20., p.muted).mt(24.))
-        .child(
-            p.form_input(s, "link", "Sign-in or invitation link", "Paste link")
-                .mt(12.),
-        )
+    page = page.child(
+        p.label(s.fields.get("email"), 16., 500., p.fg)
+            .min_h(24.)
+            .wrap_anywhere()
+            .align(Align::Center)
+            .mt(8.),
+    );
+    if s.sign_in_request().is_some() {
+        page = page
+            .child(p.centered_text(
+                "Tap the link in your email or enter the six-digit code below. Both expire in 15 minutes.",
+                14., 21., p.subtle,
+            ).mt(16.))
+            .child(p.form_input(s, "sign-in-code", "Sign-in code", "6 digits").mt(24.))
+            .child(p.primary("verify-code", "Sign in")
+                .min_h(48.)
+                .mt(12.)
+                .disable_if(s.busy())
+                .on_press(State::verify_code));
+    } else {
+        page = page.child(paste_link(s, p));
+    }
+    page.child(
+        p.link("resend", &resend)
+            .mt(20.)
+            .disable_if(s.busy() || remaining > 0)
+            .on_press(State::send_link),
+    )
+    .child(
+        p.link("change-email", "Use a different email")
+            .disable_if(s.busy())
+            .on_press(|s: &mut State| {
+                s.back();
+            }),
+    )
+}
+
+fn paste_link(s: &State, p: Paint) -> El {
+    let help = if s.page == Page::PasteLink {
+        "Paste a sign-in or invitation link from your Bubsie email."
+    } else if cfg!(target_arch = "wasm32") {
+        "Open the link in your email or paste it below. It works once and expires in 15 minutes."
+    } else {
+        "This server only sends a link. Copy it before opening it and paste it here to sign in."
+    };
+    stack()
+        .gap(12.)
+        .mt(20.)
+        .child(p.centered_text(help, 14., 21., p.subtle))
+        .child(p.form_input(s, "link", "Sign-in or invitation link", "Paste link"))
         .child(
             p.primary("verify", "Continue")
                 .min_h(48.)
-                .mt(12.)
                 .disable_if(s.busy())
                 .on_press(State::verify_link),
         )

@@ -10,7 +10,12 @@ import {
   redirectDeviceCode,
   requestDeviceCode,
 } from "../auth/device-code";
-import { requestMagicLink, verifyMagicLink } from "../auth/magic-link";
+import {
+  requestEmailSignIn,
+  requestMagicLink,
+  verifyMagicLink,
+  verifySignInCode,
+} from "../auth/magic-link.js";
 import {
   finishPasskeyAuthentication,
   finishPasskeyRegistration,
@@ -18,8 +23,10 @@ import {
   startPasskeyAuthentication,
   startPasskeyRegistration,
 } from "../auth/passkey";
-import { rotateRefreshToken } from "../auth/session";
+import type { AuthTokens } from "../auth/session.js";
+import { rotateRefreshToken } from "../auth/session.js";
 import { builder } from "./builder";
+import { emailAddress } from "./email-address.js";
 import { notAuthenticated, refuse } from "./errors";
 import {
   AuthPayloadType,
@@ -29,45 +36,51 @@ import {
   PasskeyType,
 } from "./types";
 
+const authPayload = (result: AuthTokens | null) =>
+  result && {
+    ...result,
+    user: { ...result.user, householdId: null, name: null },
+  };
+
 builder.mutationField("requestMagicLink", (t) =>
+  t.field({
+    args: { email: t.arg.string({ required: true }) },
+    resolve: (_root, args) => requestMagicLink(emailAddress(args.email)),
+    type: "Boolean",
+  })
+);
+
+builder.mutationField("requestEmailSignIn", (t) =>
   t.field({
     args: {
       email: t.arg.string({ required: true }),
+      native: t.arg.boolean({ required: true }),
     },
-    resolve: async (_root, args) => {
-      try {
-        return await requestMagicLink(args.email);
-      } catch (error) {
-        console.error("[requestMagicLink]", error);
-        throw error;
-      }
+    resolve: (_root, args) =>
+      requestEmailSignIn(emailAddress(args.email), args.native),
+    type: "ID",
+  })
+);
+
+builder.mutationField("verifySignInCode", (t) =>
+  t.field({
+    args: {
+      code: t.arg.string({ required: true }),
+      requestId: t.arg.id({ required: true }),
     },
-    type: "Boolean",
+    nullable: true,
+    resolve: async (_root, args) =>
+      authPayload(await verifySignInCode(String(args.requestId), args.code)),
+    type: AuthPayloadType,
   })
 );
 
 builder.mutationField("verifyMagicLink", (t) =>
   t.field({
-    args: {
-      token: t.arg.string({ required: true }),
-    },
+    args: { token: t.arg.string({ required: true }) },
     nullable: true,
-    resolve: async (_root, args) => {
-      const result = await verifyMagicLink(args.token);
-      if (!result) {
-        return null;
-      }
-      return {
-        refreshToken: result.refreshToken,
-        token: result.token,
-        user: {
-          email: result.user.email,
-          householdId: null,
-          id: result.user.id,
-          name: null,
-        },
-      };
-    },
+    resolve: async (_root, args) =>
+      authPayload(await verifyMagicLink(args.token)),
     type: AuthPayloadType,
   })
 );

@@ -16,8 +16,7 @@ and sync to the configured server. Other caregivers can see those changes.
    Open **Bubsie Voice** (`app.bubsie.mobile.voice`). For self-hosting, choose
    **Advanced → Server URL → Save server** before signing in. The default is
    `https://bubsie.app`.
-3. Choose **Send magic link**. Copy the email link before opening it, paste
-   it into **Sign-in or invitation link** in Bubsie Voice and tap **Continue**.
+3. Choose **Continue with email** and enter the six-digit code from the email.
    The normal app's verified links and passkey associations may not cover this
    test package and certificate. Create or select a baby and let the logs load.
 4. Open **Settings → This device → Gemini Nano**. If the phone needs files,

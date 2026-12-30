@@ -20,6 +20,24 @@ pub use crate::browser::Vault;
 
 #[cfg(not(target_arch = "wasm32"))]
 const SERVICE: &str = "app.bubsie.mobile";
+#[cfg(not(target_arch = "wasm32"))]
+const EMAIL_SERVICE: &str = "app.bubsie.mobile.email-sign-in";
+
+/// Enough to reopen the code screen after the OS reclaims the app while
+/// the caregiver reads their email. Neither sign-in proof is stored here.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SignInEmail {
+    pub web: Url,
+    pub email: String,
+    pub request_id: Option<Id>,
+    pub sent_at: crate::model::Instant,
+}
+
+impl SignInEmail {
+    pub fn resend_at(&self) -> crate::model::Instant {
+        self.sent_at + chrono::TimeDelta::seconds(30)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Server {
@@ -148,6 +166,34 @@ impl Vault {
             .transpose()
     }
 
+    // Failure to cache a pending request must not prevent signing in.
+    pub fn remember_email(&self, pending: Option<&SignInEmail>) {
+        if let Some(mail) = pending.filter(|m| m.request_id.is_some())
+            && let Ok(bytes) = serde_json::to_vec(mail)
+            && self
+                .credentials
+                .write(EMAIL_SERVICE, "pending", &bytes)
+                .is_ok()
+        {
+            return;
+        }
+        let _ = self.credentials.delete(EMAIL_SERVICE);
+    }
+
+    pub fn pending_email(&self, web: &Url) -> Option<SignInEmail> {
+        let value = self.credentials.read(EMAIL_SERVICE).ok()??;
+        if let Ok(mail) = serde_json::from_slice::<SignInEmail>(value.secret())
+            && &mail.web == web
+            && mail.request_id.is_some()
+            && (chrono::TimeDelta::zero()..chrono::TimeDelta::minutes(15))
+                .contains(&(chrono::Utc::now() - mail.sent_at))
+        {
+            return Some(mail);
+        }
+        self.remember_email(None);
+        None
+    }
+
     pub fn save_session(&self, session: &Session) -> Result<(), &'static str> {
         let bytes = serde_json::to_vec(session).map_err(|_| "Could not prepare your sign-in.")?;
         self.credentials
@@ -156,6 +202,7 @@ impl Vault {
     }
 
     pub fn clear_session(&self) -> Result<(), &'static str> {
+        self.remember_email(None);
         self.credentials
             .delete(SERVICE)
             .map(|_| ())

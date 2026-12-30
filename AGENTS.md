@@ -212,13 +212,13 @@ Authentication is extracted from the `Authorization: Bearer <token>` header.
 
 ### Schema (Pothos) — `apps/api/src/schema/`
 
-| File           | Purpose                                                |
-| -------------- | ------------------------------------------------------ |
-| `builder.ts`   | SchemaBuilder instance, typed with Context             |
-| `types.ts`     | Object types: `User`, `AuthPayload`                    |
-| `queries.ts`   | Query fields: `me`                                     |
-| `mutations.ts` | Mutation fields: `requestMagicLink`, `verifyMagicLink` |
-| `index.ts`     | Imports all files, exports built `schema`              |
+| File           | Purpose                                        |
+| -------------- | ---------------------------------------------- |
+| `builder.ts`   | SchemaBuilder instance, typed with Context     |
+| `types.ts`     | Object types: `User`, `AuthPayload`            |
+| `queries.ts`   | Query fields: `me`                             |
+| `mutations.ts` | Mutation fields: email sign-in by link or code |
+| `index.ts`     | Imports all files, exports built `schema`      |
 
 **Adding new types/queries/mutations**: Create or edit files in
 `apps/api/src/schema/`, then import them in `index.ts`. Pothos registers
@@ -232,10 +232,15 @@ the import, the type/field won't exist. Use `builder.queryField()`,
 **jwt.ts** — Token signing (HS256, 7-day expiry) and verification using `jose`.
 Secret from `JWT_SECRET` env var.
 
-**magic-link.ts** — Two functions:
+**magic-link.ts** — Email sign-in:
 
-- `requestMagicLink(email)` — inserts token (UUID, 15-min expiry), sends email
+- `requestEmailSignIn(email, native)` — emails a link and a six-digit code
+- `verifySignInCode(requestId, code)` — redeems the code, five guesses at most
+- `requestMagicLink(email)` — link only, for apps from before codes
 - `verifyMagicLink(token)` — validates, marks used, upserts user, returns JWT
+
+The link and the code share one row, so either works once within 15 minutes.
+The database keeps only their digests.
 
 ### Email (`apps/api/src/email/send.ts`)
 
@@ -273,12 +278,13 @@ Next.js App Router with Tailwind CSS 4 (PostCSS plugin). It has no app screens.
 ## Auth Flow (End-to-End)
 
 1. User visits `/auth/login`, enters email
-2. The app sends the `requestMagicLink(email)` mutation
-3. API inserts token into `magic_links` table, sends email via SMTP
-4. User clicks link in email → `/auth/verify?token=<uuid>`
-5. The app reads the token from its address, removes it from the address bar and
-   calls `verifyMagicLink(token)`
-6. API validates token (not expired, not used), marks as used, upserts user
+2. The app sends the `requestEmailSignIn(email, native)` mutation
+3. API stores digests of a token and a code in `magic_links` and emails both
+4. User opens the link (`/auth/verify#token=<uuid>` for the phone apps,
+   `/auth/verify/web#token=<uuid>` for browsers) or types the six-digit code
+5. The app removes the token from its address and calls
+   `verifyMagicLink(token)`, or calls `verifySignInCode(requestId, code)`
+6. API validates it (not expired, not used), marks as used, upserts user
 7. API returns a 15-minute JWT and a 30-day refresh token
 8. The app stores both: `localStorage` in a browser, the system credential store
    on phones

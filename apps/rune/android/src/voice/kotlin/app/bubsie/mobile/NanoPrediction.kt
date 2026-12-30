@@ -10,8 +10,6 @@ import java.io.IOException
 import java.io.StringReader
 import kotlin.reflect.KClass
 
-// A model can decline a request concerning another child. It can never supply
-// a name or select an account, server, child, record or timer.
 sealed interface Prediction
 
 @Generable("Request category")
@@ -58,8 +56,6 @@ internal enum class NanoTask(val output: KClass<out Prediction>) {
     ROUTE(Route::class), LOOKUP(Search::class), SUMMARY(Summary::class),
     LOG(Entry::class), TIMER(TimerChange::class), DETAIL(Detail::class);
 
-    // Devices without guided generation must supply the same exact set of
-    // string fields. Never coerce an argument or ignore a second action.
     fun decode(output: String): Prediction? {
         if (output.length !in 1..512) return null
         val text = output.trim()

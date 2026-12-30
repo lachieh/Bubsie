@@ -562,7 +562,6 @@ fn voice_stays_off_through_sign_out_account_changes_and_deletion() {
         user: Id::new_v4(),
         ..owner.clone()
     });
-    // A new process learns the setting from the signed-in copy.
     let mut reopened = State::default();
     let other = local.owner.clone().unwrap();
     reply(

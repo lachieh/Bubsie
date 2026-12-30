@@ -5,8 +5,6 @@ import com.google.mlkit.genai.common.GenAiException
 import org.json.JSONObject
 import kotlin.math.abs
 
-// One Ask dialog, one verified selection. Keep only the last event reference
-// for a short follow-up. The reference and the spoken answer never enter Nano.
 internal class HistorySession(private val clock: () -> Long = SystemClock::elapsedRealtime) {
     private var reference: JSONObject? = null
     private var expires = 0L
@@ -61,8 +59,6 @@ internal class HistorySession(private val clock: () -> Long = SystemClock::elaps
             generate(NanoRequest(task, input, context, readOnly = reading, plainJson = json))
 
         if (!reading || repair) return validate(input, task, extract(repair))
-        // Repair only a malformed or inconsistent read. An explicit abstention,
-        // another child, a policy block or a cancelled call ends the turn.
         val first = try {
             extract(false)
         } catch (e: GenAiException) {
@@ -109,8 +105,6 @@ internal class HistorySession(private val clock: () -> Long = SystemClock::elaps
         return tool.takeIf { consistentWith(input, Care.Read("lookup", it)) }
     }
 
-    // The executor only accepts read tools. At most two lookups, with at most
-    // one model continuation. Neither generated prose nor arbitrary IDs are used.
     suspend fun run(
         first: Lookup,
         read: suspend (Lookup, JSONObject?, String?) -> Answer,

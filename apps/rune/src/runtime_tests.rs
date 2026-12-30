@@ -237,7 +237,7 @@ fn voice_keeps_night_mode_in_settings_and_the_mic_on_caregiver_tabs() {
 #[cfg(feature = "android-voice")]
 #[test]
 fn turning_ask_bubsie_off_removes_every_way_to_open_it() {
-    let mut rt = screen(390., 844., |s| {
+    let mut rt = screen(411., 844., |s| {
         scenes::today(s);
         s.os = Os::Android;
         s.open(Page::Settings);
@@ -249,7 +249,6 @@ fn turning_ask_bubsie_off_removes_every_way_to_open_it() {
     rt.frame(0.5);
     assert!(rt.state.voice_off);
     assert!(rt.find_by_role("button", "Gemini Nano").is_err());
-    // The switches stay under the thumb that just used them.
     assert_eq!(rt.find_by_role("switch", "Ask Bubsie").unwrap().rect, ask);
     assert_eq!(rt.find_by_role("switch", "Night mode").unwrap().rect, night);
     rt.click_by_role("button", "Close");

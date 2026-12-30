@@ -23,8 +23,6 @@ fn target(s: &State, action: &str) -> Option<(Id, bool)> {
         .map(|event| (event.id, event.paused))
 }
 
-// Bind a confirmation to what was visible *before* recording or interpreting
-// speech. Recheck after refresh, including a replacement or paused interval.
 fn guard(s: &State, events: &[Event], action: &str) -> Option<String> {
     let family = s.journal.profile.as_ref()?.my_household.as_ref()?.id;
     let kind = match action {
@@ -43,7 +41,6 @@ fn guard(s: &State, events: &[Event], action: &str) -> Option<String> {
 
 #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
 pub(in crate::app) fn android_snapshot(s: &State) -> serde_json::Value {
-    // Null only means there is no child to ask about yet.
     if s.voice_off {
         return false.into();
     }

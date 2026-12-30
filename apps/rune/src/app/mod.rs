@@ -232,7 +232,6 @@ pub struct State {
     /// where it has nowhere to show them.
     pub timers_allowed: Option<bool>,
     pub reminders_allowed: Option<bool>,
-    /// Android's Ask Bubsie, Gemini Nano and connected apps, all together.
     pub voice_off: bool,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     autofill: Option<crate::platform::Autofill>,
@@ -912,6 +911,11 @@ impl State {
     pub fn toggle_voice(&mut self, tx: &mut Tx) {
         self.voice_off = !self.voice_off;
         self.persist();
+        #[cfg(target_os = "android")]
+        if self.voice_off {
+            let stop_even_if_the_save_failed = self.control_update(&[]).to_string();
+            crate::platform::publish_controls(&stop_even_if_the_save_failed);
+        }
         tx.haptic(rune::Haptic::Selection);
     }
 

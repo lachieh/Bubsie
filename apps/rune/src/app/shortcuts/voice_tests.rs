@@ -62,7 +62,6 @@ fn android_name_checks_only_see_the_verified_profile_and_exclude_the_selected_id
     profile.archived_babies.push(other);
     let snapshot = android_snapshot(&s);
     assert_eq!(snapshot["baby"], "Olive");
-    // A second child with the same name must keep that name ambiguous.
     assert_eq!(
         snapshot["otherNames"],
         serde_json::json!(["Olive", "Archived"])
@@ -330,7 +329,7 @@ fn android_requires_a_fresh_profile_and_selected_child_read_even_for_instant_log
         match cause {
             0 => crate::app::shortcuts::bridge::recent_received(baby),
             1 => s.failed(Request::Recent(baby), Error::Unavailable),
-            2 => (), // A superseded read isn't a verified response.
+            2 => (),
             _ => {
                 crate::app::shortcuts::bridge::recent_received(baby);
                 s.journal
@@ -358,7 +357,6 @@ fn turning_voice_off_withdraws_the_child_and_refuses_requests_already_sent() {
     android(&s, 1, "diaper", "wet", "diaper");
     android(&s, 2, "lastFeed", "UTC", "family");
     s.toggle_voice(&mut rune::Tx::default());
-    // False tells Android to stop. Null only means no child is ready.
     assert_eq!(s.control_update(&[])["voice"], false);
     refresh(&mut s);
     assert!(rejected(1).contains("is off"));

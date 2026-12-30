@@ -60,8 +60,6 @@ internal data class Lookup(
     }
 }
 
-// Negative checks only. The vocabulary can veto a mismatched prediction but
-// cannot create a tool call, choose a date, or authorize a write.
 private val topics = mapOf(
     "soiled" to Regex("""\b(poo(?:p)?(?:s|ed|ing)?|poo'd|soiled|dirty|stools?|bowel movements?)\b"""),
     "wet" to Regex("""\b(wet|pee(?:d|s)?|wee(?:d|s)?)\b"""),
@@ -146,8 +144,6 @@ internal fun consistentWith(input: String, request: Care): Boolean {
     if (days.size == 2 && lookup.subject == "sleep" && !quantity.containsMatchIn(text) &&
         lookup.operation != "duration") return false
     val span = timeSpan.find(text)
-    // A model-supplied "today" can hide the most recent event. Require
-    // evidence of a time window before narrowing a latest-event search.
     if (days.isEmpty() && lookup.period != "all" &&
         (fullHistory.containsMatchIn(text) || (lookup.operation == "latest" && span == null))) return false
     span?.destructured?.let { (n, unit) ->

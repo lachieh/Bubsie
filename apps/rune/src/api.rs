@@ -513,7 +513,6 @@ impl Api {
         self.send(&next, query, &vars).await
     }
 
-    // Only schema validation proves a write was never executed.
     async fn compatible(&mut self, query: &str, vars: Value) -> Result<Value> {
         let fallback = match query {
             SHARED_RECENT => RECENT,
@@ -967,7 +966,6 @@ impl Api {
                         (VOICE_PERIOD, json!({"baby":baby, "start":start, "end":end}))
                     }
                 };
-                // An inaccessible child also returns an empty list. Never interpret that as a zero.
                 let mut data = self.authorized(query, vars).await?;
                 if data["me"]["id"] != json!(user)
                     || data["myHousehold"]["id"] != json!(household)

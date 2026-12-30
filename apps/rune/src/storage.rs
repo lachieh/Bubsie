@@ -73,7 +73,6 @@ pub struct Local {
     pub web: Option<Url>,
     pub owner: Option<Owner>,
     pub journal: Journal,
-    /// Belongs to the device. The journal and its preferences go at sign-out.
     #[serde(default)]
     pub voice_off: bool,
     #[cfg(not(target_arch = "wasm32"))]

@@ -28,8 +28,6 @@ internal class Selection(snapshot: JSONObject) {
         other != null && scope == other.scope && family == other.family && baby == other.baby &&
             otherNames == other.otherNames
 
-    // Names never select a child. Match whole display names locally and refuse
-    // a sibling or an ambiguous match even if the model would omit the name.
     fun forNano(input: String): String? {
         fun name(value: String) = Regex(
             """(?<![\p{L}\p{M}\p{N}-])${Regex.escape(value.trim())}(?![\p{L}\p{M}\p{N}-])""",
@@ -60,8 +58,6 @@ internal data class Answer(
     val metric: Long? = null,
 )
 
-// One in-flight request. All dispatch and cancellation happen on the main looper.
-// Rune checks allowed synchronously immediately before touching the journal.
 internal object VoiceJournal {
     private class Request(val id: Long, val permitted: () -> Boolean) {
         val done = CompletableDeferred<String>()

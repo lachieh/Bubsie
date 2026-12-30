@@ -174,7 +174,6 @@ impl State {
         } else if self.selected_timer_gap() == Some(&TimerGap::Denied) {
             None
         } else if matches!(action, "finishSleep" | "finishFeed" | "finishPump") {
-            // Finishing a paused interval keeps its original end time.
             let kind = match action {
                 "finishFeed" => Kind::Feed,
                 "finishPump" => Kind::Pump,

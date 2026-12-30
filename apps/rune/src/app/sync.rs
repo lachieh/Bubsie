@@ -1169,8 +1169,6 @@ impl State {
         if let Request::Write(pending, _) = request
             && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
         {
-            // A local pause is only valid for the exact revision we just
-            // closed. A newer receipt, resume or queued finish wins.
             if local_pause
                 && let Some(row) = &saved
                 && let Change::Edit { before, after } = &pending.change
@@ -1350,7 +1348,6 @@ impl State {
         }
         #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
         if matches!(request, Request::VoiceHistory { .. }) {
-            // The waiting command fails closed without a matching history response.
             return;
         }
         self.offline = error == Error::Unavailable;

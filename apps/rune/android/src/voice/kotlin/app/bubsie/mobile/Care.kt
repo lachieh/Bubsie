@@ -47,8 +47,6 @@ internal sealed class Care(val action: String) {
                     val ml = if (unit == "oz") (amount * 29.5735).roundToInt()
                         else number.toIntOrNull() ?: return null
                     if (ml !in 1..2000 || amount <= 0) return null
-                    // Check Nano's extracted quantity against the transcript. AppFunctions
-                    // supplies a typed argument directly and has no transcript.
                     if (input != null) {
                         val stated = units.findAll(input).singleOrNull()?.value?.lowercase()
                             ?: return Missing(action, "How much? Include ml or oz.")

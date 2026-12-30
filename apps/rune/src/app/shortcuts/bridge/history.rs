@@ -1,5 +1,3 @@
-//! A history read belongs to one pending voice command. It never replaces the
-//! recent journal or the date range currently being viewed in the app.
 use super::{Command, DENIED, Event, Id, State, update_reads};
 use crate::{api::Request, assistant::history::Lookup};
 
@@ -72,7 +70,6 @@ pub(super) fn waiting(command: &mut Command, s: &mut State) -> bool {
     }
 }
 
-// A write or poll may have delayed dispatch until after dismissal or a lock.
 pub(in crate::app) fn active(ticket: u64, s: &State) -> bool {
     super::REQUESTS.lock().unwrap().iter().any(|command| {
         command.id == ticket

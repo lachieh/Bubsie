@@ -28,8 +28,6 @@ internal sealed class NanoState {
     }
 }
 
-// Main thread. Only an explicit download outlives the last visible dialog.
-// AICore owns the assets, including downloads started by another app.
 internal class NanoController(
     private val scope: CoroutineScope,
     private val prefs: SharedPreferences,
@@ -67,7 +65,6 @@ internal class NanoController(
         }
     }
 
-    // Keeps the caregiver's own Nano choice for when voice comes back.
     fun stop() {
         release()
         if (current != NanoState.Off) state.value = NanoState.Checking
@@ -98,7 +95,6 @@ internal class NanoController(
         worker = scope.launch {
             try {
                 val model = client ?: create().also { client = it }
-                // Another app might have installed the model since we drew the button.
                 var status = availability(model)
                 if (download && status == Nano.Status.DOWNLOADABLE) {
                     transfer(model)

@@ -2,6 +2,7 @@ package app.bubsie.mobile
 
 import android.app.Application
 import android.os.Build
+import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -79,7 +80,7 @@ internal class VoiceApplication : Application(), VoiceHost {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // The service independently requires a live, unlocked session grant.
+                Log.w("BubsieVoice", "Android kept the functions listed. The app still refuses them.")
             }
         }
     }

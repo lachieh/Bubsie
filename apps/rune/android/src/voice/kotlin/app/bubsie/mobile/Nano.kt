@@ -28,14 +28,13 @@ internal fun NanoRequest.typedContent() =
     generateTypedContentRequest(
         generateContentRequest = content(),
         outputClass = task.output,
-        // The prompt already declares the JSON shape and actions for this turn.
-        // Keep the typed constraint without adding every write to read questions.
+        // ML Kit's safety check blocked ordinary care questions when it copied
+        // the schema into the prompt. The typed constraint applies either way.
         includeSchemaInPrompt = false,
     )
 
 @OptIn(ExperimentalGenAiApi::class)
 internal class Nano : NanoClient {
-    // The default is stable FULL. FAST and preview are not required on Nano 3.
     private val client = Generation.getClient()
     private var typed = false
 

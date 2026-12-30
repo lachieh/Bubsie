@@ -1,4 +1,3 @@
-//! Private, read-only journal operations. The model never supplies dates, identities or results.
 use super::{Details, Event, Feed, Instant, Kind, Log, TimeDelta, Tz, Uuid, boundary, duration};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -163,8 +162,6 @@ impl Lookup {
         })
     }
 
-    /// A full page cannot establish absence, or whether an older pending edit is the latest.
-    /// Expand the filtered search until it covers the answer. Never report a partial count.
     pub fn expand(&mut self, page: &[Event], visible: &[Event]) -> Result<bool, &'static str> {
         let Source::Latest(kind, limit) = self.source else {
             return Ok(false);

@@ -5,7 +5,6 @@ import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.common.GenAiException.ErrorCode
 import org.json.JSONObject
 
-// Keep the question and any SDK exception text out of diagnostics.
 internal fun GenAiException.guidance(): String {
     Log.w("BubsieVoice", "ML Kit error $errorCode")
     return when (errorCode) {
@@ -28,8 +27,6 @@ internal fun GenAiException.guidance(): String {
     }
 }
 
-// Only format or size failures can be recovered by changing the API format.
-// Never retry a safety block, quota, cancellation or service failure.
 internal fun GenAiException.canRetryAsJson() = when (errorCode) {
     ErrorCode.STRUCTURED_OUTPUT_REQUEST_ERROR, ErrorCode.STRUCTURED_OUTPUT_RESPONSE_ERROR,
     ErrorCode.STRUCTURED_OUTPUT_MAX_TOKENS_ERROR, ErrorCode.REQUEST_TOO_LARGE,

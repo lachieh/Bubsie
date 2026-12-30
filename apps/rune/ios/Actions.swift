@@ -306,7 +306,6 @@ struct QuickLog: AppIntent {
     case .feedRight: return try await Journal.voice("breast", "right")
     case .startPump: return try await Journal.voice("pump")
     case .wetDiaper:
-      // Match the three-second repeat guard on Rune's care controls for instant logs.
       if let last = Self.lastDiaper, last.scope == scope, .now - last.time < .seconds(3) {
         return "Check Bubsie before logging another wet diaper."
       }

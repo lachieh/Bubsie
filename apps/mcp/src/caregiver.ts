@@ -149,8 +149,6 @@ export const caregivers = ({ apiUrl, origin }: HttpConfig, issuer: Issuer) => {
     )
       return null;
     try {
-      // Only schedule a refresh using the upstream expiry. GraphQL verifies
-      // the session, identity and active child again on every MCP request.
       const exp = decodeJwt(connection.session.token).exp ?? 0;
       if (exp * 1000 <= Date.now() + 15_000) {
         connection.refreshing ??= refresh(connection.session);

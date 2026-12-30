@@ -12,7 +12,6 @@ export class OperationRefused extends Error {
 export const graphql =
   (apiUrl: string, token?: string, writable = false): Graphql =>
   async <T>(query: string, variables?: Record<string, unknown>) => {
-    // Only fixed single-operation documents defined here are ever dispatched.
     if (!writable && !query.trimStart().startsWith("query ")) {
       throw new Error("This operation requires write access.");
     }

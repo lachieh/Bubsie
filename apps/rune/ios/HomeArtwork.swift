@@ -46,7 +46,6 @@ struct HomePalette {
   }
 }
 
-// The app's summary shapes have different horizontal and vertical corner radii.
 struct HomeBlob: Shape {
   let radii: [Double]
 
@@ -56,7 +55,6 @@ struct HomeBlob: Shape {
     let y = radii.suffix(4).map { $0 * rect.height }
     let w = rect.width
     let h = rect.height
-    // Cubic approximation of a quarter ellipse.
     let inset = 1 - 4 * (sqrt(2.0) - 1) / 3
     var p = Path()
     p.move(to: CGPoint(x: x[0], y: 0))
@@ -81,7 +79,6 @@ struct HomeBlob: Shape {
   }
 }
 
-// SwiftUI paths matching the 24-point care icons in icon-paths.json.
 struct HomeIcon: View {
   let kind: HomeKind
   let size: CGFloat

@@ -119,8 +119,6 @@ impl Engine {
         }
     }
 
-    // A bounded long poll must not occupy the writer or wait behind its
-    // retries. The UI allows one observation at a time per visible session.
     pub fn observe(&self, id: Id, owner: Owner, request: Observe) {
         let vault = self.vault.clone();
         let inbox = self.inbox.clone();

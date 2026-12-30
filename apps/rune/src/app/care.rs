@@ -409,8 +409,6 @@ impl State {
             if self.now == after.started_at {
                 self.now += TimeDelta::milliseconds(1);
             }
-            // Another caregiver's clock can be ahead. Bound the interval
-            // without postponing the write until that device's start time.
             after.ended_at = Some(self.now.max(after.started_at));
         }
         after.paused = pause;

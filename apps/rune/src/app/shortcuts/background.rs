@@ -1,6 +1,4 @@
 //! An authenticated app intent can launch the host before UIKit connects a scene.
-//! The main thread owns one State. Attaching the window moves that State, including
-//! the API worker, in-flight commands and unsynced changes, into Rune.
 
 use super::{State, bridge};
 use crate::storage::Vault;
@@ -20,7 +18,6 @@ fn adopt(state: &mut State) -> bool {
     let Some(mut running) = BACKGROUND.take() else {
         return false;
     };
-    // The window hasn't seen any settings applied to the background Tx.
     running.appearance = None;
     running.hold_screen = false;
     *state = running;
@@ -88,8 +85,6 @@ mod tests {
     fn cold_intents_and_a_connecting_window_share_one_journal() {
         let _guard = test_bridge();
         for attach_early in [false, true] {
-            // Close the recent and profile connections to exercise a real
-            // offline restore, including the API worker's asynchronous wakes.
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let api = format!("http://{}/graphql", listener.local_addr().unwrap());
             let server = std::thread::spawn(move || {
@@ -140,7 +135,6 @@ mod tests {
             if attach_early {
                 assert!(adopt(&mut window));
             }
-            // Tests call the bridge explicitly because other tests run in parallel.
             while reply(id).is_none() {
                 if attach_early {
                     window.poll(0., &mut rune::Tx::default());

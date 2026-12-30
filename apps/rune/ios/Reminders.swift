@@ -12,7 +12,6 @@ struct ReminderSchedule: Decodable, Equatable {
   let silent: Bool
   let items: [String: Int64]
 
-  // Include the deadline so a late delivery can never be mistaken for the next log.
   private func identifier(_ key: String, _ at: Int64) -> String {
     "\(Self.prefix)\(key).\(at)"
   }

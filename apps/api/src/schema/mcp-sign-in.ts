@@ -11,8 +11,6 @@ import { builder } from "./builder.js";
 import { refuse } from "./errors.js";
 import { AuthPayloadType } from "./types.js";
 
-// Only the operator chooses the destination. Never redirect a normal sign-in
-// or invitation, and never create an account from an agent connection.
 builder.mutationField("requestMcpSignIn", (t) =>
   t.boolean({
     args: {

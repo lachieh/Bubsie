@@ -46,7 +46,6 @@ internal class TimerNotifications(
         get() = channelImportance != NotificationManager.IMPORTANCE_NONE
 
     private fun visibleTimers(timers: JSONObject): Map<String, JSONObject> {
-        // The tag is stable per baby and kind. The finish command identifies just this segment.
         val dismissals = app.dismissals()
         val stale = dismissals.all.keys.toMutableSet()
         val visible = mutableMapOf<String, JSONObject>()

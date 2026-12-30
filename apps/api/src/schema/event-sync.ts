@@ -71,8 +71,6 @@ const replay = (receipt: Receipt, current?: EventRow) => {
   return {
     event: {
       ...row,
-      // The receipt itself is immutable. A reconnecting client should
-      // re-read instead of publishing a superseded or deleted timer.
       superseded: current?.version !== receipt.version,
       createdAt: new Date(row.createdAt),
       startedAt: new Date(row.startedAt),
@@ -121,8 +119,6 @@ const timerEnd = async (tx: Transaction, event: NewEvent) => {
 const guardStart = async (tx: Transaction, args: Command, event: NewEvent) => {
   event.endedAt = await timerEnd(tx, event);
   if (!event.endedAt && isTimer(event.type, event.metadata)) {
-    // Different caregivers can choose different UUIDs for the same start.
-    // Only serialize new timers for this child, not the whole household.
     await lock(tx, 3, event.babyId);
     const [active] = await tx
       .select({ id: events.id })

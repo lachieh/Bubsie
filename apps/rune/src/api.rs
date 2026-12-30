@@ -434,8 +434,6 @@ impl Api {
             .ok_or(Error::Expired)
     }
 
-    // This transport is read-only. On a 401 the regular worker refreshes the
-    // session. Never rotate credentials or change the outbox from a watcher.
     pub async fn observe(&self, owner: &Owner, request: Observe) -> Result<Observation> {
         let session = self
             .vault
@@ -700,8 +698,6 @@ impl Api {
             Some(code) => (DELETE_ACCOUNT, json!({"email": email, "code": code})),
         };
         let response = if cfg!(target_arch = "wasm32") && code.is_some() {
-            // The session can disappear after the server commits. The receipt
-            // must still name the original owner before we clear their records.
             let current = self.current_session(session)?;
             self.post(
                 &current.server.api,
@@ -1009,8 +1005,6 @@ impl Api {
             }
             SendDeletionCode => self.account_deletion(None).await,
             DeleteAccount(code) => {
-                // A second tab's live update can trigger a session refresh
-                // before this tab receives the deletion receipt.
                 #[cfg(target_arch = "wasm32")]
                 let _lock = crate::browser::SessionLock::deletion().await?;
                 self.account_deletion(Some(code)).await

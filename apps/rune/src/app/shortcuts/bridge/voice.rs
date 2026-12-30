@@ -46,16 +46,12 @@ impl Request {
         let offline = self.recent_unavailable || command.profile != ProfileRead::Confirmed;
         let action = command.action.as_str();
         let value = &command.value;
-        // Only successful answers and journal commits carry a spoken result.
-        // Bridge errors remain failures, including a failed deferred save.
         match action {
             "diaper" | "milk" | "bottle" | "sleep" | "pump" | "breast" | "finishSleep"
             | "switch" => {
                 if self.timer != target(s, action) {
                     return "The timer changed. Check Bubsie before trying again.".into();
                 }
-                // A retry gets a new request ID. A side switch closes one feed
-                // and starts another at exactly the same time.
                 let since = s.now - chrono::TimeDelta::seconds(10);
                 if action == "switch"
                     && let Some((timer, false)) = self.timer

@@ -21,7 +21,6 @@ impl Reminder {
             .iter()
             .filter(|e| e.kind() == kind && e.started_at <= now)
         {
-            // Starting a timer withdraws the previous reminder, even while paused.
             if event.active_timer() {
                 return None;
             }

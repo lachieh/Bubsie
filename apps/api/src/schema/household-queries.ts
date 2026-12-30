@@ -98,8 +98,6 @@ builder.queryField("recentEvents", (t) =>
       type: t.arg.string({ required: false }),
     },
     resolve: (_root, args, ctx) => {
-      // Check membership and archival in the same snapshot as the page and
-      // timers. A previous profile read grants no access to a removed child.
       const accessible = ctx.db
         .select({ id: babies.id })
         .from(babies)

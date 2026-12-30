@@ -15,8 +15,6 @@ enum QuickCare {
 }
 
 impl QuickCare {
-    // A generic button has no rendered profile or event. Bind it to the
-    // cached log before refresh so a slow read can't make a blocked tap valid.
     fn capture(s: &State, command: &str) -> Option<Self> {
         let kind = Kind::HOME.into_iter().find(|k| k.key() == command)?;
         let events = s.events();
@@ -164,7 +162,6 @@ impl State {
 
     fn control_timer(&mut self, action: &str, value: &str, offline: bool) -> String {
         let timer = if action == "stop" || !value.is_empty() {
-            // A Live Activity targets the running interval it displayed.
             let id = value.parse::<Id>().ok();
             self.care_timers()
                 .into_iter()
@@ -173,7 +170,6 @@ impl State {
         } else if self.selected_timer_gap() == Some(&TimerGap::Denied) {
             None
         } else if action == "finishSleep" {
-            // Finishing a paused nap keeps its original end time.
             self.timer(&self.events(), Kind::Sleep)
         } else {
             self.timer(&self.events(), Kind::Feed)

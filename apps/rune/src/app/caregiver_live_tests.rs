@@ -47,8 +47,6 @@ impl Client {
         client
     }
 
-    // Only the real Rune inbox can wake this client. No timer tick, explicit
-    // refresh, focus change or manual HTTP read between the two caregivers.
     fn until(&mut self, ready: impl Fn(&State) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {

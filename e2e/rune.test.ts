@@ -1468,7 +1468,6 @@ test("two caregivers see the same nap start, pause, resume and finish without re
   const partner = await browser.newPage();
   try {
     await invitePartner(page, partner);
-    // Both directions must update well before the 30-second fallback refresh.
     const live = { timeout: 8000 };
     const sleep = /^Edit Sleep at /u;
     await button(page, "Sleep").click();
@@ -1482,7 +1481,6 @@ test("two caregivers see the same nap start, pause, resume and finish without re
     await button(partner, "Done").click();
     await expect(button(page, "Done")).toHaveCount(0, live);
     for (const caregiver of [page, partner]) {
-      // Resuming starts a second interval so the break doesn't count as sleep.
       await expect(button(caregiver, sleep)).toHaveCount(2, live);
       await expect(
         button(caregiver, /^Edit Sleep at .*(in progress|Pending)/u)
@@ -1851,8 +1849,6 @@ test("a live update in a second tab cannot lose the deletion receipt without Web
   await openRune(second);
   await expect(button(second, "Diaper")).toBeEnabled();
   await reviewAccountDeletion(page, email);
-  // Let the other tab observe the committed deletion before this tab gets
-  // its receipt. The real API still verifies the code and deletes the user.
   const receipt = Promise.withResolvers<void>();
   await page.route("**/graphql", async (route) => {
     if (!route.request().postData()?.includes("deleteAccount(")) {

@@ -46,8 +46,6 @@ export const verifyMagicLink = (
   mcpOrigin?: string
 ): Promise<AuthTokens | null> =>
   db.transaction(async (tx) => {
-    // Agent links are issued for one configured origin and can never be
-    // consumed as ordinary app sign-ins or used to create an account.
     if (token.startsWith("mcp:")) return null;
     const key = mcpOrigin ? mcpLinkKey(mcpOrigin, token) : token;
     const [link] = await tx

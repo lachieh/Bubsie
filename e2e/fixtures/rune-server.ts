@@ -71,7 +71,6 @@ export async function runeServer(baseURL: string) {
     },
     origin,
     [Symbol.asyncDispose]() {
-      // The page can still be waiting on a household update during teardown.
       const closing = server[Symbol.asyncDispose]();
       server.closeAllConnections();
       return closing;

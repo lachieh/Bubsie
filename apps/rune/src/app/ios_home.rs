@@ -10,8 +10,7 @@ use crate::{
     ui::RADII,
 };
 
-// WidgetKit recommends at least five minutes between timeline entries. Don't
-// extend the life of cached care data just because a screen or preference changed.
+// WidgetKit recommends at least five minutes between timeline entries.
 const STEP: TimeDelta = TimeDelta::minutes(5);
 const LIFETIME: TimeDelta = TimeDelta::minutes(30);
 
@@ -54,8 +53,6 @@ impl State {
         verified_scope(self)
     }
 
-    // Rebuild the displayed action from current Rune state. No URL, credential,
-    // journal entry or editable care payload needs to cross the App Group.
     fn home_command(
         &self,
         scope: &str,
@@ -196,7 +193,6 @@ impl State {
             false
         };
         if accepted {
-            // Only the persisted host reply can acknowledge a widget tap.
             self.toast = None;
             "Accepted".into()
         } else {

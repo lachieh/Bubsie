@@ -1,7 +1,6 @@
 import AppIntents
 import Foundation
 
-// Run Actions.swift on Mac Catalyst without opening Bubsie or using the app group.
 @MainActor enum SharedControls {
   static var commands = ["scope": "family-a"]
 }

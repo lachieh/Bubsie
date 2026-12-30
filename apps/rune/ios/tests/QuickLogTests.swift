@@ -96,7 +96,7 @@ func bubsie_cancel(_ id: UInt64) {}
     precondition(blocked.contains("Unlock") && calls.isEmpty)
     do {
       _ = try await StartSleep().perform()
-      preconditionFailure("A locked iPhone should not answer a care question")
+      preconditionFailure("A locked iPhone should not start sleep")
     } catch {
       precondition(calls.isEmpty)
     }

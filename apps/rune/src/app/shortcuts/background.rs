@@ -58,7 +58,13 @@ fn poll(open: impl FnOnce() -> Option<Vault>, wake: rune::Waker) {
             *slot = Some(state);
         }
         if let Some(state) = slot {
-            state.poll(0., &mut rune::Tx::default());
+            // A default Tx reports a visible window. A cold intent must not
+            // start the foreground household watcher before UIKit connects.
+            let mut tx = rune::Tx {
+                window_hidden: true,
+                ..Default::default()
+            };
+            state.poll(0., &mut tx);
         }
     });
 }

@@ -63,7 +63,7 @@ private struct VoiceError: LocalizedError, CustomLocalizedStringResourceConverti
 
   // Rune's engine can wake us from its API worker. Only the main actor may
   // poll or transfer the journal to a connecting window.
-  private static func pollBackground() {
+  fileprivate static func pollBackground() {
     bubsie_poll_background {
       Task { @MainActor in Journal.pollBackground() }
     }
@@ -388,7 +388,12 @@ struct Shortcuts: AppShortcutsProvider {
         }
         scheduled = false
         schedule(true)
+        guard UIApplication.shared.isProtectedDataAvailable else {
+          finish(false)
+          return
+        }
         bubsie_action(0, "replay", "")
+        Journal.pollBackground()
       }
     }
   }

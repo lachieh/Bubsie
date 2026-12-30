@@ -346,6 +346,110 @@ fn widget_actions_sync_to_a_second_client_without_replays() {
 }
 
 #[test]
+#[cfg(feature = "android-voice")]
+fn voice_pause_replay_and_history_on_both_server_generations() {
+    use crate::{assistant::history::Source, journal::Journal};
+    let temp = TempDir::new().unwrap();
+    let (mut phone, _) = client(&temp, "voice");
+    let email = format!("{}@example.test", Id::new_v4());
+    run(&mut phone, Request::SendLink(email.clone()));
+    verify(&mut phone, &email);
+    run(&mut phone, Request::CreateHousehold);
+    let Reply::Baby(baby) = run(
+        &mut phone,
+        Request::SaveBaby {
+            id: None,
+            fields: json!({"name":"Robin","birthDate":"2026-01-17"}),
+        },
+    ) else {
+        panic!()
+    };
+    let account = profile(&mut phone);
+    let household = account.my_household.unwrap().id;
+    let now = Utc::now();
+    let sleep = write(
+        &mut phone,
+        Change::Create(Event {
+            paused: false,
+            version: None,
+            logged_by_id: None,
+            created_at: None,
+            id: Id::new_v4(),
+            baby_id: baby.id,
+            started_at: now - TimeDelta::minutes(25),
+            ended_at: None,
+            details: Details::inferred(Kind::Sleep, &[]),
+        }),
+    )
+    .unwrap();
+    let mut paused = sleep.clone();
+    paused.ended_at = Some(now - TimeDelta::minutes(5));
+    paused.paused = true;
+    let mut finished = paused.clone();
+    finished.paused = false;
+    let mut journal = Journal::default();
+    journal.queue(
+        Change::Edit {
+            before: sleep,
+            after: paused.clone(),
+        },
+        now,
+    );
+    journal.queue(
+        Change::Edit {
+            before: paused,
+            after: finished.clone(),
+        },
+        now,
+    );
+    let pause = Request::Write(Box::new(journal.outbox[0].clone()), now);
+    let clear = Request::Write(Box::new(journal.outbox[1].clone()), now);
+    let legacy = std::env::var_os("BUBSIE_TEST_LEGACY_PAUSE").is_some();
+    for _ in 0..2 {
+        let row = match run(&mut phone, pause.clone()) {
+            Reply::LocalPause(row) if legacy => row,
+            Reply::Written(Some(row)) if !legacy => row,
+            _ => panic!("unexpected pause receipt"),
+        };
+        assert_eq!(row.paused, !legacy);
+        assert_eq!(row.version, Some(2));
+        assert_eq!(
+            row.ended_at.unwrap().timestamp_millis(),
+            finished.ended_at.unwrap().timestamp_millis()
+        );
+    }
+    for _ in 0..2 {
+        let Reply::Written(Some(row)) = run(&mut phone, clear.clone()) else {
+            panic!("missing resume receipt")
+        };
+        assert!(!row.active_timer());
+        assert_eq!(row.version, Some(3));
+    }
+    for source in [
+        Source::Latest(Kind::Sleep, 64),
+        Source::Period(now - TimeDelta::hours(1), now),
+    ] {
+        let lookup = |baby| Request::VoiceHistory {
+            ticket: 1,
+            baby,
+            user: account.me.id,
+            household,
+            source,
+        };
+        let Reply::Events(rows) = run(&mut phone, lookup(baby.id)) else {
+            panic!("missing history")
+        };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, finished.id);
+        assert_eq!(rows[0].version, Some(3));
+        assert!(matches!(
+            pollster::block_on(phone.run(&lookup(Id::new_v4()))),
+            Err(Error::Unauthorized)
+        ));
+    }
+}
+
+#[test]
 fn two_caregivers_pair_a_station_log_and_sync() {
     let temp = TempDir::new().unwrap();
     let (mut first, vault) = client(&temp, "first");

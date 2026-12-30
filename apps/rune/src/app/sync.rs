@@ -872,7 +872,11 @@ impl State {
     pub(super) fn respond(&mut self, request: Request, reply: Reply, tx: &mut Tx) -> bool {
         use Request as R;
         let reply = match reply {
-            Reply::Written(Some(ref row)) if self.journal.withdrawn(row.id) => Reply::Superseded,
+            Reply::Written(Some(ref row)) | Reply::LocalPause(ref row)
+                if self.journal.withdrawn(row.id) =>
+            {
+                Reply::Superseded
+            }
             other => other,
         };
         match reply {
@@ -1101,37 +1105,8 @@ impl State {
                 }
                 _ => {}
             },
-            Reply::Written(receipt) => {
-                // Resolve once before projecting into separate periods. A moved
-                // event may only have its newer revision in a different range.
-                let saved = receipt.as_ref().map(|row| self.newest_snapshot(row));
-                if let R::Write(pending, _) = request
-                    && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
-                {
-                    self.live.written(baby, id, saved.clone());
-                    // Only advance a draft when its exact optimistic contents
-                    // were confirmed. A refresh from a different writer cannot
-                    // change the revision the caregiver reviewed.
-                    if let (Some(original), Some(receipt)) = (&mut self.entry.original, &receipt)
-                        && original == pending.change.event()
-                    {
-                        original.version = receipt.version;
-                    }
-                    for period in self
-                        .range
-                        .iter_mut()
-                        .chain(&mut self.cached_ranges)
-                        .filter(|p| p.baby == baby)
-                    {
-                        let item = saved
-                            .as_ref()
-                            .filter(|e| e.overlaps(period.from, period.to, self.now))
-                            .cloned();
-                        update_snapshot(&mut period.events, id, item);
-                    }
-                    self.persist();
-                }
-            }
+            Reply::Written(receipt) => self.record_write(request, receipt, false),
+            Reply::LocalPause(row) => self.record_write(request, Some(row), true),
             Reply::Superseded => {
                 // A previous attempt committed but the event was subsequently
                 // changed or removed. Retire only that command, preserving the
@@ -1177,6 +1152,63 @@ impl State {
             Reply::Ok => self.completed(request),
         }
         true
+    }
+
+    fn record_write(
+        &mut self,
+        request: Request,
+        receipt: Option<crate::model::Event>,
+        local_pause: bool,
+    ) {
+        // Resolve once before projecting into separate periods. A moved
+        // event may only have its newer revision in a different range.
+        let saved = receipt.as_ref().map(|row| self.newest_snapshot(row));
+        if let Request::Write(pending, _) = request
+            && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
+        {
+            // A local pause is only valid for the exact revision we just
+            // closed. A newer receipt, resume or queued finish wins.
+            if local_pause
+                && let Some(row) = &saved
+                && let Change::Edit { before, after } = &pending.change
+                && before.running()
+                && after.paused
+                && !row.active_timer()
+                && row.version.is_some()
+                && row.version == pending.base.and_then(|v| v.checked_add(1))
+                && row.started_at.timestamp_millis() == after.started_at.timestamp_millis()
+                && row.ended_at.map(|t| t.timestamp_millis())
+                    == after.ended_at.map(|t| t.timestamp_millis())
+                && !self.journal.outbox.iter().any(|p| {
+                    p.change.event().id == id
+                        && (matches!(p.change, Change::Delete(_)) || !p.change.event().paused)
+                })
+            {
+                self.journal.paused.insert(id);
+            }
+            self.live.written(baby, id, saved.clone());
+            // Only advance a draft when its exact optimistic contents
+            // were confirmed. A refresh from a different writer cannot
+            // change the revision the caregiver reviewed.
+            if let (Some(original), Some(receipt)) = (&mut self.entry.original, &receipt)
+                && original == pending.change.event()
+            {
+                original.version = receipt.version;
+            }
+            for period in self
+                .range
+                .iter_mut()
+                .chain(&mut self.cached_ranges)
+                .filter(|p| p.baby == baby)
+            {
+                let item = saved
+                    .as_ref()
+                    .filter(|e| e.overlaps(period.from, period.to, self.now))
+                    .cloned();
+                update_snapshot(&mut period.events, id, item);
+            }
+            self.persist();
+        }
     }
 
     fn waiting_for_station(&self, code: &str) -> bool {

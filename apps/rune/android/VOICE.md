@@ -111,6 +111,11 @@ cloud inference. A network connection to Bubsie is required to refresh access
 and records. A save receipt means the phone saved the change locally. Check
 the journal before retrying if a request times out or sync fails.
 
+On older servers without shared pauses, Bubsie Voice syncs the end of the
+timed segment and keeps the paused state on this phone. Other caregivers
+see the completed segment. This also applies to pauses queued by build 4.
+Servers with shared timers keep the pause visible to all caregivers.
+
 ## Try Android AppFunctions without Gemini access
 
 On Android 16 or later, choose **Allow AppFunctions until lock**. This permits

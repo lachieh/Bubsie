@@ -19,6 +19,23 @@ const verificationLink = (token: string, join?: string) => {
   return url.href;
 };
 
+export const sendMcpLoginEmail = async (email: string, token: string) => {
+  if (!config.mcpOrigin) throw new Error("MCP is disabled");
+  const url = new URL("/device/verify", config.mcpOrigin);
+  url.hash = token;
+  await transport.sendMail({
+    from: config.smtpFrom,
+    subject: "Review an agent connection to Bubsie",
+    text: [
+      `Sign in to review access to ${config.webUrl} on ${config.mcpOrigin}.`,
+      url.href,
+      "This link expires in 10 minutes. Never share it with an agent. Only enter a code from a connection you started. You will choose a child and review permissions before granting access.",
+      "If you didn't request this, ignore the email.",
+    ].join("\n\n"),
+    to: email,
+  });
+};
+
 export const sendDeletionCode = async (email: string, code: string) => {
   await transport.sendMail({
     from: config.smtpFrom,

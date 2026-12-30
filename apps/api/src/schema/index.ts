@@ -2,6 +2,7 @@ import { builder } from "./builder";
 import "./types.js";
 import "./queries.js";
 import "./mutations.js";
+import "./mcp-sign-in.js";
 import "./account-deletion.js";
 import "./household-types.js";
 import "./household-queries.js";

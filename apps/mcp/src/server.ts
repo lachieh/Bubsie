@@ -1,29 +1,58 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-import { registerCodeModeTools } from "./code-mode/code-tools";
-import { NodeVmExecutor } from "./code-mode/executor";
-import { registerPrompts } from "./prompts/log-event";
-import { registerResources } from "./resources/baby-summary";
-import { registerBabyTools } from "./tools/babies";
-import { registerEventTools } from "./tools/events";
-import { registerHouseholdTools } from "./tools/household";
+import { version } from "../package.json" with { type: "json" };
+import { addBaby, listBabies } from "./tools/babies.js";
+import { editEvents, logEvent, readEvents } from "./tools/events.js";
+import { householdTools } from "./tools/household.js";
+import type { Access, Tool } from "./tools/tool.js";
 
-export const createServer = (getToken: () => string): McpServer => {
-  const server = new McpServer({
-    name: "bubsie",
-    version: "0.1.0",
-  });
+export const identity = { name: "bubsie", version };
+export const remoteTools: Tool[] = [listBabies, ...readEvents, logEvent(true)];
 
-  // Individual tools (for simple MCP clients)
-  registerHouseholdTools(server, getToken);
-  registerBabyTools(server, getToken);
-  registerEventTools(server, getToken);
-  registerResources(server, getToken);
+const createServer = (tools: Tool[], access: Access) => {
+  const server = new McpServer(identity);
+  for (const tool of tools) {
+    server.registerTool(
+      tool.name,
+      {
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: { readOnlyHint: tool.scope === "mcp" },
+      },
+      async (args) => ({
+        content: [
+          { type: "text", text: JSON.stringify(await tool.call(args, access)) },
+        ],
+      })
+    );
+  }
+  return server;
+};
+
+export const httpTools = (access: Access & { babyId: string }) =>
+  createServer(remoteTools, access);
+
+export const stdioTools = async (access: Access) => {
+  const { registerCodeModeTools } = await import("./code-mode/code-tools.js");
+  const { NodeVmExecutor } = await import("./code-mode/executor.js");
+  const { registerPrompts } = await import("./prompts/log-event.js");
+  const { registerResources } = await import("./resources/baby-summary.js");
+  const tools: Tool[] = [
+    ...householdTools,
+    listBabies,
+    addBaby,
+    ...readEvents,
+    logEvent(false),
+    ...editEvents,
+  ];
+  const server = createServer(tools, access);
+  registerResources(server, access.request);
   registerPrompts(server);
-
-  // Code mode tools (search_api + execute_code for token efficiency)
-  const executor = new NodeVmExecutor({ timeout: 10_000 });
-  registerCodeModeTools(server, getToken, executor);
-
+  registerCodeModeTools(
+    server,
+    tools,
+    access,
+    new NodeVmExecutor({ timeout: 10_000 })
+  );
   return server;
 };

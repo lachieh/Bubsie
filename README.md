@@ -112,6 +112,26 @@ to continue on the selected site.
 See the [Rune build guide](apps/rune/README.md) for local development,
 Android APKs, Xcode archives, TestFlight, passkeys and verified links.
 
+### Sharing care across devices
+
+One caregiver can start a nap and another can pause, resume or finish it.
+Sign in with separate accounts and join the same family. Changes appear
+while the app is visible and connected. After a device has been offline,
+let it sync before relying on its timers. See
+[sharing timers](apps/rune/README.md#sharing-timers-with-another-caregiver)
+for self-hosting requirements and offline behavior.
+
+- [Android](apps/rune/README.md#android) has timer notifications, Live
+  Updates on supported devices, Quick Settings tiles and Home Screen widgets.
+- [iPhone](apps/rune/README.md#ios) has interactive widgets, Live Activities,
+  Lock Screen controls and Shortcuts for the [Action button](apps/rune/README.md#iphone-action-button)
+  and [HomePod](apps/rune/ios/HomePod.md).
+- [Home Assistant](integrations/home-assistant/README.md) can follow timers
+  for each child. Enable writes only if your automations should log care.
+- [MCP](apps/mcp/README.md) lets you authorize an assistant to read one
+  child’s records over HTTP. Logging care requires a separate permission.
+  HTTP access is off by default.
+
 ### Updating from 0.6.0 or earlier
 
 Update the API and web images together. The app replaces the earlier web app
@@ -189,12 +209,6 @@ if a required URL or setting is missing, and print which one.
 
 Images are published to GHCR: `latest` follows releases and `nightly` follows
 `main`. Set `BUBSIE_IMAGE_TAG` to pin a version.
-
-### Optional agent access
-
-[Set up the Bubsie MCP server](apps/mcp/README.md) to let a caregiver share
-one child's recent entries and active timers with an agent. Logging requires
-separate permission. HTTP access is off by default.
 
 ## Development
 

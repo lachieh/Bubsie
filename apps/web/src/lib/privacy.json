@@ -7,7 +7,8 @@
       "title": "Who can see your log",
       "paragraphs": [
         "You and the caregivers who join your family can see each other’s names and email addresses. Everyone in the family can view the baby profiles, care entries, notes and growth measurements, and can make changes to the shared log.",
-        "A station you pair can use your account to read and record care. Only share invitations and pairing codes with people you trust. Sign out of shared devices when you finish using them."
+        "A station you pair can use your account to read and record care. Only share invitations and pairing codes with people you trust. Sign out of shared devices when you finish using them.",
+        "If you connect Home Assistant or an assistant through MCP, it can receive family information and may be able to record care. Check who can use that service, see its history or run its automations. Disconnecting it does not delete copies it already saved."
       ]
     },
     {

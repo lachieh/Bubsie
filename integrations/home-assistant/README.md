@@ -6,6 +6,10 @@ you can log diapers and start or finish timers from Home Assistant.
 
 ## Install and pair
 
+For installation through HACS, follow the
+[Bubsie custom repository instructions](https://github.com/lachieh/ha-bubsie#hacs)
+and continue at step 2. To install from this checkout, start at step 1.
+
 1. Use Home Assistant Core 2026.10.4 or newer and a Bubsie server with
    versioned event writes and `includeRunning`. Copy **only**
    [custom_components/bubsie](custom_components/bubsie) into your Home
@@ -117,8 +121,9 @@ server. A self-hosted server can keep these automations on your LAN.
   reply is lost, check the shared log before issuing a new request.
 - Archived children become unavailable. Restoring the same child restores
   its sensors. Previously recorded history may remain in Home Assistant.
-- Home Assistant serializes actions on a station. Two different clients
-  starting timers simultaneously can still create overlapping timers.
+- Home Assistant serializes actions on a station. If a start is refused,
+  check for a paused timer in Bubsie. Older Bubsie servers can allow
+  overlapping timers when two clients start one at the same time.
 - An expired or revoked session prompts reauthentication with the original
   account. If only the refresh token was revoked, an existing access token
   may work until it expires (up to 15 minutes). If the API address moves,

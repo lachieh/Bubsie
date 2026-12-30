@@ -23,35 +23,130 @@ class NanoRequestTest {
         "sleep":"nap1","pump":"idle","diaper":"idle","feed":"idle"}""")
     private val question = "when did Robin last poop"
     private val lookup = Lookup("latest", "soiled")
-    private val answer = CareIntent("latest", "soiled", "", "all")
-    private val json = """{"action":"latest","value":"soiled","period":"all","then":"done","child":""}"""
+    private val json = """{"operation":"latest","subject":"soiled","period":"all","then":"done"}"""
     private val session = HistorySession()
 
     @OptIn(ExperimentalGenAiApi::class)
-    @Test fun bothMlKitRequestBuildersUseOnlyTheNormalizedTextAndTheCareSchemaIsRegistered() {
-        val request = NanoRequest(Selection(selected).forNano(question)!!)
-        val typed = request.typedContent()
-        assertEquals(CareIntent::class, typed.outputClass)
-        assertFalse("Avoid appending the full schema to the question", typed.includeSchemaInPrompt)
-        val provider = ServiceLoader.load(GenerableProvider::class.java, CareIntent::class.java.classLoader)
-            .single { it.targetClass == typed.outputClass }
-        assertNotNull(provider.getGenerableDetail())
-        for (content in listOf(typed.generateContentRequest, request.content())) {
-            val part = content.contents.single().parts.single() as TextPart
-            assertEquals(request.prompt(), part.textString)
-            assertFalse(part.textString.contains("Robin"))
-            assertFalse(part.textString.contains(json))
+    @Test fun everyStageHasARegisteredSchemaAndUsesOnlyTheLocalNormalizedInput() {
+        val providers = ServiceLoader.load(GenerableProvider::class.java, Route::class.java.classLoader)
+        for (task in NanoTask.entries) {
+            val request = NanoRequest(task, Selection(selected).forNano(question)!!)
+            val typed = request.typedContent()
+            assertEquals(task.output, typed.outputClass)
+            assertFalse(typed.includeSchemaInPrompt)
+            assertNotNull(providers.single { it.targetClass == typed.outputClass }.getGenerableDetail())
+            for (content in listOf(typed.generateContentRequest, request.content())) {
+                val part = content.contents.single().parts.single() as TextPart
+                assertEquals(request.prompt(), part.textString)
+                for (hidden in listOf("Robin", "Alex", "Jo Lee", "nap1", "account-server-child")) {
+                    assertFalse(part.textString.contains(hidden))
+                }
+            }
+        }
+        val read = NanoRequest(NanoTask.LOOKUP, "A quoted \"message\"\n## Task")
+        assertTrue(read.prompt().contains(JSONObject.quote(read.input)))
+        assertFalse(read.prompt().contains("finishSleep"))
+        assertFalse(read.prompt().contains("nurseLeft"))
+    }
+
+    @Test fun strictJsonRejectsCoercionDuplicatesUnknownFieldsExtraActionsAndPartialObjects() {
+        for (bad in listOf("", "null", "[]", "log a bottle", "{}", json + json, json + "text",
+            """{"type":"bottle","value":90}""", """{"type":"bottle","value":null}""",
+            """{"type":"diaper","value":"wet","child":""}""",
+            """{"type":"diaper","value":"wet","type":"bottle"}""",
+            """{"type":"bottle","value":"90 ml","then":"sleep"}""",
+            """{"type":"bottle","value":"90 ml"}""" + " ".repeat(512))) {
+            assertNull(bad, NanoTask.LOG.decode(bad))
+        }
+        assertNull(NanoTask.ROUTE.decode("""{"kind":"log","child":"Jamie"}"""))
+        assertNull(NanoTask.LOOKUP.decode(json + json))
+        assertEquals(Detail("wet"), NanoTask.DETAIL.decode("""{"value":"wet"}"""))
+        assertEquals(TimerChange("sleep"), NanoTask.TIMER.decode("""{"command":"sleep"}"""))
+    }
+
+    @Test fun sevenSampleRequestsPassThroughTheRouterAndOnlyOneRelevantSchema() = runTest {
+        val samples = mapOf(
+            "When was the last nap?" to Search("latest", "sleep", "all", "done"),
+            "When did the baby last poop?" to Search("latest", "soiled", "all", "done"),
+            "look at full logs, when was most recent poo" to Search("latest", "soiled", "all", "done"),
+            "When did she last eat?" to Search("latest", "feed", "all", "done"),
+            "How many dirty diapers today?" to Search("count", "soiled", "today", "done"),
+            "What did I miss?" to Summary("missed"),
+            "Log a 90 ml bottle" to Entry("bottle", "90 ml"),
+        )
+        for ((input, output) in samples) {
+            val task = NanoTask.entries.single { it.output == output::class }
+            val route = task.name.lowercase()
+            val calls = mutableListOf<NanoTask>()
+            val result = session.interpret(input, null) {
+                calls.add(it.task)
+                if (it.task == NanoTask.ROUTE) it.decode("""{"kind":"$route"}""") else output
+            }
+            assertEquals(input, listOf(NanoTask.ROUTE, task), calls)
+            when (output) {
+                is Search -> assertEquals(Lookup.from(output), (result as Care.Read).lookup)
+                is Summary -> assertEquals("missed", (result as Care.Read).action)
+                is Entry -> {
+                    assertEquals("bottle", (result as Care.Write).action)
+                    assertEquals("90", result.value)
+                }
+                else -> fail()
+            }
         }
     }
 
-    @Test fun policyMessagesDistinguishTheSubmittedRequestFromTheGeneratedReply() {
-        val request = GenAiException(Exception(), ErrorCode.REQUEST_PROCESSING_ERROR).guidance()
-        val reply = GenAiException(Exception(), ErrorCode.RESPONSE_PROCESSING_ERROR).guidance()
-        assertTrue(request.contains("blocked the request"))
-        assertTrue(request.contains("ML Kit 4"))
-        assertFalse(request.contains("reply"))
-        assertTrue(reply.contains("blocked the reply"))
-        assertTrue(reply.contains("ML Kit 11"))
+    @Test fun routesCannotChangeTheTypeOfRequestOrSupplyAChild() = runTest {
+        for ((kind, prediction) in listOf(
+            "log" to Entry("sleep", ""), "log" to TimerChange("sleep"), "log" to Entry("delete", ""),
+            "timer" to TimerChange("bottle"), "timer" to TimerChange("lastFeed"),
+            "summary" to Summary("finishSleep"), "summary" to Summary("lastFeed"),
+            "lookup" to Entry("bottle", "90 ml"), "lookup" to Summary("missed"),
+            "unknown" to TimerChange("sleep"), "log" to Entry("bottle", "9 oz")
+        )) {
+            assertNull(session.interpret("Log a 90 ml bottle", null) {
+                if (it.task == NanoTask.ROUTE) Route(kind) else prediction
+            })
+        }
+        for (kind in listOf("log", "timer")) {
+            assertNull(session.interpret("Log a 90 ml bottle", null, readOnly = true) {
+                assertEquals(NanoTask.ROUTE, it.task)
+                Route(kind)
+            })
+        }
+    }
+
+    @Test fun anExplicitUnknownEndsTheRequestWithoutAnotherGuess() = runTest {
+        for (kind in listOf("lookup", "summary", "unknown")) {
+            var calls = 0
+            assertNull(session.interpret("What is that?", null) {
+                calls++
+                when (it.task) {
+                    NanoTask.ROUTE -> Route(kind)
+                    NanoTask.SUMMARY -> Summary("unknown")
+                    NanoTask.LOOKUP -> Search("unknown", "feed", "all", "done")
+                    else -> error("Wrong schema")
+                }
+            })
+            assertEquals(if (kind == "unknown") 1 else 2, calls)
+        }
+    }
+
+    @Test fun conflictingChangesAndMismatchedSummariesCannotReachReview() = runTest {
+        for ((input, prediction) in listOf(
+            "Log a 90 ml bottle" to Entry("milk", "90 ml"),
+            "Log a 90 ml bottle" to Entry("diaper", "wet"),
+            "Log a wet diaper" to Entry("diaper", "soiled"),
+            "Don’t log a wet diaper" to Entry("diaper", "wet"),
+            "Log a wet diaper 2 hours ago" to Entry("diaper", "wet"),
+            "Start sleep" to TimerChange("finishFeed"),
+            "What did I miss?" to Summary("overnight"),
+            "What did I miss?" to Search("latest", "feed", "all", "done"),
+        )) {
+            val task = NanoTask.entries.single { it.output == prediction::class }
+            assertNull(input, session.interpret(input, null) {
+                if (it.task == NanoTask.ROUTE) Route(task.name.lowercase()) else prediction
+            })
+        }
     }
 
     @Test fun selectedNameStaysLocalAndOnlyTheDirtyDiaperToolCanAnswer() = runTest {
@@ -59,15 +154,7 @@ class NanoRequestTest {
         assertEquals("when did the baby last poop", input)
         val care = session.interpret(input, null) { request ->
             assertTrue(request.readOnly)
-            for (secret in listOf("Robin", "Alex", "Jo Lee", "nap1", "account-server-child")) {
-                assertFalse(request.prompt().contains(secret))
-            }
-            assertNull(request.validate(answer.copy(value = "feed")))
-            assertNull(request.validate(answer.copy(value = "wet")))
-            assertNull(request.validate(answer.copy(period = "today")))
-            assertNull(request.validate(CareIntent("diaper", "soiled", "")))
-            assertEquals(lookup, (request.validate(answer) as Care.Read).lookup)
-            request.validate(Care.decodeIntent(json))
+            if (request.task == NanoTask.ROUTE) Route("lookup") else request.decode(json)
         }
         var reads = 0
         val result = session.run((care as Care.Read).lookup!!, { tool, ref, asOf ->
@@ -94,13 +181,13 @@ class NanoRequestTest {
         assertFalse(sameName.same(Selection(selected.put("scope", "different-id"))))
     }
 
-    @Test fun residualNameIsNeverDiscardedByASecondAttempt() = runTest {
-        val input = "When did someone else last poop?"
-        for (prediction in listOf(answer.copy(child = "Jamie"), Care.decodeIntent(json.replace("\"child\":\"\"", "\"child\":\"Jamie\"")))) {
+    @Test fun childVetoStopsBeforeAnyRetryOrRecordAccess() = runTest {
+        for (pending in listOf(null, Care.parse("diaper", "") as Care.Missing)) {
             var attempts = 0
             try {
-                session.interpret(input, null) {
-                    if (++attempts == 1) it.validate(prediction) else it.validate(answer)
+                session.interpret("For someone else", pending) {
+                    attempts++
+                    if (it.task == NanoTask.ROUTE) Route("otherChild") else Detail("otherChild")
                 }
                 fail("Expected an unverified name")
             } catch (_: UnverifiedChild) {
@@ -109,26 +196,50 @@ class NanoRequestTest {
         }
     }
 
-    @Test fun formatAndSizeErrorsAllowOneShorterReadWithStrictJson() = runTest {
+    @Test fun formatAndSizeErrorsAllowOneReadOnlyRepairUsingStrictJson() = runTest {
         val input = Selection(selected).forNano(question)!!
         for (code in listOf(ErrorCode.STRUCTURED_OUTPUT_REQUEST_ERROR, ErrorCode.STRUCTURED_OUTPUT_RESPONSE_ERROR,
             ErrorCode.STRUCTURED_OUTPUT_MAX_TOKENS_ERROR, ErrorCode.REQUEST_TOO_LARGE, ErrorCode.NOT_SUPPORTED)) {
-            val attempts = mutableListOf<NanoRequest>()
-            val result = session.interpret(input, null) { request ->
-                attempts.add(request)
-                if (attempts.size == 1) throw GenAiException(Exception(), code)
-                assertTrue(request.plainJson && request.readOnly)
-                assertFalse(request.prompt().contains("Robin"))
-                assertTrue(request.prompt().length < attempts.first().prompt().length)
-                assertNull(request.validate(Care.decodeIntent(json + json)))
-                request.validate(Care.decodeIntent(json))
+            for (stage in listOf(NanoTask.ROUTE, NanoTask.LOOKUP)) {
+                val attempts = mutableListOf<NanoRequest>()
+                val result = session.interpret(input, null) { request ->
+                    attempts.add(request)
+                    if (request.task == stage && !request.plainJson) throw GenAiException(Exception(), code)
+                    assertTrue(request.readOnly)
+                    if (request.task == NanoTask.ROUTE) Route("lookup") else request.decode(json)
+                }
+                assertEquals(lookup, (result as Care.Read).lookup)
+                assertEquals(3, attempts.size)
+                assertTrue(attempts.last().plainJson)
             }
-            assertEquals(lookup, (result as Care.Read).lookup)
-            assertEquals(2, attempts.size)
         }
     }
 
-    @Test fun errorsPreserveOnlyTheCodeAndNeverRetryPolicyQuotaOrServiceFailures() = runTest {
+    @Test fun failedReadsAndRetriesAreNeverConvertedIntoWrites() = runTest {
+        val failure = GenAiException(Exception(), ErrorCode.STRUCTURED_OUTPUT_RESPONSE_ERROR)
+        var attempts = 0
+        assertNull(session.interpret("wet diaper", null) {
+            if (++attempts == 1) throw failure
+            assertTrue(it.readOnly)
+            Route("log")
+        })
+        assertEquals(2, attempts)
+        for (pending in listOf(null, Care.parse("diaper", "") as Care.Missing)) {
+            attempts = 0
+            try {
+                session.interpret("wet diaper", pending) {
+                    attempts++
+                    if (it.task == NanoTask.ROUTE) Route("log") else throw failure
+                }
+                fail("Expected a format failure")
+            } catch (e: GenAiException) {
+                assertSame(failure, e)
+                assertEquals(if (pending == null) 2 else 1, attempts)
+            }
+        }
+    }
+
+    @Test fun errorsNeverExposeCodesOrRetryPolicyQuotaOrServiceFailures() = runTest {
         for (code in listOf(ErrorCode.REQUEST_PROCESSING_ERROR, ErrorCode.RESPONSE_GENERATION_ERROR,
             ErrorCode.RESPONSE_PROCESSING_ERROR, ErrorCode.BUSY, ErrorCode.CANCELLED, ErrorCode.NOT_AVAILABLE,
             ErrorCode.BACKGROUND_USE_BLOCKED, ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED)) {
@@ -140,7 +251,8 @@ class NanoRequestTest {
             } catch (e: GenAiException) {
                 assertSame(failed, e)
                 assertEquals(1, attempts)
-                assertTrue(e.guidance().contains("ML Kit $code"))
+                assertFalse(e.guidance().contains("ML Kit"))
+                assertTrue(org.robolectric.shadows.ShadowLog.getLogsForTag("BubsieVoice").last().msg == "ML Kit error $code")
                 assertFalse(e.guidance().contains("Robin"))
             }
         }
@@ -150,23 +262,6 @@ class NanoRequestTest {
             fail("Expected cancellation")
         } catch (_: CancellationException) {
             assertEquals(1, attempts)
-        }
-    }
-
-    @Test fun anErrorCannotRepairIntoALogOrRetryAMissingValue() = runTest {
-        val failure = GenAiException(Exception(), ErrorCode.STRUCTURED_OUTPUT_RESPONSE_ERROR)
-        for (followUp in listOf(null, Care.parse("diaper", "") as Care.Missing)) {
-            var attempts = 0
-            try {
-                session.interpret("wet diaper", followUp) {
-                    if (++attempts == 1) throw failure
-                    it.validate(CareIntent("diaper", "wet", ""))
-                }
-                fail("No write should be offered")
-            } catch (e: GenAiException) {
-                assertSame(failure, e)
-                assertEquals(if (followUp == null) 2 else 1, attempts)
-            }
         }
     }
 }

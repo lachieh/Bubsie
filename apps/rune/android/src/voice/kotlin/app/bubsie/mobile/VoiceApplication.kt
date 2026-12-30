@@ -39,7 +39,9 @@ internal class VoiceApplication : Application(), VoiceHost {
             Toast.makeText(activity, "Sign in and refresh the selected baby’s logs first.", Toast.LENGTH_LONG).show()
             return
         }
-        dialog = AskDialog(activity, this, target) { dialog = null }.also { it.show() }
+        dialog = AskDialog(activity, this, target, nano, activity::openNanoSettings) {
+            dialog = null
+        }.also { it.show() }
     }
 
     override fun pause(activity: BubsieActivity, stopped: Boolean) {

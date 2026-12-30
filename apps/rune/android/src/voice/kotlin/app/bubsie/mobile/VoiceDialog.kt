@@ -3,15 +3,19 @@ package app.bubsie.mobile
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import kotlin.math.roundToInt
 
 @SuppressLint("SetTextI18n")
@@ -29,9 +33,11 @@ internal abstract class VoiceDialog(
         setPadding(dp(20), dp(18), dp(20), dp(12))
     }
     protected val scroll = ScrollView(context).apply { addView(body) }
-    private val title = label(heading, 30, colors.text).apply {
+    protected val title = label(heading, 30, colors.text).apply {
         typeface = Typeface.createFromAsset(activity.assets, "fonts/InstrumentSerif-Regular.ttf")
+        ViewCompat.setAccessibilityHeading(this, true)
     }
+    protected val close = button("Close", quiet = true) { cancel() }
 
     init {
         setTitle(heading)
@@ -39,7 +45,7 @@ internal abstract class VoiceDialog(
         body.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(button("Close") { dismiss() })
+            addView(close)
         })
         setContentView(scroll)
     }
@@ -64,15 +70,30 @@ internal abstract class VoiceDialog(
         setLineSpacing(dp(2).toFloat(), 1f)
     }
 
-    protected fun button(name: String, primary: Boolean = false, click: () -> Unit) = Button(context).apply {
+    protected fun button(
+        name: String,
+        primary: Boolean = false,
+        quiet: Boolean = false,
+        click: () -> Unit,
+    ) = Button(context).apply {
         text = name
         isAllCaps = false
-        typeface = font
+        typeface = Typeface.create(font, Typeface.BOLD)
         textSize = 15f
         minHeight = dp(48)
-        setPadding(dp(10), 0, dp(10), 0)
-        setTextColor(if (primary && !dark) colors.onPrimary else colors.text)
-        background = rounded(if (primary && !dark) colors.primary else if (primary) colors.line else colors.raised)
+        minWidth = dp(48)
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        val foreground = if (primary && !dark) colors.onPrimary else colors.text
+        setTextColor(foreground)
+        val fill = when {
+            quiet -> Color.TRANSPARENT
+            !primary -> colors.raised
+            dark -> colors.border
+            else -> colors.primary
+        }
+        val ripple = ColorStateList.valueOf((foreground and 0x00ffffff) or 0x24000000)
+        stateListAnimator = null
+        background = RippleDrawable(ripple, rounded(fill), rounded(Color.WHITE))
         setOnClickListener { click() }
     }
 }

@@ -10,20 +10,20 @@ internal data class Lookup(
     val then: String = "done",
 ) {
     companion object {
-        val operations = setOf("latest", "count", "duration", "previous", "next")
+        private val operations = setOf("latest", "count", "duration", "previous", "next")
         private val subjects = setOf("soiled", "wet", "diaper", "feed", "bottle", "nursing", "sleep", "pump")
         private val span = Regex("""([1-9]\d{0,2})([dh])""")
 
-        fun from(intent: CareIntent): Lookup? {
-            val op = intent.action
+        fun from(intent: Search): Lookup? {
+            val op = intent.operation
             val period = intent.period.ifEmpty { "all" }
             val then = intent.then.ifEmpty { "done" }
-            if (op !in operations || intent.value !in subjects) return null
+            if (op !in operations || intent.subject !in subjects) return null
             if (period !in setOf("all", "today", "yesterday")) {
                 val (n, unit) = span.matchEntire(period)?.destructured ?: return null
                 if (n.toInt() > if (unit == "d") 31 else 168) return null
             }
-            if (op == "duration" && (intent.value != "sleep" || period == "all")) return null
+            if (op == "duration" && (intent.subject != "sleep" || period == "all")) return null
             if (op in setOf("next", "previous") && (period != "all" || then != "done")) return null
             when (then) {
                 "compare" -> if (op != "count" && op != "duration") return null
@@ -31,7 +31,7 @@ internal data class Lookup(
                 "and", "done" -> Unit
                 else -> return null
             }
-            return Lookup(op, intent.value, period, then)
+            return Lookup(op, intent.subject, period, then)
         }
     }
 
@@ -78,6 +78,8 @@ private val quantity = Regex("""\b(how many|how often|count)\b""")
 private val timeSpan = Regex("""\b(\d+|one|two|three|four|five|six|seven)\s+(days?|hours?)\b""")
 private val eventTime = Regex("""\b(when|most recent|what time|latest)\b""")
 private val fullHistory = Regex("""\b(full|all|entire|whole)\s+(?:the\s+)?(logs?|history|records?)\b""")
+private val conflictingChange = Regex("""\b(no|not|never|don['’]?t|cancel|ago|last night|tomorrow|earlier|instead|or)\b""")
+private val catchUp = Regex("""\b(miss(ed)?|catch me up)\b""")
 
 internal fun Lookup.canStart(input: String): Boolean {
     val text = input.lowercase()
@@ -100,11 +102,28 @@ internal fun readOnlyQuestion(input: String): Boolean {
 }
 
 internal fun consistentWith(input: String, request: Care): Boolean {
-    if (request !is Care.Read) return !readOnlyQuestion(input)
     val text = input.lowercase()
+    if (catchUp.containsMatchIn(text) && request.action != "missed") return false
     val mentioned = topics.filterValues { it.containsMatchIn(text) }.keys.toMutableSet()
     if ("soiled" in mentioned || "wet" in mentioned) mentioned.remove("diaper")
     if ("bottle" in mentioned || "nursing" in mentioned) mentioned.remove("feed")
+    if (request !is Care.Read) {
+        if (readOnlyQuestion(text) || conflictingChange.containsMatchIn(text)) return false
+        val allowed = when (request.action) {
+            "diaper" -> setOf("diaper", "soiled", "wet")
+            "bottle" -> setOf("bottle", "feed")
+            "milk", "pump", "finishPump" -> setOf("pump")
+            "breast", "finishFeed", "switch" -> setOf("nursing", "feed")
+            "sleep", "finishSleep" -> setOf("sleep")
+            else -> return false
+        }
+        if (!allowed.containsAll(mentioned)) return false
+        if (request is Care.Write && request.action == "diaper") {
+            if ("wet" in mentioned && request.value == "soiled") return false
+            if ("soiled" in mentioned && request.value == "wet") return false
+        }
+        return true
+    }
     val lookup = request.lookup
     if (lookup == null) {
         if ("soiled" in mentioned || "wet" in mentioned || earlier.containsMatchIn(text) ||

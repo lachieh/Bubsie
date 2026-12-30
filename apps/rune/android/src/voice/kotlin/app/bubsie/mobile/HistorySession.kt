@@ -18,42 +18,95 @@ internal class HistorySession(private val clock: () -> Long = SystemClock::elaps
         input: String,
         followUp: Care.Missing?,
         readOnly: Boolean = readOnlyQuestion(input),
-        generate: suspend (NanoRequest) -> Care?,
+        generate: suspend (NanoRequest) -> Prediction?,
     ): Care? {
-        if (followUp != null) return generate(NanoRequest(input, followUp, readOnly = readOnly))
+        if (input.isBlank() || input.length > 300) return null
+        if (followUp != null) {
+            if (readOnly) return null
+            val detail = when (followUp.action) {
+                "diaper" -> "Diaper type only. Use wet, soiled (poo), or both."
+                "breast" -> "Nursing side only. Use left or right."
+                "bottle", "milk" -> "Volume only. Use digits plus ml or oz. Never convert or supply a missing unit."
+                else -> return null
+            }
+            val reply = generate(NanoRequest(NanoTask.DETAIL, input, detail, readOnly = false)) as? Detail
+                ?: return null
+            if (reply.value == "otherChild") throw UnverifiedChild()
+            val change = Care.parse(followUp.action, reply.value, input) as? Care.Write
+            return change?.takeIf { consistentWith(input, it) }
+        }
         val prior = previous?.let {
-            "The previous result was a $it. For 'before that' use action previous, value $it, period all."
+            "Previous result subject: $it. For 'before that' choose previous, subject $it, period all."
         }.orEmpty()
-        var failure: GenAiException? = null
-        val first = try {
-            generate(NanoRequest(input, context = prior, readOnly = readOnly))?.withHistory()
+        val routeRequest = NanoRequest(NanoTask.ROUTE, input, readOnly = readOnly)
+        var repair = false
+        val route = try {
+            generate(routeRequest)
         } catch (e: GenAiException) {
             if (!e.canRetryAsJson()) throw e
-            failure = e
+            repair = true
+            generate(NanoRequest(NanoTask.ROUTE, input, plainJson = true))
+        }
+        val task = when ((route as? Route)?.kind) {
+            "otherChild" -> throw UnverifiedChild()
+            "lookup" -> NanoTask.LOOKUP
+            "summary" -> NanoTask.SUMMARY
+            "log" -> if (readOnly || repair) return null else NanoTask.LOG
+            "timer" -> if (readOnly || repair) return null else NanoTask.TIMER
+            else -> return null
+        }
+        val reading = task == NanoTask.LOOKUP || task == NanoTask.SUMMARY
+        val context = if (task == NanoTask.LOOKUP) prior else ""
+        suspend fun extract(json: Boolean) =
+            generate(NanoRequest(task, input, context, readOnly = reading, plainJson = json))
+
+        if (!reading || repair) return validate(input, task, extract(repair))
+        // Repair only a malformed or inconsistent read. An explicit abstention,
+        // another child, a policy block or a cancelled call ends the turn.
+        val first = try {
+            extract(false)
+        } catch (e: GenAiException) {
+            if (!e.canRetryAsJson()) throw e
             null
         }
-        if (first != null && validStart(input, first)) return first
-        // A failed prediction can only be retried as a read. Never repair into a write.
-        val retry = generate(NanoRequest(
-            input,
-            context = "$prior READ only. Match subject and period. When means latest, how many means count.",
-            readOnly = true,
-            plainJson = true,
-        ))?.withHistory() as? Care.Read
-        if (retry != null && validStart(input, retry)) return retry
-        if (failure != null) throw failure
-        return null
+        if (first is Search && first.operation == "unknown" || first is Summary && first.summary == "unknown") {
+            return null
+        }
+        return validate(input, task, first) ?: validate(input, task, extract(true))
     }
 
-    // Older model output may still use the summary tool for a feed.
-    // The narrower AppFunctions API deliberately keeps its original contract.
-    private fun Care.withHistory(): Care =
-        if (this is Care.Read && action == "lastFeed") Care.Read("lookup", Lookup("latest", "feed")) else this
+    private fun validate(input: String, task: NanoTask, answer: Prediction?): Care? {
+        val result = when (task) {
+            NanoTask.LOOKUP -> {
+                val tool = lookup(input, answer) ?: return null
+                if (!tool.canStart(input) || (tool.operation == "previous" && tool.subject != previous)) return null
+                return Care.Read("lookup", tool)
+            }
+            NanoTask.SUMMARY -> {
+                val action = (answer as? Summary)?.summary ?: return null
+                if (action !in setOf("lastSide", "diapers", "elapsed", "overnight", "missed")) return null
+                Care.parse(action, "") as? Care.Read
+            }
+            NanoTask.LOG -> {
+                val entry = answer as? Entry ?: return null
+                if (entry.type !in setOf("diaper", "bottle", "milk")) return null
+                Care.parse(entry.type, entry.value.takeUnless { it == "missing" }.orEmpty(), input)
+            }
+            NanoTask.TIMER -> when (val command = (answer as? TimerChange)?.command) {
+                "nurseLeft" -> Care.parse("breast", "left")
+                "nurseRight" -> Care.parse("breast", "right")
+                "nurse" -> Care.parse("breast", "")
+                "sleep", "finishSleep", "finishFeed", "switch", "pump", "finishPump" -> Care.parse(command, "")
+                else -> null
+            }
+            else -> null
+        }
+        return result?.takeIf { consistentWith(input, it) }
+    }
 
-    private fun validStart(input: String, read: Care): Boolean {
-        if (read !is Care.Read) return true
-        val tool = read.lookup ?: return true
-        return tool.canStart(input) && (tool.operation != "previous" || tool.subject == previous)
+    fun lookup(input: String, answer: Prediction?): Lookup? {
+        val tool = Lookup.from(answer as? Search ?: return null) ?: return null
+        return tool.takeIf { consistentWith(input, Care.Read("lookup", it)) }
     }
 
     // The executor only accepts read tools. At most two lookups, with at most
@@ -71,8 +124,8 @@ internal class HistorySession(private val clock: () -> Long = SystemClock::elaps
         if (first.then == "done") return remember(a)
         if (first.then == "after" && a.anchor == null) return a
         val request = when (first.then) {
-            "compare" -> "Use action ${first.operation}, value ${first.subject}, for the OTHER period in the question."
-            "after" -> "Use action next, value the OTHER event that follows ${first.subject}, period all."
+            "compare" -> "Use operation ${first.operation}, subject ${first.subject}, for the OTHER period in the question."
+            "after" -> "Use operation next, subject the OTHER event that follows ${first.subject}, period all."
             else -> "Choose the other lookup from the question."
         }
         val fact = a.metric?.let { if (first.operation == "duration") "$it seconds" else "$it events" }

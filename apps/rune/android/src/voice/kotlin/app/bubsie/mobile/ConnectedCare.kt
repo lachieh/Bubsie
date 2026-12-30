@@ -26,7 +26,7 @@ internal object ConnectedCare {
 
     // Android 16's original index knows IDs but lacks parameter descriptions.
     // Invoke our own registered function by its generated ID through the platform.
-    suspend fun test(context: Context, action: String): String = suspendCancellableCoroutine { result ->
+    suspend fun invoke(context: Context, action: String): String = suspendCancellableCoroutine { result ->
         val manager = context.getSystemService(android.app.appfunctions.AppFunctionManager::class.java)
         val data = GenericDocument.Builder<GenericDocument.Builder<*>>("", "", "")
         val id = if (action == "lastFeed") {
@@ -48,7 +48,8 @@ internal object ConnectedCare {
                     ) ?: "Android returned no answer.")
                 }
                 override fun onError(error: AppFunctionException) {
-                    result.resume("Android declined the request (code ${error.errorCode}). Check access and connection.")
+                    android.util.Log.w("BubsieVoice", "AppFunction error ${error.errorCode}")
+                    result.resume("Android couldn’t complete that request. Check access and try again.")
                 }
             })
     }

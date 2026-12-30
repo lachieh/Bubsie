@@ -17,53 +17,68 @@ class HistorySessionTest {
     private val found = Answer("Robin’s last dirty diaper.", true, anchor, "private-clock")
     private val session = HistorySession()
 
-    // Exercise the text decoder and the typed ML Kit path against identical predictions.
-    private fun prediction(input: String, lookup: Lookup): Care? {
-        val (op, value, period, then) = lookup
-        val json = """{"action":"$op","value":"$value","child":"","period":"$period","then":"$then"}"""
-        val decoded = Care.decode(json, input = input)
-        val typed = Care.validate(CareIntent(op, value, "", period, then), null, input)
-        assertEquals(typed?.action, decoded?.action)
-        assertEquals((typed as? Care.Read)?.lookup, (decoded as? Care.Read)?.lookup)
-        return decoded
+    private fun Lookup.prediction(): Search {
+        val json = """{"operation":"$operation","subject":"$subject","period":"$period","then":"$then"}"""
+        val typed = Search(operation, subject, period, then)
+        assertEquals(typed, NanoTask.LOOKUP.decode(json))
+        return typed
+    }
+
+    private fun prediction(input: String, lookup: Lookup): Care.Read? =
+        session.lookup(input, lookup.prediction())?.let { Care.Read("lookup", it) }
+
+    private suspend fun HistorySession.search(input: String, lookup: Lookup) = interpret(input, null) {
+        when (it.task) {
+            NanoTask.ROUTE -> Route("lookup")
+            NanoTask.LOOKUP -> lookup.prediction()
+            else -> error("Unexpected task")
+        }
     }
 
     @Test fun aPooQuestionCannotAnswerWithAFeedOrAnArbitraryPeriod() = runTest {
         for (action in listOf("lastFeed", "diapers", "elapsed", "lastSide", "overnight", "missed", "sleep")) {
-            assertNull(action, Care.validate(CareIntent(action, "", ""), null, question))
+            assertNull(action, session.interpret(question, null) {
+                if (it.task == NanoTask.ROUTE) Route("summary") else Summary(action)
+            })
         }
         for (wrong in listOf(
             latest.copy(subject = "feed"), latest.copy(subject = "diaper"), latest.copy(subject = "wet"),
             latest.copy(operation = "count"), latest.copy(period = "today"), latest.copy(operation = "previous"),
             latest.copy(then = "and"), latest.copy(then = "after"), latest.copy(operation = "next"),
         )) {
-            assertNull(wrong.toString(), session.interpret(question, null) { prediction(question, wrong) })
+            assertNull(wrong.toString(), session.search(question, wrong))
         }
-        val attempts = mutableListOf<String>()
+        val attempts = mutableListOf<NanoRequest>()
         val result = session.interpret(question, null) {
-            attempts.add(it.context)
-            if (attempts.size == 1) Care.decode("""{"action":"lastFeed","value":"","child":""}""", input = question)
-            else prediction(question, latest)
+            attempts.add(it)
+            when {
+                it.task == NanoTask.ROUTE -> Route("lookup")
+                it.plainJson -> latest.prediction()
+                else -> latest.copy(subject = "feed").prediction()
+            }
         }
         assertEquals(latest, (result as Care.Read).lookup)
-        assertEquals(2, attempts.size)
-        assertTrue(attempts.last().contains("READ only"))
+        assertEquals(3, attempts.size)
+        assertTrue(attempts.last().plainJson && attempts.last().readOnly)
     }
 
     @Test fun retriesAreBoundedAndCannotCreateOrChangeWrites() = runTest {
         var attempts = 0
         assertNull(session.interpret("a confusing request", null) {
-            if (++attempts == 1) null else Care.parse("diaper", "wet")
-        })
-        assertEquals(2, attempts)
-        val missing = Care.parse("bottle", "") as Care.Missing
-        assertNull(session.interpret("90 ml", missing) {
-            ++attempts
-            Care.validate(CareIntent("latest", "bottle", ""), missing, "90 ml")
+            attempts++
+            if (it.task == NanoTask.ROUTE) Route("lookup")
+            else if (it.plainJson) Entry("diaper", "wet") else null
         })
         assertEquals(3, attempts)
-        assertTrue(Care.validate(CareIntent("finishSleep", "", ""), null,
-            "She just woke up. How long was that nap?") is Care.Write)
+        val missing = Care.parse("bottle", "") as Care.Missing
+        assertNull(session.interpret("90 ml", missing) {
+            attempts++
+            latest.prediction()
+        })
+        assertEquals(4, attempts)
+        assertTrue(session.interpret("She just woke up. How long was that nap?", null) {
+            if (it.task == NanoTask.ROUTE) Route("timer") else TimerChange("finishSleep")
+        } is Care.Write)
     }
 
     @Test fun countValidatesTheSubjectAndLengthAndRefusesExtraFields() {
@@ -78,11 +93,10 @@ class HistorySessionTest {
         assertNull(prediction("how many?", count.copy(subject = "all")))
         assertNull(prediction("how many?", count.copy(then = "log")))
         assertNull(prediction("how many?", count.copy(operation = "duration")))
-        assertNull(Care.validate(CareIntent("count", "soiled", "Other", "3d"), null, input))
         for (extra in listOf("\"period\":\"all\"", "\"then\":\"and\"", "\"id\":\"other\"",
             "\"asOf\":\"today\"", "\"anchor\":{}", "\"baby\":\"Robin\"")) {
-            val output = """{"action":"count","value":"soiled","child":"","period":"3d","then":"done",$extra}"""
-            assertNull(Care.decode(output, input = input))
+            val output = """{"operation":"count","subject":"soiled","period":"3d","then":"done",$extra}"""
+            assertNull(NanoTask.LOOKUP.decode(output))
         }
     }
 
@@ -91,13 +105,13 @@ class HistorySessionTest {
         val history = HistorySession { clock }
         val input = "When did she last poo before that?"
         val previous = Lookup("previous", "soiled")
-        suspend fun followUp() = history.interpret(input, null) { prediction(input, previous) }
+        suspend fun followUp() = history.search(input, previous)
         suspend fun remember() = history.run(latest, { _, _, _ -> found }) { error("One read only") }
         assertNull(followUp())
         remember()
         assertEquals(previous, (followUp() as Care.Read).lookup)
         val other = "When did she last eat before that?"
-        assertNull(history.interpret(other, null) { prediction(other, Lookup("previous", "feed")) })
+        assertNull(history.search(other, Lookup("previous", "feed")))
         val answer = history.run(previous, { _, ref, _ ->
             assertSame(anchor, ref)
             Answer("No previous result.", true)
@@ -117,9 +131,9 @@ class HistorySessionTest {
         val input = "Has she slept more today than yesterday?"
         val today = Lookup("duration", "sleep", "today", "compare")
         val yesterday = Lookup("duration", "sleep", "yesterday")
-        assertNull(session.interpret(input, null) { prediction(input, today.copy(then = "done")) })
+        assertNull(session.search(input, today.copy(then = "done")))
         assertNull(prediction(input, today.copy(operation = "count")))
-        val intent = session.interpret(input, null) { prediction(input, today) } as Care.Read
+        val intent = session.search(input, today) as Care.Read
         val calls = mutableListOf<Lookup>()
         val answer = session.run(intent.lookup!!, { lookup, ref, clock ->
             assertNull(ref)
@@ -146,8 +160,8 @@ class HistorySessionTest {
         val bottle = Lookup("latest", "bottle", then = "after")
         val sleep = Lookup("next", "sleep")
         val ref = JSONObject(anchor.toString()).put("subject", "bottle")
-        assertNull(session.interpret(input, null) { prediction(input, bottle.copy(subject = "sleep")) })
-        val first = session.interpret(input, null) { prediction(input, bottle) } as Care.Read
+        assertNull(session.search(input, bottle.copy(subject = "sleep")))
+        val first = session.search(input, bottle) as Care.Read
         val calls = mutableListOf<Lookup>()
         val answer = session.run(first.lookup!!, { lookup, anchor, clock ->
             calls.add(lookup)
@@ -179,7 +193,7 @@ class HistorySessionTest {
             assertEquals(1, calls)
         }
         val offline = Answer("Offline")
-        assertNull(Care.validate(CareIntent("diaper", "wet", ""), null, "How many dirty diapers today?"))
+        assertNull(session.interpret("How many dirty diapers today?", null) { Route("log") })
         assertEquals(offline, session.run(first, { _, _, _ -> offline }) { error("Read failed") })
         assertEquals(offline, session.run(first, { tool, _, _ ->
             if (tool == first) found.copy(metric = 1) else offline

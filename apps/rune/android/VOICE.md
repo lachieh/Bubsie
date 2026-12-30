@@ -21,11 +21,11 @@ and sync to the configured server. Other caregivers can see those changes.
    The normal app's verified links and passkey associations may not cover this
    test package and certificate. Create or select a baby and let the logs load.
 4. Open **Settings → This device → Gemini Nano**. If the phone needs files,
-   choose **Download Gemini Nano** on Wi-Fi. Once it says **Ready on this
-   phone**, tap **Test Gemini Nano**.
+   choose **Download Gemini Nano** on Wi-Fi. Wait for **Ready on this phone**.
 5. From Home, tap **Ask Bubsie** under the date. Check the baby's name.
-   **Gemini Nano settings** opens the same controls. The AppFunctions tests
-   work independently on Android 16 and up, even with Nano turned off.
+   Tap **Speak** or type and tap **Ask**. Open **Quick answers** for direct
+   journal lookups. **Settings** contains spoken replies, connected app access
+   and a shortcut to **Gemini Nano settings**.
 
 ## Manage Gemini Nano
 
@@ -49,61 +49,56 @@ the app info screen. If **Open AICore** is available, check its **Settings →
 Manage AI models** screen. Some phones have no per-model removal option.
 Clearing all AICore data can affect other apps.
 
-## Check the model separately
+## Evaluate interpretation
 
-**Ready on this phone** means Android reports that the model is available.
-**Test Gemini Nano** asks it “When did the baby last poop?” and checks whether
-it chooses the latest dirty diaper lookup. The test runs the same interpreter
-as Ask Bubsie, without a microphone, a child's name or any journal access.
-It only passes when Nano selects the correct lookup. Keep Bubsie open until
-it finishes. If it fails, report the message including any ML Kit number.
-You don't need to share your logs.
+Use a compatible physical phone to check inference. **Ready on this phone**
+means Android reports the model is available. Emulators can test the UI and
+journal without running Nano. The seven examples below are also covered in
+`NanoRequestTest` with known model outputs. Those unit tests verify the
+app's validation and dispatch.
 
-Use a compatible physical device to check inference. An emulator can run the
-rest of the app even when ML Kit reports Gemini Nano unavailable.
+One run on a Pixel 9 Pro XL with Android 17 used a separate foreground
+instrumentation app with ML Kit and the same staged interpreter. The app
+had no microphone, account, network permission or journal. All seven requests
+chose the expected operation and arguments on the first attempt, with two
+model calls apiece. The last row stopped at the proposal. This checks tool
+selection only. Verify the actual answers against a test journal.
+
+| Sample input                                | Expected operation                |
+| ------------------------------------------- | --------------------------------- |
+| When was the last nap?                      | Latest sleep                      |
+| When did the baby last poop?                | Latest soiled diaper              |
+| Look at full logs, when was most recent poo | Latest soiled diaper              |
+| How many dirty diapers today?               | Count soiled diapers today        |
+| When did she last eat?                      | Latest feed                       |
+| What did I miss?                            | Care summary since the last entry |
+| Log a 90 ml bottle                          | Propose a 90 ml bottle            |
 
 ### Diagnose a blocked request
 
+The app shows recovery advice. For local troubleshooting, filter Android
+logs with `adb logcat -s BubsieVoice:W`. The app logs numeric error codes
+without names, transcripts, SDK messages, predictions or records.
 [ML Kit code 4](https://developers.google.com/android/reference/kotlin/com/google/mlkit/genai/common/GenAiException.ErrorCode)
-means the request failed a policy check. Code 11 means the generated reply
-failed a check. Neither failure triggers another model call or a journal read.
+indicates that Android blocked a request. Code 11 indicates it blocked a
+reply. Neither triggers another attempt.
 
-In a controlled test on a Pixel 9 Pro XL running Android 17, the same nap
-question passed with the instructions alone and failed with build 12's
-typed request. ML Kit [includes the schema in the prompt by default](https://developers.google.com/android/reference/kotlin/com/google/mlkit/genai/prompt/GenerateTypedContentRequest#includeSchemaInPrompt).
-The app now sets `includeSchemaInPrompt = false` because the instructions
-already describe the JSON fields and permitted operations. Typed generation,
-Android's safety checks and the app's validation still apply.
-
-Test with fixed sample questions and expected operations on each supported
-model version, as recommended in [Google's evaluation guide](https://developers.google.com/ml-kit/genai/prompt/android/evaluate-prompt).
-Check the operation and its arguments before testing with records. Passing
-the sample in Settings only verifies one question.
-
-One run of the revised interpreter on that phone gave the following results.
-The isolated test had no journal, so it could only evaluate tool selection.
-
-| Sample input                                | Expected operation                | Observed                            |
-| ------------------------------------------- | --------------------------------- | ----------------------------------- |
-| When was the last nap?                      | Latest sleep                      | Correct                             |
-| When did the baby last poop?                | Latest soiled diaper              | Correct                             |
-| Look at full logs, when was most recent poo | Latest soiled diaper              | Correct                             |
-| How many dirty diapers today?               | Count soiled diapers today        | Correct                             |
-| When did she last eat?                      | Latest feed                       | Rejected a nonempty child field     |
-| What did I miss?                            | Care summary since the last entry | No valid prediction after one retry |
-| Log a 90 ml bottle                          | Propose a 90 ml bottle            | Rejected a nonempty child field     |
-
-For the next experiment, follow [Google's prompt design guidance](https://developers.google.com/ml-kit/genai/prompt/android/prompt-design).
-Classify the kind of request first, then ask only for the arguments that
-operation needs. A summary needs no amount or time window. Keep the selected
-child bound in Bubsie. An ambiguous child reference must still stop the
-request, and every proposed change must still require confirmation.
+On that Pixel, the same nap question passed with the instructions alone
+and failed with build 12's typed request. ML Kit
+[includes the schema in the prompt by default](https://developers.google.com/android/reference/kotlin/com/google/mlkit/genai/prompt/GenerateTypedContentRequest#includeSchemaInPrompt).
+Setting `includeSchemaInPrompt = false` stopped those blocks while keeping
+typed constraints and Android safety checks. The single large schema still
+failed three of the seven samples. The current interpreter classifies the
+request first, then uses a smaller schema for that category. See Google's
+[prompt design](https://developers.google.com/ml-kit/genai/prompt/android/prompt-design)
+and [evaluation](https://developers.google.com/ml-kit/genai/prompt/android/evaluate-prompt)
+guides.
 
 ## Try Nano
 
 Type a short English request and tap **Ask**. To try the same request by
 voice, tap **Speak** and allow the microphone. **Stop** finishes transcription.
-**Cancel** discards the turn. **Speak replies** needs an installed offline
+**Cancel** discards the turn. **Settings → Speak replies** needs an installed offline
 English voice. Bubsie's Night mode always silences spoken replies.
 
 - Check the name under **Ask Bubsie**. If the selected baby is Robin, try
@@ -118,7 +113,7 @@ English voice. Bubsie's Night mode always silences spoken replies.
   after her last bottle did she fall asleep?” or “Has she slept more today
   than yesterday?” The gap uses the end of the bottle and the start of the
   first sleep after it. An instantaneous bottle uses its logged time.
-- Use **Check logs without Nano** to run the same journal tools directly for
+- Use **Quick answers** to run the same journal tools directly for
   a dirty diaper, a sleep comparison or the gap after a bottle. This also
   works when the phone lacks Nano. Compare **Last dirty diaper** with both
   the typed question and History to check the journal separately.
@@ -128,7 +123,7 @@ English voice. Bubsie's Night mode always silences spoken replies.
   entry. Special summaries and AppFunctions use the recent window of 100
   entries plus active timers and local edits. They identify limited coverage.
 - Try “Log a bottle”, then “90 ml”. Check the amount and child. Tap **Cancel**
-  and check Home. Repeat with **Confirm** to save. Volumes require a unit
+  and check Home. Repeat with **Save** to log the bottle. Volumes require a unit
   and must convert to 1–2,000 whole ml. Ounces are US fluid ounces.
 - Start **Sleep** on Home and allow it to sync. Ask “She just woke up.
   How long was that nap?” Review the single finish action. After confirmation
@@ -141,18 +136,21 @@ English voice. Bubsie's Night mode always silences spoken replies.
 
 The [ML Kit Prompt API](https://developers.google.com/ml-kit/genai/prompt/android)
 uses the stable model and typed output when AICore advertises that capability.
-Otherwise Nano returns strictly validated JSON. Bubsie manages the tool calls
-so that Nano 3 phones can use them. Nano proposes one operation. Bubsie
-checks it against the question. If the prediction doesn't match, the request
-is too large or the output format fails, Bubsie can try once more with a
-shorter read-only JSON request. A reported policy block, cancellation,
-quota limit or service failure stops the request. No retry can log care.
-A paired question can request one more read, never a write. Nano receives
-the question, any missing-field prompt, and for a second lookup only the tool
-description and a number or whether a match was found. It never gets the
-journal, notes, record IDs or the answer. Rust reads records and computes
-times and totals. The app formats the comparison. Closing Ask Bubsie clears
-the follow-up reference.
+Otherwise the app validates plain JSON against the same fields. Each normal
+turn uses a category and one focused extraction for a lookup, summary, new
+entry or timer. A missing detail can complete only the pending action.
+Nano can flag a different child but has no field for naming or choosing one.
+Bubsie validates every operation before using it. An inconsistent read or
+a recoverable format error allows one read-only repair in plain JSON. An
+explicit unknown, reported policy block, cancellation, quota limit or service
+failure stops the request. A retry cannot produce a write.
+
+A paired question can request one more read. Nano gets the normalized
+question and, when needed, the previous subject or missing-field prompt.
+A second lookup receives the first operation and a number or whether a match
+was found. Nano never gets the journal, notes, record IDs or the answer.
+Rust reads records and computes times and totals. The app formats the
+comparison. Closing Ask Bubsie clears the follow-up reference.
 
 Lookups support dirty, wet or all diapers, feeds, bottles (including formula),
 nursing, sleep and pumping. A full-history search expands by category until
@@ -176,17 +174,20 @@ Servers with shared timers keep the pause visible to all caregivers.
 
 ## Try Android AppFunctions without Gemini access
 
-On Android 16 or later, choose **Allow AppFunctions until lock**. This permits
-authorized Android assistants to receive care summaries and propose changes
+On Android 16 or later, open **Ask Bubsie → Settings** and choose
+**Allow connected apps**. This permits authorized Android assistants to
+receive care summaries and propose changes
 for the selected baby. Any external assistant has its own data handling.
-Turn off the switch to revoke access. Locking the phone, changing scope or
+Clear the checkbox to revoke access. Locking the phone, changing scope or
 ending the app process also ends the grant.
 
-The test buttons call the registered service through Android's
-`AppFunctionManager`. **Last feed** invokes `CareFunctions#readCare`.
-**Wet diaper** and, during a sleep timer, **Finish sleep** invoke
-`CareFunctions#prepareCare`. The service can't commit an edit. Open
-**Ask Bubsie** to review a proposal within 60 seconds. A change in child,
+Go back to **Quick answers**. The actions under **Via connected apps** call
+the registered service through Android's `AppFunctionManager`.
+**Last feed** invokes `CareFunctions#readCare`.
+**Log a wet diaper** and, during a sleep timer, **Finish sleep** invoke
+`CareFunctions#prepareCare`. The service can't commit an edit.
+Review the proposal in **Ask Bubsie** within 60 seconds.
+Choose **Cancel** to leave the log alone or **Save** to confirm. A change in child,
 account, server, family or relevant timer invalidates the proposal. If
 registration is still pending after installation, wait and try again.
 
@@ -202,7 +203,7 @@ these commands from the repository root.
 
 ```sh
 cd apps/rune/android
-./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=12
+./gradlew assembleVoice testVoiceUnitTest lintVoice -PbuildNumber=13
 ```
 
 The ARM64 APK at `build/outputs/apk/voice/Bubsie-voice.apk` uses the local

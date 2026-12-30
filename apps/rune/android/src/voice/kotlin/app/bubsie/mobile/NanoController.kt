@@ -19,7 +19,7 @@ internal sealed class NanoState {
     data object Off : NanoState()
     data object Checking : NanoState()
     data object Downloadable : NanoState()
-    data class Ready(val name: String?) : NanoState()
+    data object Ready : NanoState()
     data class Unavailable(val message: String) : NanoState()
     data class Downloading(val bytes: Long = 0, val total: Long? = null) : NanoState() {
         val percent: Int? get() = total?.takeIf { it > 0 }?.let {
@@ -75,11 +75,11 @@ internal class NanoController(
         client = null
     }
 
-    suspend fun interpret(request: NanoRequest): Care? {
+    suspend fun generate(request: NanoRequest): Prediction? {
         currentCoroutineContext().ensureActive()
         if (current !is NanoState.Ready) return null
         val active = client ?: return null
-        val result = active.interpret(request)
+        val result = active.generate(request)
         currentCoroutineContext().ensureActive()
         return result.takeIf { active === client && current is NanoState.Ready }
     }
@@ -106,7 +106,7 @@ internal class NanoController(
                     status = availability(model)
                 }
                 state.value = when (status) {
-                    Nano.Status.READY -> NanoState.Ready(model.name)
+                    Nano.Status.READY -> NanoState.Ready
                     Nano.Status.DOWNLOADABLE -> NanoState.Downloadable
                     Nano.Status.DOWNLOADING -> NanoState.Downloading()
                     Nano.Status.UNAVAILABLE -> NanoState.Unavailable(

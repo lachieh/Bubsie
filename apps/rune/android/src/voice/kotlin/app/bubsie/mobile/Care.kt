@@ -1,8 +1,7 @@
 package app.bubsie.mobile
 
-import android.util.JsonReader
-import android.util.JsonToken
-import java.io.StringReader
+import android.icu.text.MessageFormat
+import java.util.Locale
 import kotlin.math.roundToInt
 
 internal sealed class Care(val action: String) {
@@ -56,57 +55,19 @@ internal sealed class Care(val action: String) {
                         val statedUnit = if (stated.startsWith("m")) "ml" else "oz"
                         if (statedUnit != unit) return null
                         val numbers = digits.findAll(input).map { it.value }.toList()
-                        if (numbers.isNotEmpty() && numbers.singleOrNull()?.toDoubleOrNull() != amount) return null
+                        if (numbers.isEmpty()) {
+                            val words = MessageFormat("{0,spellout}", Locale.US).format(arrayOf(amount))
+                            val spoken = Regex("""\b${Regex.escape(words.replace('-', ' '))}\b""")
+                            if (!spoken.containsMatchIn(input.lowercase().replace('-', ' '))) {
+                                return Missing(action, "How much? Include ml or oz.")
+                            }
+                        } else if (numbers.singleOrNull()?.toDoubleOrNull() != amount) return null
                     }
                     val label = if (unit == "oz") "$number oz ($ml ml)" else "$ml ml"
                     if (action == "milk") Write(action, "$ml", "pump", "Log $label of pumped milk")
                     else Write(action, "$ml", "feed", "Log a $label bottle")
                 }
                 else -> null
-            }
-        }
-
-        fun validate(intent: CareIntent, followUp: Missing?, input: String): Care? {
-            if (intent.child.isNotEmpty()) return null
-            if (followUp != null && followUp.action != intent.action) return null
-            val request = if (intent.action in Lookup.operations) {
-                Read("lookup", Lookup.from(intent) ?: return null)
-            } else {
-                if (intent.period.isNotEmpty() || intent.then !in setOf("", "done")) return null
-                parse(intent.action, intent.value, input) ?: return null
-            }
-            return request.takeIf { consistentWith(input, it) }
-        }
-
-        // Strict streaming JSON rejects duplicate keys, coercions, trailing text and extra actions.
-        fun decode(output: String, followUp: Missing? = null, input: String = "") =
-            decodeIntent(output)?.let { validate(it, followUp, input) }
-
-        fun decodeIntent(output: String): CareIntent? {
-            val text = output.trim()
-            if (text.length !in 1..512) return null
-            val json = if (text.startsWith("```json") && text.endsWith("```"))
-                text.removeSurrounding("```json", "```").trim() else text
-            return try {
-                JsonReader(StringReader(json)).use { reader ->
-                    val fields = mutableMapOf<String, String>()
-                    reader.beginObject()
-                    while (reader.hasNext()) {
-                        val name = reader.nextName()
-                        if (name !in setOf("action", "value", "period", "then", "child") || name in fields ||
-                            reader.peek() != JsonToken.STRING) return null
-                        fields[name] = reader.nextString()
-                    }
-                    reader.endObject()
-                    if (reader.peek() != JsonToken.END_DOCUMENT) return null
-                    CareIntent(fields["action"] ?: return null,
-                        fields["value"] ?: return null, fields["child"] ?: return null,
-                        fields["period"].orEmpty(), fields["then"] ?: "done")
-                }
-            } catch (_: java.io.IOException) {
-                null
-            } catch (_: IllegalStateException) {
-                null
             }
         }
     }

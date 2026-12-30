@@ -48,5 +48,5 @@ abstract class CareFunctions : AppFunctionService() {
 
     private suspend fun connected(request: Care): String =
         (application as VoiceApplication).connected(request)
-            ?: throw AppFunctionPermissionRequiredException("Unlock and check AppFunctions in Ask Bubsie.")
+            ?: throw AppFunctionPermissionRequiredException("Unlock and allow connected apps in Ask Bubsie settings.")
 }

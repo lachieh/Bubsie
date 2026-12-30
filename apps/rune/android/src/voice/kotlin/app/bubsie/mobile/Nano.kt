@@ -9,48 +9,25 @@ import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
 import com.google.mlkit.genai.prompt.generateTypedContentRequest
-import com.google.mlkit.genai.schema.annotations.Generable
-import com.google.mlkit.genai.schema.annotations.Guide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull
 
-@OptIn(ExperimentalGenAiApi::class)
-@Generable("Choose one care tool. Only journal lookups may request a second tool.")
-data class CareIntent(
-    @param:Guide(description = "One supported action or unknown", enumValues = [
-        "lastSide", "diapers", "elapsed", "overnight", "missed",
-        "latest", "count", "duration", "previous", "next",
-        "diaper", "breast", "bottle", "milk", "sleep", "finishSleep", "switch",
-        "finishFeed", "pump", "finishPump", "unknown"
-    ])
-    val action: String,
-    @param:Guide(description = "Lookup subject, or explicit write amount with unit, side or diaper type. Otherwise empty.")
-    val value: String,
-    @param:Guide(description = "Name if a child was named. Otherwise empty.")
-    val child: String,
-    @param:Guide(description = "Lookup time window: all, today, yesterday, Nd or Nh. Empty for other actions.")
-    val period: String = "",
-    @param:Guide(description = "What to do after this lookup", enumValues = ["done", "compare", "after", "and"])
-    val then: String = "done",
-)
-
 internal interface NanoClient : AutoCloseable {
-    val name: String?
     suspend fun status(): Nano.Status
     fun download(): Flow<DownloadStatus>
-    suspend fun interpret(request: NanoRequest): Care?
+    suspend fun generate(request: NanoRequest): Prediction?
 }
 
 internal fun NanoRequest.content() = generateContentRequest(TextPart(prompt())) {
-    maxOutputTokens = 192
+    maxOutputTokens = 96
 }
 
 @OptIn(ExperimentalGenAiApi::class)
 internal fun NanoRequest.typedContent() =
     generateTypedContentRequest(
         generateContentRequest = content(),
-        outputClass = CareIntent::class,
+        outputClass = task.output,
         // The prompt already declares the JSON shape and actions for this turn.
         // Keep the typed constraint without adding every write to read questions.
         includeSchemaInPrompt = false,
@@ -61,8 +38,6 @@ internal class Nano : NanoClient {
     // The default is stable FULL. FAST and preview are not required on Nano 3.
     private val client = Generation.getClient()
     private var typed = false
-    override var name: String? = null
-        private set
 
     enum class Status { READY, DOWNLOADABLE, DOWNLOADING, UNAVAILABLE }
 
@@ -70,7 +45,6 @@ internal class Nano : NanoClient {
         FeatureStatus.AVAILABLE -> {
             // Older stable AICore releases may support prompts without schema generation.
             typed = optional { Feature.STRUCTURED_OUTPUT in client.getAvailableFeatures() } == true
-            name = optional { client.getBaseModelName() }?.takeIf { it.isNotBlank() }
             Status.READY
         }
         FeatureStatus.DOWNLOADABLE -> Status.DOWNLOADABLE
@@ -88,16 +62,16 @@ internal class Nano : NanoClient {
 
     override fun download() = client.download()
 
-    override suspend fun interpret(request: NanoRequest): Care? {
+    override suspend fun generate(request: NanoRequest): Prediction? {
         if (request.input.isBlank() || request.input.length > 300) return null
         if (typed && !request.plainJson) {
             val candidate = client.generateContent(request.typedContent()).candidates.singleOrNull() ?: return null
             if (candidate.finishReason != null && candidate.finishReason != Candidate.FinishReason.STOP) return null
-            return request.validate(candidate.response)
+            return candidate.response
         }
         val candidate = client.generateContent(request.content()).candidates.singleOrNull() ?: return null
         if (candidate.finishReason != null && candidate.finishReason != Candidate.FinishReason.STOP) return null
-        return request.validate(Care.decodeIntent(candidate.text))
+        return request.decode(candidate.text)
     }
 
     override fun close() = client.close()

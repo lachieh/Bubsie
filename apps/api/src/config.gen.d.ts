@@ -10,6 +10,8 @@ declare global {
     BUBSIE_API_DATABASE_URL: string;
     /** Secret key for signing JWTs */
     BUBSIE_API_JWT_SECRET: string;
+    /** Trusted MCP service origin for caregiver sign-in links */
+    BUBSIE_API_MCP_ORIGIN: string;
     /** HTTP server port */
     BUBSIE_API_PORT: string;
     /** Relying Party display name shown by passkey prompts */
@@ -35,6 +37,8 @@ declare global {
     readonly BUBSIE_API_DATABASE_URL: string;
     /** Secret key for signing JWTs */
     readonly BUBSIE_API_JWT_SECRET: string;
+    /** Trusted MCP service origin for caregiver sign-in links */
+    readonly BUBSIE_API_MCP_ORIGIN: string;
     /** HTTP server port */
     readonly BUBSIE_API_PORT: string;
     /** Relying Party display name shown by passkey prompts */

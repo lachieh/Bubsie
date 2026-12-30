@@ -190,6 +190,12 @@ if a required URL or setting is missing, and print which one.
 Images are published to GHCR: `latest` follows releases and `nightly` follows
 `main`. Set `BUBSIE_IMAGE_TAG` to pin a version.
 
+### Optional agent access
+
+[Set up the Bubsie MCP server](apps/mcp/README.md) to let a caregiver share
+one child's recent entries and active timers with an agent. Logging requires
+separate permission. HTTP access is off by default.
+
 ## Development
 
 Bubsie is a pnpm monorepo: a GraphQL API (`apps/api`), the app for browsers and

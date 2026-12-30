@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-import { gqlRequest } from "../graphql";
+import type { Graphql } from "../graphql.js";
 
 const SUMMARY_QUERY = `
   query {
@@ -17,10 +17,7 @@ const RECENT_EVENTS = `
   }
 `;
 
-export const registerResources = (
-  server: McpServer,
-  getToken: () => string
-) => {
+export const registerResources = (server: McpServer, request: Graphql) => {
   server.resource(
     "baby-summary",
     "baby://summary",
@@ -30,11 +27,10 @@ export const registerResources = (
       mimeType: "text/plain",
     },
     async () => {
-      const token = getToken();
-      const data = await gqlRequest<{
+      const data = await request<{
         myBabies: { birthDate: string; id: string; name: string }[];
         myHousehold: { id: string } | null;
-      }>(token, SUMMARY_QUERY);
+      }>(SUMMARY_QUERY);
 
       if (!data.myHousehold) {
         return {
@@ -76,9 +72,9 @@ export const registerResources = (
         lines.push(`${baby.name} (ID: ${baby.id})`);
         lines.push(`  Age: ${age} (born ${baby.birthDate})`);
 
-        const eventsData = await gqlRequest<{
+        const eventsData = await request<{
           recentEvents: { id: string; startedAt: string; type: string }[];
-        }>(token, RECENT_EVENTS, { babyId: baby.id, limit: 50 });
+        }>(RECENT_EVENTS, { babyId: baby.id, limit: 50 });
 
         const todayCounts: Record<string, number> = {};
         for (const event of eventsData.recentEvents) {

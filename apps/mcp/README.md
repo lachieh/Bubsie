@@ -1,0 +1,146 @@
+# Connect an agent to Bubsie
+
+HTTP access is off by default. A caregiver can let an agent read **one
+child’s** name, recent care entries (including notes, times and caregiver
+IDs) and running timers. Grant logging only if the agent should also record
+new care or start timers as that caregiver. Pick an agent you trust with your
+family’s information. It may keep a copy of what it reads.
+
+## Run the service
+
+Use Node.js 24 and pnpm from the repository root. Build the service on a
+machine you trust with Bubsie sign-in credentials.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @bubsie/mcp... build
+```
+
+1. Use a Bubsie API with MCP support, working SMTP and an existing caregiver
+   account. Set `BUBSIE_API_MCP_ORIGIN=https://mcp.example.org` **on the API**
+   and restart it. With the [self-hosted Compose file](../../docker-compose.selfhost.yml),
+   set it in the Compose `.env` and recreate the API service. This is the only
+   destination allowed for agent sign-in links.
+2. On the MCP host set the same public origin, with no path or trailing slash,
+   and select that installation’s GraphQL endpoint. Run one process.
+
+   ```sh
+   export BUBSIE_MCP_MODE=http
+   export BUBSIE_MCP_ORIGIN=https://mcp.example.org
+   export BUBSIE_MCP_API_URL=https://api.example.org/graphql
+   node apps/mcp/dist/index.js
+   ```
+
+3. Proxy the **whole dedicated origin** over HTTPS to `127.0.0.1:8262`.
+   Preserve the original `Host` (including any non-default port), `Origin`
+   and `Authorization` headers. Disable caching and request body, token and
+   response logging. Rate limit sign-in and OAuth routes at the proxy.
+   `BUBSIE_MCP_PORT` changes the loopback listener. For local testing you
+   can use HTTP loopback URLs for both the API and the MCP service.
+4. Same-origin browsers and clients without an Origin header are supported.
+   For browser access to `/mcp` only, add exact trusted origins as a JSON
+   array in `BUBSIE_MCP_ALLOWED_ORIGINS`, for example
+   `'["https://agent.example.org"]'`. Avoid wildcards.
+
+The MCP service requires no shared Bubsie token. It signs in each caregiver
+separately and keeps their GraphQL session and the OAuth keys in memory.
+Restarting it ends all connections. To disable it, stop the service and
+remove the API’s MCP origin. There is no multi-replica or persistent grant
+store. Node 24 may print an experimental SQLite warning on startup.
+
+## Approve a connection
+
+Run the built login helper on the agent’s trusted host. It writes instructions
+to stderr and a short-lived access token to stdout. Capture it privately.
+
+```sh
+BUBSIE_MCP_ACCESS_TOKEN="$(node apps/mcp/dist/index.js login https://mcp.example.org)"
+export BUBSIE_MCP_ACCESS_TOKEN
+```
+
+Add `--write` to the login command to request logging. Open the printed
+`/device` URL and enter your caregiver email. Open the one-time email link
+in a browser with JavaScript enabled. Enter the code **from your own agent**.
+Check the account, server, code and permissions, choose one active child and
+approve or deny. Never send the email link to an agent. Codes and links last
+10 minutes. Request at most one email per minute.
+
+Configure a Streamable HTTP client with `https://mcp.example.org/mcp` and
+send `Authorization: Bearer <access_token>` on every request. For example,
+a Codex MCP client can read the token from its environment.
+
+```toml
+[mcp_servers.bubsie]
+url = "https://mcp.example.org/mcp"
+bearer_token_env_var = "BUBSIE_MCP_ACCESS_TOKEN"
+```
+
+Launch the client with that environment. Run the login helper again when
+the 15-minute grant expires, or to switch child, server or permissions.
+Clear the variable with `unset BUBSIE_MCP_ACCESS_TOKEN` when finished.
+Signing out of Rune does not end an independent agent grant. Access ends
+if the account, caregiver rights or selected child become unavailable when
+checked. The agent never switches to another child automatically.
+
+## Tools and retries
+
+- `mcp` allows `list_babies`, `get_last_event`, `get_recent_events` (up to
+  100, newest first) and `get_active_timers`, including timers older than
+  the recent page. Use the exact `babyId` from `list_babies`.
+- `mcp:write` additionally allows `log_event` for a feed, sleep, diaper,
+  pump or note. Confirm the child and details before logging. Generate a
+  fresh UUID for `operationId` per action. For example, a wet diaper needs
+  `{ "babyId": "<child UUID>", "type": "diaper", "wet": true, "operationId": "<new UUID>" }`.
+  Set `startTimer: true` explicitly for a running timer. Use zoned ISO
+  timestamps for completed durations. Stop or edit timers in Bubsie.
+- Requests go directly to the selected GraphQL server. There is no offline
+  outbox or local cache. After a timeout or uncertain result, retry with
+  the **same** operation ID and fields. Review refused actions in Bubsie.
+  HTTP offers no family invitations, edits, deletion, arbitrary GraphQL or
+  code execution.
+
+## OAuth discovery for client authors
+
+Read `/.well-known/mcp/server-card.json` for the tools and their scopes.
+A missing token returns HTTP 401 with a Bearer challenge pointing to
+`/.well-known/oauth-protected-resource/mcp` (also served at the RFC 9728
+root path). The issuer is `<origin>/api/auth`. Its metadata is at
+`/.well-known/oauth-authorization-server/api/auth`, with keys at
+`/api/auth/jwks`. This server supports the OAuth device grant and bearer
+clients. Clients requiring browser redirects or dynamic registration need
+the login helper and support for an explicit bearer token.
+
+Use form-encoded POSTs with `client_id=bubsie-mcp` and
+`resource=<origin>/mcp` on **each** request.
+
+1. Request `/api/auth/device/code` with `scope=mcp`. Optionally include
+   `mcp:write` or `offline_access` in the space-separated scope list.
+2. Display `verification_uri` and `user_code`. Poll `/api/auth/oauth2/token`
+   with `grant_type=urn:ietf:params:oauth:grant-type:device_code` and the
+   private `device_code`. Respect `interval`, `authorization_pending` and
+   `slow_down` per RFC 8628. Stop on denial or expiry.
+3. Send only the returned `access_token` to `/mcp`. A 403
+   `insufficient_scope` challenge means another approval is required.
+   If the caregiver approved renewal, exchange `grant_type=refresh_token`
+   and the latest `refresh_token` at the same token endpoint. Replace the
+   stored refresh token on every use. Renewal lasts up to eight hours from
+   approval.
+
+## Trusted local stdio clients
+
+For compatibility, configure a trusted local client to run `node` with the
+absolute path to `apps/mcp/dist/index.js`. Set `BUBSIE_MCP_MODE=stdio`
+(the default), `BUBSIE_MCP_API_URL` and `BUBSIE_MCP_TOKEN` in its environment.
+This mode uses an existing Bubsie GraphQL access token and its permissions.
+Replace it when it expires. The [example YAML](../../.config/bubsie_mcp.example.yaml)
+also works, including the older `api_url` spelling.
+
+Stdio retains household setup and invites, edits, deletion, the summary
+resource, the logging prompt and local JavaScript tools. Only use it with
+trusted code and a trusted agent. Node’s VM is not a security boundary.
+
+## Tests
+
+Run `pnpm --filter @bubsie/mcp test`. For the live GraphQL tests, first
+migrate an isolated PostgreSQL database with `pnpm --filter @bubsie/db db:migrate`
+and set `DATABASE_URL` for both commands. The tests use synthetic households.

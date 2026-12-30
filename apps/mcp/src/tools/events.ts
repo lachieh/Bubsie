@@ -75,7 +75,6 @@ export const readEvents = [
     "mcp",
     "recentEvents",
     async (args, { request }) => {
-      // An empty recent page leaves just the API's durationEvent selection.
       const data = await request<{ recentEvents: unknown[] }>(
         `
         query Timers($babyId: String!) {

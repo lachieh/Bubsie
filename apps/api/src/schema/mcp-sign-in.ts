@@ -11,8 +11,6 @@ import { builder } from "./builder.js";
 import { refuse } from "./errors.js";
 import { AuthPayloadType } from "./types.js";
 
-// Only the operator chooses the destination. Never redirect a normal sign-in
-// or invitation, and never create an account from an agent connection.
 builder.mutationField("requestMcpSignIn", (t) =>
   t.boolean({
     args: {
@@ -52,7 +50,16 @@ builder.mutationField("requestMcpSignIn", (t) =>
         });
         return value;
       });
-      if (token) await sendMcpLoginEmail(email, token);
+      if (token) {
+        try {
+          await sendMcpLoginEmail(email, token);
+        } catch {
+          // An error only for known addresses would reveal who has an account.
+          await ctx.db
+            .delete(magicLinks)
+            .where(eq(magicLinks.token, mcpLinkKey(args.origin, token)));
+        }
+      }
       return true;
     },
   })

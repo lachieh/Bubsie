@@ -399,7 +399,6 @@ impl State {
         }
         #[cfg(all(target_os = "ios", not(test)))]
         {
-            // Successful reads can advance the widget without repainting the app.
             let publish = changed || previous_home != self.home_read();
             changed |= super::shortcuts::bridge::poll(self, publish);
         }
@@ -680,8 +679,6 @@ impl State {
             self.account_gone = false;
         }
         if let Some(owner) = recovery {
-            // Recovery can hold the loading screen indefinitely. Withdraw native
-            // reminders and controls now, before waiting for the journal writer.
             #[cfg(all(target_os = "ios", not(test)))]
             super::shortcuts::bridge::membership_changed(self);
             #[cfg(target_os = "android")]
@@ -1111,9 +1108,6 @@ impl State {
             Reply::Written(receipt) => self.record_write(request, receipt, false),
             Reply::LocalPause(row) => self.record_write(request, Some(row), true),
             Reply::Superseded => {
-                // A previous attempt committed but the event was subsequently
-                // changed or removed. Retire only that command, preserving the
-                // base revision of any dependent edits for conflict review.
                 if let R::Write(pending, _) = request {
                     if let Some(baby) = self.journal.acknowledge_superseded(pending.id) {
                         self.live = Default::default();

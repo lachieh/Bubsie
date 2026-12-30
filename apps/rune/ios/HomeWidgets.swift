@@ -237,7 +237,6 @@ private struct CareButton: View {
   }
 }
 
-// Gallery data never comes from the shared container and has no commands.
 extension HomeEntry {
   static func example(at now: Date) -> HomeEntry {
     let stats = [

@@ -73,8 +73,6 @@ struct HomeEntry {
   }
 }
 
-// A new revision also invalidates old archived buttons after a switch away
-// and back to the very same account or child.
 struct HomeRecord: Codable {
   var revision = UUID().uuidString
   var zone = TimeZone.current.identifier
@@ -98,7 +96,6 @@ struct HomeRecord: Codable {
   func request(_ command: String, from displayed: String) -> String? {
     guard revision == displayed, home.actions.contains(where: { $0.command == command })
     else { return nil }
-    // A retry of an archived tap must refer to the same journal entry.
     return "\(command)/\(revision)"
   }
 }

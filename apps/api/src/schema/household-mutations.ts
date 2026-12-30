@@ -253,6 +253,10 @@ builder.mutationField("logEvent", (t) =>
       noteMeta: t.arg({ required: false, type: NoteMetadataInput }),
       pumpMeta: t.arg({ required: false, type: PumpMetadataInput }),
       queuedMs: t.arg.float({ required: false }),
+      sharedPauses: t.arg.boolean({
+        description: "The client shows shared pauses and can resume them.",
+        required: false,
+      }),
       sleepMeta: t.arg({ required: false, type: SleepMetadataInput }),
       startedAt: t.arg.string({ required: false }),
       type: t.arg({ required: true, type: EventTypeEnum }),

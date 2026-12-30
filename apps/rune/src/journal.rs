@@ -132,14 +132,10 @@ pub struct Journal {
     pub selected: Option<Id>,
     pub recent: HashMap<Id, Vec<Event>>,
     pub growth: HashMap<Id, Vec<Measurement>>,
-    // Automations can log events as this caregiver too. Remember the last
-    // segment started on this phone per child and kind, even after sync.
     #[cfg(any(target_os = "android", test))]
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub local_starts: HashMap<Id, HashMap<Kind, Id>>,
     pub outbox: Vec<Pending>,
-    // Pending timer IDs that disappeared after a confirmed read. Keep
-    // replaying their operations, but never redraw them from a late receipt.
     #[serde(skip_serializing_if = "HashSet::is_empty")]
     withdrawn: HashSet<Id>,
     pub prefs: Preferences,
@@ -438,9 +434,6 @@ impl Journal {
             if e.baby_id != baby || conflicts.contains_key(&e.id) || hidden.contains(&e.id) {
                 continue;
             }
-            // A notification may beat a write receipt. Do not draw an extra
-            // optimistic start beside the winning timer, or reapply a pause
-            // on top of a newer finish. Leave the commands intact for replay.
             if pending.change.starts_timer()
                 && by_id.values().any(|row| {
                     row.version.is_some()

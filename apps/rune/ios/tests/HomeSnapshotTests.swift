@@ -1,6 +1,5 @@
 import Foundation
 
-// Read an actual scoped snapshot emitted by Rune's synthetic family test.
 @main
 enum HomeSnapshotTests {
   static func main() throws {

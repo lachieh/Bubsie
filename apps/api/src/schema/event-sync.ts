@@ -9,7 +9,8 @@ import {
   users,
 } from "@bubsie/db";
 import type { Database } from "@bubsie/db";
-import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { notAuthenticated, refuse } from "./errors";
 import { durationEvent, isTimer } from "./event-times.js";
@@ -26,6 +27,7 @@ interface Command {
   expectedVersion?: number | null;
   babyId?: string | null;
   queuedMs?: number | null;
+  sharedPauses?: boolean | null;
 }
 type Write =
   | { kind: "create"; values: NewEvent }
@@ -37,9 +39,10 @@ const conflict = "SYNC_CONFLICT Event or dependency has changed";
 const removed = "SYNC_REMOVED Child has been removed";
 
 const fingerprint = (kind: Write["kind"], args: Command) => {
-  // Transit time can grow between attempts and is not part of the command.
+  // Transit time can grow between attempts, and an app can be updated between
+  // them. Neither is part of the command.
   const payload = JSON.stringify(
-    { ...args, kind, queuedMs: undefined },
+    { ...args, kind, queuedMs: undefined, sharedPauses: undefined },
     (_key, value: unknown) => {
       if (!value || typeof value !== "object" || Array.isArray(value))
         return value;
@@ -71,8 +74,6 @@ const replay = (receipt: Receipt, current?: EventRow) => {
   return {
     event: {
       ...row,
-      // The receipt itself is immutable. A reconnecting client should
-      // re-read instead of publishing a superseded or deleted timer.
       superseded: current?.version !== receipt.version,
       createdAt: new Date(row.createdAt),
       startedAt: new Date(row.startedAt),
@@ -121,27 +122,30 @@ const timerEnd = async (tx: Transaction, event: NewEvent) => {
 const guardStart = async (tx: Transaction, args: Command, event: NewEvent) => {
   event.endedAt = await timerEnd(tx, event);
   if (!event.endedAt && isTimer(event.type, event.metadata)) {
-    // Different caregivers can choose different UUIDs for the same start.
-    // Only serialize new timers for this child, not the whole household.
     await lock(tx, 3, event.babyId);
-    const [active] = await tx
-      .select({ id: events.id })
-      .from(events)
-      .where(
-        and(
-          eq(events.babyId, event.babyId),
-          eq(events.type, event.type),
-          durationEvent,
-          // Legacy loggers may record concurrent intervals, but they do
-          // not know how to resume a shared pause.
-          or(
-            args.operationId ? isNull(events.endedAt) : undefined,
-            eq(events.paused, true)
-          )
-        )
-      )
-      .limit(1);
-    if (active) return conflict;
+    const timers = (state: SQL) =>
+      and(
+        eq(events.babyId, event.babyId),
+        eq(events.type, event.type),
+        durationEvent,
+        state
+      );
+    const has = async (state: SQL) => {
+      const rows = await tx
+        .select({ id: events.id })
+        .from(events)
+        .where(timers(state))
+        .limit(1);
+      return rows.length > 0;
+    };
+    // Legacy loggers may record concurrent intervals.
+    if (args.operationId && (await has(isNull(events.endedAt))))
+      return conflict;
+    const paused = eq(events.paused, true);
+    if (args.sharedPauses) return (await has(paused)) ? conflict : null;
+    // Apps from before shared pauses show this timer as finished and have no
+    // way to resume or clear it. Agree with them instead of refusing a start.
+    await tx.update(events).set({ paused: false }).where(timers(paused));
   }
   return null;
 };

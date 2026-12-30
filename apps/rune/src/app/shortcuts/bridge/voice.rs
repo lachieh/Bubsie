@@ -118,8 +118,6 @@ impl Request {
         };
         let action = command.action.as_str();
         let value = &command.value;
-        // Only successful answers and journal commits carry a spoken result.
-        // Bridge errors remain failures, including a failed deferred save.
         match action {
             #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
             "lookup" if self.android_guard.is_some() => self.history.result(),
@@ -128,8 +126,6 @@ impl Request {
                 if self.timer != target(s, action) {
                     return "The timer changed. Check Bubsie before trying again.".into();
                 }
-                // A retry gets a new request ID. A side switch closes one feed
-                // and starts another at exactly the same time.
                 let since = s.now - chrono::TimeDelta::seconds(10);
                 if action == "switch"
                     && let Some((timer, false)) = self.timer

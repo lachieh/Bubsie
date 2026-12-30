@@ -539,7 +539,9 @@ revision. A committed change wakes the household's clients, which read
 their profile and recent events again. Reconnecting or reopening the app
 also fetches current data. The usual 30-second refresh continues if the
 connection drops or the API is older. Older clients see the end of a
-paused interval. Upgrade the API to sync new pause and resume commands.
+paused interval. If one of them starts the same kind of timer, the server
+finishes the paused one at that time. Upgrade the API to sync new pause and
+resume commands.
 
 Backgrounded apps, widgets and lock-screen controls may show their last
 saved state until the OS lets the app run or someone opens it. Offline

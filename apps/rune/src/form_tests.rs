@@ -231,6 +231,26 @@ fn skipping_an_amount_acknowledges_the_stopped_timer_without_an_extra_edit() {
 }
 
 #[test]
+fn finishing_a_long_paused_timer_still_asks_how_much() {
+    let mut s = State::default();
+    scenes::today(&mut s);
+    s.tab(Page::Pump);
+    s.quick(Kind::Pump);
+    let id = s.events().into_iter().find(Event::running).unwrap().id;
+    s.now += TimeDelta::minutes(8);
+    assert!(s.timer_action(id, crate::app::TimerAction::Pause));
+    s.now += TimeDelta::minutes(40);
+    assert!(s.timer_action(id, crate::app::TimerAction::Finish));
+    assert!(s.toast.is_none());
+    assert_eq!(s.awaiting_amount(Kind::Pump, &s.events()), Some(id));
+    let prompt = Prompt::Timer(Kind::Pump, id);
+    s.draft_mut(prompt).fields.set("amount", "90");
+    s.complete_amount(prompt, false);
+    assert_eq!(s.event(id).unwrap().details.amount(), Some(90));
+    assert_eq!(s.toast.as_ref().unwrap().text, "Pump finished · 8m · 90 ml");
+}
+
+#[test]
 fn only_recent_stopped_timers_prompt_in_order_of_completion() {
     let mut s = State::default();
     scenes::today(&mut s);

@@ -91,8 +91,6 @@ export const createIssuer = async (origin: string) => {
     data: { clientId, resourceId: resource },
   });
 
-  // The issuer and resource run together. Pin the same public JWKS we serve,
-  // without trusting forwarding headers or making a loop through a proxy.
   const verify = createVerifier(issuer, resource, await auth.api.getJwks());
 
   const pending = async (code: string) => {

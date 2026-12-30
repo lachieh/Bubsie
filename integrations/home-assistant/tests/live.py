@@ -170,8 +170,11 @@ async def main(db, directory):
     # Keep the test on loopback without starting multicast discovery.
     hass.data[DATA_RESOLVER] = ThreadedResolver()
     hass.config_entries = config_entries.ConfigEntries(hass, {})
+    node = await asyncio.to_thread(
+        subprocess.check_output, ["node", "-p", "process.execPath"], text=True
+    )
     process = await asyncio.create_subprocess_exec(
-        "node",
+        node.strip(),
         "apps/api/dist/index.js",
         cwd=ROOT,
         env=env,

@@ -815,7 +815,6 @@ fn only_timers_started_here_request_live_updates_after_sync() {
     assert!(restored.journal.outbox.is_empty());
     for (segment, author, start, eligible) in [
         (id, Some(me), now, true),
-        // A paired station can log a new segment using my account.
         (Id::new_v4(), Some(me), now, false),
         (id, None, now, false),
         (id, Some(Id::new_v4()), now, false),
@@ -1644,7 +1643,6 @@ mod ios_bridge {
             confirm(&mut s);
             assert!(reply(id).unwrap().contains(kind.label()));
             start(&mut s, id + 2, &action, kind.key());
-            // A second tap is still a duplicate if the refresh outlasts the guard.
             s.now += TimeDelta::seconds(4);
             confirm(&mut s);
             assert_eq!(s.journal.outbox.len(), index + 1);

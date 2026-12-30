@@ -1,4 +1,3 @@
-//! Foreground invalidations never own writes, credentials, or journal replay.
 use chrono::TimeDelta;
 use rune::Tx;
 
@@ -16,8 +15,6 @@ pub(super) struct Live {
     reading: bool,
     retry_at: Option<Instant>,
     failures: u32,
-    // A write can finish while the independent read is in flight. Keep its
-    // receipt above the older snapshot without delaying other caregivers.
     written: Vec<(Id, Id, Option<Event>)>,
 }
 
@@ -119,14 +116,11 @@ impl State {
             Err(error) => {
                 self.live.failed(self.now, &error);
                 if matches!(error, Error::Expired | Error::Unauthorized) {
-                    // Only the regular worker may rotate or expire a session.
                     self.enqueue(Request::Profile);
                 }
                 false
             }
             Ok(Observation::Revision(cursor)) => {
-                // A null revision means membership was lost. Read the profile
-                // even when there are no children left to refresh.
                 self.live.reading = cursor.is_none() || cursor != self.live.cursor;
                 self.live.cursor = cursor;
                 false

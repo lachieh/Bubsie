@@ -17,8 +17,6 @@ vi.mock(import("../../api/src/email/send.js"), () => ({
 }));
 const databaseUrl = process.env.DATABASE_URL;
 
-// The MCP service and the production Yoga context communicate over loopback.
-// Only email delivery is replaced. Each test login consumes a real magic link.
 describe.runIf(databaseUrl)("bubsie GraphQL and PostgreSQL", () => {
   let api: Awaited<ReturnType<typeof listen>>;
   let service: Awaited<ReturnType<typeof fixture>>;

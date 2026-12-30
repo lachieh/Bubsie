@@ -1,7 +1,6 @@
 import AppIntents
 import Foundation
 
-// Run Actions.swift on Mac Catalyst without opening Bubsie or using the app group.
 @MainActor enum SharedControls {
   static var commands = ["scope": "family-a"]
 }
@@ -22,6 +21,7 @@ struct Activities {
   func receive(_ text: String) {}
 }
 
+func registerPicker() {}
 func bubsie_register_settings(_ open: () -> Void) {}
 func bubsie_reminders_allowed(_ allowed: Bool) {}
 func bubsie_register(_ receive: (UInt64, UnsafePointer<CChar>?) -> Void) {}

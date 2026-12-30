@@ -139,7 +139,7 @@ test("pairs with a self-hosted server through bubsie.app, then signs out when it
     await page.getByRole("button", { name: "Sign in" }).click();
     const seen = await mailIds(family.email);
     await page.getByPlaceholder("you@example.com").fill(family.email);
-    await page.getByRole("button", { name: "Send magic link" }).click();
+    await page.getByRole("button", { name: "Continue with email" }).click();
     await page.getByText("Check your email").waitFor();
     await page.goto(
       `${b.webUrl}/auth/verify?token=${await magicToken(family.email, seen)}`

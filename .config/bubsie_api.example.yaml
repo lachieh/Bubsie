@@ -13,6 +13,6 @@ smtpFrom: noreply@localhost
 # port: 4000
 # Optional for Android passkeys. Use the signing certificate fingerprint from
 # the distributed app and set the same value on the web service.
-# androidCertificateSha256: "32 colon-separated hexadecimal bytes"
+# androidCertificateSha256: "32 colon-separated hex bytes per fingerprint, separated by commas"
 # Optional. Only set this when running the trusted Bubsie MCP service.
 # mcpOrigin: http://127.0.0.1:8262

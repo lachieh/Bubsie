@@ -8,7 +8,7 @@ use crate::{
     app::{Confirm, History},
     model::Kind,
     scenes,
-    storage::{Owner, Server},
+    storage::{Owner, Server, SignInEmail},
 };
 
 fn signed_in() -> State {
@@ -84,10 +84,13 @@ fn a_server_change_waits_for_a_successful_save_and_drops_old_sign_in_links() {
     let initial = s.web.clone();
     s.fields.set("email", "caregiver@example.test");
     s.fields.set("link", "private-link");
-    s.last_link = Some((
-        "caregiver@example.test".into(),
-        s.now + TimeDelta::seconds(15),
-    ));
+    s.last_link = Some(SignInEmail {
+        web: initial.clone(),
+        email: "caregiver@example.test".into(),
+        request_id: Some(Id::new_v4()),
+        sent_at: s.now - TimeDelta::seconds(15),
+    });
+    s.fields.set("sign-in-code", "012345");
     s.toggle_advanced();
     for invalid in [
         "",
@@ -128,6 +131,8 @@ fn a_server_change_waits_for_a_successful_save_and_drops_old_sign_in_links() {
     assert_eq!(s.fields.get("email"), "caregiver@example.test");
     assert!(s.fields.get("link").is_empty());
     assert!(s.resend_delay().is_none());
+    assert!(s.sign_in_request().is_none());
+    assert!(s.fields.get("sign-in-code").is_empty());
     s.toggle_advanced();
     assert_eq!(s.fields.get("server"), "http://family.local:3456");
     s.back();
@@ -304,7 +309,13 @@ fn changing_address_does_not_inherit_the_previous_resend_timer() {
     assert_eq!(s.resend_delay(), None);
     s.send_link();
     let sent = s.requests.pop_front().unwrap();
-    reply(&mut s, sent, Reply::Ok);
+    let mail = SignInEmail {
+        web: s.web.clone(),
+        email: "first@example.test".into(),
+        request_id: Some(Id::new_v4()),
+        sent_at: s.now,
+    };
+    reply(&mut s, sent, Reply::SignInEmail(mail));
     assert_eq!(s.page, Page::Mail);
     assert_eq!(s.resend_delay(), Some(30));
     s.now += TimeDelta::milliseconds(29_500);
@@ -320,6 +331,72 @@ fn changing_address_does_not_inherit_the_previous_resend_timer() {
     assert!(
         matches!(s.requests.pop_front(), Some(Request::SendLink(email)) if email == "second@example.test")
     );
+}
+
+#[test]
+fn reopening_an_email_keeps_the_resend_delay_and_accepts_a_leading_zero() {
+    let mut s = State::default();
+    let id = Id::new_v4();
+    let mail = SignInEmail {
+        web: url::Url::parse("https://family.example/").unwrap(),
+        email: "parent@example.test".into(),
+        request_id: Some(id),
+        sent_at: s.now - TimeDelta::seconds(20),
+    };
+    reply(&mut s, Request::Restore, Reply::SignInEmail(mail.clone()));
+    assert_eq!(s.page, Page::Mail);
+    assert_eq!(s.web, mail.web);
+    assert_eq!(s.fields.get("email"), mail.email);
+    assert_eq!(s.resend_delay(), Some(10));
+    for invalid in ["", "12345", "1234567", "abc123", "１２３４５６"] {
+        s.fields.set("sign-in-code", invalid);
+        s.verify_code();
+        assert!(s.error.is_some() && s.requests.is_empty());
+    }
+    s.fields.set("sign-in-code", "012 345");
+    s.verify_code();
+    let req = s.requests.pop_front().unwrap();
+    assert!(
+        matches!(&req, Request::VerifyCode { request_id, code } if *request_id == id && code == "012345")
+    );
+    s.failed(req, Error::Invalid("Try again."));
+    assert!(s.fields.get("sign-in-code").is_empty());
+    assert_eq!(s.sign_in_request(), Some(id));
+    assert!(s.back());
+    assert_eq!(s.page, Page::Login);
+}
+
+#[test]
+fn a_link_tapped_while_sending_or_restoring_an_email_is_not_lost() {
+    for restoring in [true, false] {
+        let mut s = State::default();
+        let mail = SignInEmail {
+            web: url::Url::parse("https://family.example/").unwrap(),
+            email: "parent@example.test".into(),
+            request_id: Some(Id::new_v4()),
+            sent_at: s.now,
+        };
+        let token = Id::new_v4();
+        let url = mail
+            .web
+            .join(&format!("/auth/verify#token={token}"))
+            .unwrap();
+        if restoring {
+            s.current = Some(Request::Restore);
+        } else {
+            s.page = Page::Login;
+            s.web = mail.web.clone();
+            s.current = Some(Request::SendLink(mail.email.clone()));
+        }
+        s.open_link(url.as_str());
+        let req = s.current.take().unwrap();
+        reply(&mut s, req, Reply::SignInEmail(mail));
+        assert!(
+            matches!(s.requests.pop_front(), Some(Request::Verify(t)) if t == token.to_string())
+        );
+        assert!(s.requests.is_empty());
+        assert!(s.pending_link.is_none());
+    }
 }
 
 #[test]
@@ -380,6 +457,51 @@ fn cross_server_links_cannot_select_a_destination_or_submit_credentials() {
     );
     assert!(matches!(s.requests.pop_front(),Some(Request::Verify(t)) if t==token.to_string()));
     assert_eq!(s.join.as_deref(), Some("abc12345"));
+}
+
+#[test]
+fn a_signed_in_browser_keeps_its_session_and_directs_native_mail_back_to_the_app() {
+    let mut s = signed_in();
+    s.os = crate::platform::Os::Browser;
+    let original = s.page;
+    let user = s.owner.as_ref().unwrap().user;
+    let url = s
+        .web
+        .join(&format!("/auth/verify#token={}", Id::new_v4()))
+        .unwrap();
+    s.open_link(url.as_str());
+    assert_eq!(s.page, Page::AppLink);
+    assert!(s.app_link_token.is_none());
+    s.continue_in_browser();
+    assert!(s.requests.is_empty());
+    s.back();
+    assert_eq!(s.page, original);
+    assert_eq!(s.owner.unwrap().user, user);
+}
+
+#[test]
+fn native_sign_in_links_reach_the_selected_server_on_a_cold_or_warm_launch() {
+    let web = url::Url::parse("https://family.example:3443/").unwrap();
+    for page in [Page::Loading, Page::Mail] {
+        let mut s = State {
+            page,
+            ..State::default()
+        };
+        let token = Id::new_v4();
+        let link = web.join(&format!("/auth/verify#token={token}")).unwrap();
+        if page == Page::Mail {
+            s.web = web.clone();
+        }
+        s.open_link(link.as_str());
+        if page == Page::Loading {
+            assert!(s.requests.is_empty());
+            reply(&mut s, Request::Restore, Reply::SignedOut(web.clone()));
+        }
+        assert!(
+            matches!(s.requests.pop_front(), Some(Request::Verify(t)) if t == token.to_string())
+        );
+        assert!(s.requests.is_empty());
+    }
 }
 
 #[test]

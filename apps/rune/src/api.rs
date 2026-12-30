@@ -12,7 +12,7 @@ use url::Url;
 use crate::{
     journal::{Change, Pending},
     model::{Baby, Event, Id, Instant, Measurement, Passkey, Profile},
-    storage::{Local, Owner, Server, Session, Tokens, Vault},
+    storage::{Local, Owner, Server, Session, SignInEmail, Tokens, Vault},
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -72,6 +72,10 @@ pub enum Request {
     SaveServer(Url),
     SendLink(String),
     Verify(String),
+    VerifyCode {
+        request_id: Id,
+        code: String,
+    },
     StartPasskey {
         register: bool,
         email: Option<String>,
@@ -142,6 +146,7 @@ pub enum Reply {
     AccountDeleted { cleanup_failed: bool },
     SignedIn(Owner, Box<Local>),
     ServerSaved(Url),
+    SignInEmail(SignInEmail),
     Ok,
     Passkey(String),
     Passkeys(Vec<Passkey>),
@@ -590,6 +595,8 @@ impl Api {
         }
         let mut local = self.read_local()?;
         self.vault.save_session(&session).map_err(Error::Invalid)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.vault.remember_email(None);
         local.select(session.owner());
         self.session = Some(session.clone());
         Ok(Reply::SignedIn(session.owner(), Box::new(local)))
@@ -618,6 +625,10 @@ impl Api {
                 self.web = web;
             }
             self.server = None;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(mail) = self.vault.pending_email(&self.web) {
+                return Ok(Reply::SignInEmail(mail));
+            }
             Ok(Reply::SignedOut(self.web.clone()))
         }
     }
@@ -768,6 +779,9 @@ impl Api {
                     let mut local = self.read_local()?;
                     local.web = Some(web.clone());
                     self.vault.save(&local).map_err(|_| failed)?;
+                    if self.web != *web {
+                        self.vault.remember_email(None);
+                    }
                     self.server = None;
                     self.web = web.clone();
                 }
@@ -777,11 +791,40 @@ impl Api {
                 Ok(Reply::ServerSaved(web.clone()))
             }
             SendLink(email) => {
-                let result = self.public(SEND_LINK, json!({"email":email})).await?;
-                if result["requestMagicLink"] != true {
-                    return Err(BAD_REPLY);
+                let sent_at = chrono::Utc::now();
+                let variables = json!({"email":email, "native":!cfg!(target_arch = "wasm32")});
+                let request_id = match self.public(REQUEST_EMAIL, variables).await {
+                    Ok(mut data) => Some(parse(data["requestEmailSignIn"].take())?),
+                    // Only retry a schema rejection. A timeout may have delivered the email.
+                    Err(Error::ServerOutdated) => {
+                        let result = self.public(SEND_LINK, json!({"email":email})).await?;
+                        if result["requestMagicLink"] != true {
+                            return Err(BAD_REPLY);
+                        }
+                        None
+                    }
+                    Err(error) => return Err(error),
+                };
+                let mail = SignInEmail {
+                    web: self.web.clone(),
+                    email: email.clone(),
+                    request_id,
+                    sent_at,
+                };
+                #[cfg(not(target_arch = "wasm32"))]
+                self.vault.remember_email(Some(&mail));
+                Ok(Reply::SignInEmail(mail))
+            }
+            VerifyCode { request_id, code } => {
+                let mut data = self
+                    .public(VERIFY_CODE, json!({"requestId":request_id,"code":code}))
+                    .await?;
+                if data["verifySignInCode"].is_null() {
+                    return Err(Error::Invalid(
+                        "That code didn’t work. Check the latest email or request a new code.",
+                    ));
                 }
-                Ok(Reply::Ok)
+                self.sign_in(parse(data["verifySignInCode"].take())?).await
             }
             Verify(token) => {
                 let mut data = self.public(VERIFY, json!({"token":token})).await?;
@@ -1086,6 +1129,39 @@ include!("operations.rs");
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_recent_code_request_for_the_selected_server_can_be_reopened() {
+        let temp = tempfile::tempdir().unwrap();
+        let vault = Vault::isolated(temp.path().to_owned());
+        let web = origin("https://family.example").unwrap();
+        let other = origin("https://other.example").unwrap();
+        let mut mail = SignInEmail {
+            web: web.clone(),
+            email: "caregiver@example.test".into(),
+            request_id: Some(Id::new_v4()),
+            sent_at: chrono::Utc::now(),
+        };
+        vault.remember_email(Some(&mail));
+        assert!(vault.pending_email(&other).is_none());
+        assert!(vault.pending_email(&web).is_none());
+        vault.remember_email(Some(&mail));
+        let mut app = Api::new(vault.clone());
+        app.web = web.clone();
+        assert!(matches!(app.restore(), Ok(Reply::SignInEmail(_))));
+        pollster::block_on(app.run(&Request::SaveServer(other))).unwrap();
+        assert!(vault.pending_email(&web).is_none());
+        vault.remember_email(Some(&mail));
+        vault.remember_email(None);
+        assert!(vault.pending_email(&web).is_none());
+        mail.sent_at -= chrono::TimeDelta::minutes(15);
+        vault.remember_email(Some(&mail));
+        assert!(vault.pending_email(&web).is_none());
+        mail.sent_at = chrono::Utc::now();
+        mail.request_id = None;
+        vault.remember_email(Some(&mail));
+        assert!(vault.pending_email(&web).is_none());
+    }
 
     #[test]
     fn the_server_is_remembered_before_login_even_when_unreachable() {

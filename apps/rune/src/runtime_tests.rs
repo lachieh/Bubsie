@@ -565,7 +565,7 @@ fn system_text_size_reflows_the_sign_in_form() {
     rt.key(Key::PageDown.into());
     rt.frame(0.5);
     rt.click_by_role("button", "Use a link");
-    assert_eq!(rt.state.page, Page::Mail);
+    assert_eq!(rt.state.page, Page::PasteLink);
 }
 
 #[test]

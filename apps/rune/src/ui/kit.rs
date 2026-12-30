@@ -299,11 +299,11 @@ impl Paint {
         let mode = match key {
             "email" | "invite" | "partner" => InputMode::Email,
             "server" | "link" => InputMode::Url,
-            "deletion" => InputMode::Numeric,
+            "deletion" | "sign-in-code" => InputMode::Numeric,
             "weight" | "weightOz" | "amount" | "length" | "head" => InputMode::Decimal,
             _ => InputMode::Text,
         };
-        let font = if key == "join" {
+        let font = if matches!(key, "join" | "sign-in-code") {
             let size = (20. * self.scale).min((self.width - 34.) / 7.);
             TextStyle::new(size, 400.)
                 .family(Family::Mono)
@@ -329,7 +329,7 @@ impl Paint {
             "email" => field
                 .autofill(Autofill::Username)
                 .enter_key_hint(EnterKeyHint::Send),
-            "deletion" => field
+            "deletion" | "sign-in-code" => field
                 .autofill(Autofill::OneTimeCode)
                 .enter_key_hint(EnterKeyHint::Go),
             "code" | "join" => field
@@ -360,6 +360,7 @@ impl Paint {
                     match key {
                         "email" => s.send_link(),
                         "link" => s.verify_link(),
+                        "sign-in-code" => s.verify_code(),
                         "invite" => s.invite(),
                         "join" => s.join(),
                         "server" => s.connect(),

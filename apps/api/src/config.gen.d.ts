@@ -4,7 +4,7 @@
 
 declare global {
   interface ProcessEnv {
-    /** SHA-256 fingerprints of the trusted Bubsie Android signing certificates, separated by commas */
+    /** Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates */
     BUBSIE_API_ANDROID_CERTIFICATE_SHA256: string;
     /** PostgreSQL connection string */
     BUBSIE_API_DATABASE_URL: string;
@@ -31,7 +31,7 @@ declare global {
   }
 
   interface ImportMetaEnv {
-    /** SHA-256 fingerprints of the trusted Bubsie Android signing certificates, separated by commas */
+    /** Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates */
     readonly BUBSIE_API_ANDROID_CERTIFICATE_SHA256: string;
     /** PostgreSQL connection string */
     readonly BUBSIE_API_DATABASE_URL: string;

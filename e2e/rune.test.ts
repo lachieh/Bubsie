@@ -60,9 +60,7 @@ async function pressCanvas(page: Page, target: Locator, touch: boolean) {
 async function emailLink(email: string, origin: string) {
   const [message] = await getMessagesForEmail(email);
   const { Text } = await getMessageById(message.ID);
-  const link = Text.split(/\s+/u).find((part) =>
-    part.includes("/auth/verify?token=")
-  );
+  const link = Text.split(/\s+/u).find((part) => part.includes("/auth/verify"));
   if (!link) throw new Error("Expected an email link back to Rune");
   const url = new URL(link);
   expect(url.origin).toBe(new URL(origin).origin);
@@ -262,7 +260,7 @@ test(
     const email = `canvas-${randomUUID()}@example.test`;
     await press(field(page, "Email address"));
     await page.keyboard.type(email);
-    await press(button(page, "Send magic link"));
+    await press(button(page, "Continue with email"));
     await expect(heading(page, "Check your email")).toBeVisible();
     await openRune(page, await emailLink(email, page.url()));
     await press(button(page, "Let’s get started"));
@@ -363,7 +361,7 @@ test(
       .toEqual([
         "heading Sign in or get started",
         "textbox Email address",
-        "button Send magic link",
+        "button Continue with email",
         "button Sign in with a passkey",
         "button Set up a station",
         "button Use a link",
@@ -439,6 +437,15 @@ test(
       "cancelled"
     );
     await expect(button(page, "Dismiss message")).toHaveCount(0);
+    await pressCanvas(page, field(page, "Sign-in code"), isMobile);
+    await expect(page.locator("input:focus")).toHaveAttribute(
+      "autocomplete",
+      "one-time-code"
+    );
+    await expect(page.locator("input:focus")).toHaveAttribute(
+      "inputmode",
+      "numeric"
+    );
   }
 );
 
@@ -617,14 +624,14 @@ test("Advanced saves a server offline before sign-in and can restore the default
   await expect(address).toHaveValue(site.origin);
   await address.click();
   await address.fill("https://person:password@host.example.test");
-  await expect(button(page, "Send magic link")).toBeDisabled();
+  await expect(button(page, "Continue with email")).toBeDisabled();
   await page.keyboard.press("Enter");
   await expect(
     page.locator("[data-rune-a11y]").getByRole("alert")
   ).toContainText("Enter a server URL");
   await advanced.click();
   await expect(address).toHaveCount(0);
-  await expect(button(page, "Send magic link")).toBeEnabled();
+  await expect(button(page, "Continue with email")).toBeEnabled();
   await advanced.click();
   await expect(address).toHaveValue(site.origin);
   site.network.connected = false;
@@ -997,7 +1004,7 @@ async function openOfflineLog(page: Page, origin: string, baseURL: string) {
     )
     .toBe("activated");
   const link = new URL(await requestEmail(page, email, baseURL));
-  await openRune(page, origin + link.pathname + link.search);
+  await openRune(page, origin + link.pathname + link.search + link.hash);
   await createFamily(page);
   await expect(button(page, "Diaper")).toBeEnabled();
   await expect
@@ -1380,7 +1387,7 @@ test("a pairing request follows the email into a new tab without retaining its t
   const storage = await other.evaluate(() =>
     JSON.stringify([localStorage, sessionStorage])
   );
-  expect(storage).not.toContain(new URL(link).searchParams.get("token"));
+  expect(storage).not.toContain(new URL(link).hash.slice("#token=".length));
   expect(storage).not.toContain("ABCDEFGH");
 });
 
@@ -1503,6 +1510,111 @@ test("a running nap can be finished and edited", async ({ page }) => {
   await field(page, "Notes (optional)").fill("Morning nap");
   await button(page, "Save").click();
   await expect(button(page, /^Edit Sleep at .*Morning nap$/u)).toHaveCount(1);
+});
+
+const SIGN_IN_CODE = /^\d{6}$/mu;
+
+test("an emailed code signs in on the requesting page and uses up the link", async ({
+  page,
+  browser,
+}) => {
+  const email = `code-${randomUUID()}@example.test`;
+  await openRune(page);
+  const link = await requestEmail(page, email);
+  expect(new URL(link).pathname).toBe("/auth/verify/web");
+  const [mail] = await getMessagesForEmail(email);
+  const { Text } = await getMessageById(mail.ID);
+  const code = SIGN_IN_CODE.exec(Text)?.[0];
+  if (!code) throw new Error("Missing six-digit code");
+  await expect(field(page, "Sign-in or invitation link")).toHaveCount(0);
+  await enter(page, "Sign-in code", code === "012345" ? "111111" : "012345");
+  await button(page, "Sign in").click();
+  await expect(
+    page.locator("[data-rune-a11y]").getByRole("alert")
+  ).toContainText("That code didn’t work");
+  await expect(field(page, "Sign-in code")).toHaveValue("");
+  await enter(page, "Sign-in code", code);
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "We've got this.")).toBeVisible();
+  const other = await browser.newPage();
+  try {
+    await openRune(other, link);
+    await expect(
+      other.getByText(/link has expired or was already used/u)
+    ).toBeVisible();
+  } finally {
+    await other.close();
+  }
+});
+
+test("opening a native sign-in email in a browser waits for an explicit choice", async ({
+  baseURL,
+  page,
+  request,
+}) => {
+  if (!baseURL) throw new Error("Set the Bubsie web origin");
+  const email = `mobile-${randomUUID()}@example.test`;
+  const config = await request.get("/.well-known/config");
+  const { apiUrl } = (await config.json()) as { apiUrl: string };
+  const sent = await request.post(apiUrl, {
+    data: {
+      query:
+        "mutation($email:String!){requestEmailSignIn(email:$email,native:true)}",
+      variables: { email },
+    },
+  });
+  expect(await sent.json()).toMatchObject({
+    data: { requestEmailSignIn: expect.any(String) },
+  });
+  const link = await emailLink(email, baseURL);
+  const { hash, pathname } = new URL(link);
+  expect(pathname).toBe("/auth/verify");
+  expect(hash).toMatch(/^#token=[0-9a-f-]{36}$/u);
+  let redemptions = 0;
+  page.on("request", (outgoing) => {
+    if (outgoing.postData()?.includes("verifyMagicLink(")) redemptions += 1;
+  });
+  await openRune(page, link);
+  await expect(heading(page, "Return to the Bubsie app")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/u);
+  const storage = await page.evaluate(() =>
+    JSON.stringify([history.state, localStorage, sessionStorage])
+  );
+  expect(storage).not.toContain(hash.slice("#token=".length));
+  expect(redemptions).toBe(0);
+  await button(page, "Sign in to this browser instead").click();
+  await expect(heading(page, "We've got this.")).toBeVisible();
+  expect(redemptions).toBe(1);
+});
+
+test("an older server can still send a link without offering an unusable code field", async ({
+  page,
+}) => {
+  await page.route("**/graphql", async (route) => {
+    if (route.request().postData()?.includes("requestEmailSignIn(")) {
+      await route.fulfill({
+        status: 400,
+        json: {
+          errors: [
+            {
+              message: "Unknown field",
+              extensions: { code: "GRAPHQL_VALIDATION_FAILED" },
+            },
+          ],
+        },
+      });
+    } else {
+      await route.continue();
+    }
+  });
+  const email = `old-${randomUUID()}@example.test`;
+  await openRune(page);
+  const link = await requestEmail(page, email);
+  await expect(field(page, "Sign-in code")).toHaveCount(0);
+  await expect(field(page, "Sign-in or invitation link")).toBeVisible();
+  expect(await getMessagesForEmail(email)).toHaveLength(1);
+  await openRune(page, link);
+  await expect(heading(page, "We've got this.")).toBeVisible();
 });
 
 test("a used sign-in link explains itself and leaves the sign-in screen ready", async ({

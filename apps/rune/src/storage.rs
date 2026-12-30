@@ -73,6 +73,8 @@ pub struct Local {
     pub web: Option<Url>,
     pub owner: Option<Owner>,
     pub journal: Journal,
+    #[serde(default)]
+    pub voice_off: bool,
     #[cfg(not(target_arch = "wasm32"))]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suspended: Vec<Suspended>,

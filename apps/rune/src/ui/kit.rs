@@ -461,6 +461,11 @@ pub(super) static ICON_PATHS: LazyLock<HashMap<String, String>> = LazyLock::new(
         ),
         ("plus", "M5 12h14M12 5v14"),
         ("minus", "M5 12h14"),
+        #[cfg(feature = "android-voice")]
+        (
+            "microphone",
+            "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6",
+        ),
         (
             "sun",
             "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0Z",

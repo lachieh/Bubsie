@@ -35,6 +35,10 @@ impl Request {
     }
 
     fn foreground(&self) -> bool {
+        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+        if matches!(self, Self::VoiceHistory { .. }) {
+            return false;
+        }
         !matches!(
             self,
             Self::Recent(_)
@@ -131,6 +135,7 @@ impl State {
                 web: Some(self.web.clone()),
                 owner: self.owner.clone().or_else(|| self.recovery_owner.clone()),
                 journal: self.journal.snapshot(),
+                voice_off: self.voice_off,
                 #[cfg(not(target_arch = "wasm32"))]
                 suspended: self.suspended.clone(),
             },
@@ -140,6 +145,12 @@ impl State {
     fn dispatch(&mut self) {
         if self.current.is_some() {
             return;
+        }
+        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+        while let Some(Request::VoiceHistory { ticket, .. }) = self.requests.front()
+            && !super::shortcuts::bridge::history::active(*ticket, self)
+        {
+            self.requests.pop_front();
         }
         let Some(engine) = &self.engine else { return };
         let front = self.requests.front();
@@ -390,6 +401,14 @@ impl State {
         {
             let publish = changed || previous_home != self.home_read();
             changed |= super::shortcuts::bridge::poll(self, publish);
+        }
+        #[cfg(all(target_os = "android", feature = "android-voice"))]
+        if self
+            .engine
+            .as_ref()
+            .is_some_and(|engine| crate::platform::current_host(&engine.inbox))
+        {
+            changed |= super::shortcuts::bridge::poll(self, changed);
         }
         #[cfg(target_os = "android")]
         if let Some(engine) = &self.engine
@@ -690,6 +709,7 @@ impl State {
             #[cfg(not(target_arch = "wasm32"))]
             suspended: std::mem::take(&mut self.suspended),
             hold_screen: self.hold_screen,
+            voice_off: self.voice_off,
             page: Page::Login,
             #[cfg(any(target_os = "android", test))]
             account_gone: true,
@@ -851,7 +871,11 @@ impl State {
     pub(super) fn respond(&mut self, request: Request, reply: Reply, tx: &mut Tx) -> bool {
         use Request as R;
         let reply = match reply {
-            Reply::Written(Some(ref row)) if self.journal.withdrawn(row.id) => Reply::Superseded,
+            Reply::Written(Some(ref row)) | Reply::LocalPause(ref row)
+                if self.journal.withdrawn(row.id) =>
+            {
+                Reply::Superseded
+            }
             other => other,
         };
         match reply {
@@ -888,6 +912,7 @@ impl State {
                 #[cfg(target_arch = "wasm32")]
                 self.resume_browser_link(matches!(request, R::Verify(_)));
                 self.journal = local.journal;
+                self.voice_off |= local.voice_off;
                 self.wake_replay();
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -932,6 +957,12 @@ impl State {
                 self.toast("Server saved", None);
             }
             Reply::Profile(profile) => {
+                #[cfg(all(target_os = "android", feature = "android-voice"))]
+                if matches!(request, R::Profile)
+                    && self.owner.as_ref().is_some_and(|o| o.user == profile.me.id)
+                {
+                    super::shortcuts::bridge::profile_received();
+                }
                 #[cfg(any(test, target_os = "ios"))]
                 {
                     self.home_profile_verified = self
@@ -1030,6 +1061,10 @@ impl State {
             }
             Reply::Passkeys(keys) => self.passkeys = Some(keys),
             Reply::Events(events) => match request {
+                #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+                R::VoiceHistory { ticket, baby, .. } => {
+                    super::shortcuts::bridge::history::received(ticket, baby, events);
+                }
                 R::Recent(id) => {
                     if self
                         .journal
@@ -1039,6 +1074,8 @@ impl State {
                     {
                         #[cfg(any(test, target_os = "ios", target_os = "android"))]
                         let confirmed = self.timer_gaps.remove(&id).is_some();
+                        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+                        super::shortcuts::bridge::recent_received(id);
                         #[cfg(any(test, target_os = "ios"))]
                         self.observe_home(id);
                         #[cfg(not(any(test, target_os = "ios", target_os = "android")))]
@@ -1068,37 +1105,8 @@ impl State {
                 }
                 _ => {}
             },
-            Reply::Written(receipt) => {
-                // Resolve once before projecting into separate periods. A moved
-                // event may only have its newer revision in a different range.
-                let saved = receipt.as_ref().map(|row| self.newest_snapshot(row));
-                if let R::Write(pending, _) = request
-                    && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
-                {
-                    self.live.written(baby, id, saved.clone());
-                    // Only advance a draft when its exact optimistic contents
-                    // were confirmed. A refresh from a different writer cannot
-                    // change the revision the caregiver reviewed.
-                    if let (Some(original), Some(receipt)) = (&mut self.entry.original, &receipt)
-                        && original == pending.change.event()
-                    {
-                        original.version = receipt.version;
-                    }
-                    for period in self
-                        .range
-                        .iter_mut()
-                        .chain(&mut self.cached_ranges)
-                        .filter(|p| p.baby == baby)
-                    {
-                        let item = saved
-                            .as_ref()
-                            .filter(|e| e.overlaps(period.from, period.to, self.now))
-                            .cloned();
-                        update_snapshot(&mut period.events, id, item);
-                    }
-                    self.persist();
-                }
-            }
+            Reply::Written(receipt) => self.record_write(request, receipt, false),
+            Reply::LocalPause(row) => self.record_write(request, Some(row), true),
             Reply::Superseded => {
                 if let R::Write(pending, _) = request {
                     if let Some(baby) = self.journal.acknowledge_superseded(pending.id) {
@@ -1141,6 +1149,61 @@ impl State {
             Reply::Ok => self.completed(request),
         }
         true
+    }
+
+    fn record_write(
+        &mut self,
+        request: Request,
+        receipt: Option<crate::model::Event>,
+        local_pause: bool,
+    ) {
+        // Resolve once before projecting into separate periods. A moved
+        // event may only have its newer revision in a different range.
+        let saved = receipt.as_ref().map(|row| self.newest_snapshot(row));
+        if let Request::Write(pending, _) = request
+            && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
+        {
+            if local_pause
+                && let Some(row) = &saved
+                && let Change::Edit { before, after } = &pending.change
+                && before.running()
+                && after.paused
+                && !row.active_timer()
+                && row.version.is_some()
+                && row.version == pending.base.and_then(|v| v.checked_add(1))
+                && row.started_at.timestamp_millis() == after.started_at.timestamp_millis()
+                && row.ended_at.map(|t| t.timestamp_millis())
+                    == after.ended_at.map(|t| t.timestamp_millis())
+                && !self.journal.outbox.iter().any(|p| {
+                    p.change.event().id == id
+                        && (matches!(p.change, Change::Delete(_)) || !p.change.event().paused)
+                })
+            {
+                self.journal.paused.insert(id);
+            }
+            self.live.written(baby, id, saved.clone());
+            // Only advance a draft when its exact optimistic contents
+            // were confirmed. A refresh from a different writer cannot
+            // change the revision the caregiver reviewed.
+            if let (Some(original), Some(receipt)) = (&mut self.entry.original, &receipt)
+                && original == pending.change.event()
+            {
+                original.version = receipt.version;
+            }
+            for period in self
+                .range
+                .iter_mut()
+                .chain(&mut self.cached_ranges)
+                .filter(|p| p.baby == baby)
+            {
+                let item = saved
+                    .as_ref()
+                    .filter(|e| e.overlaps(period.from, period.to, self.now))
+                    .cloned();
+                update_snapshot(&mut period.events, id, item);
+            }
+            self.persist();
+        }
     }
 
     fn waiting_for_station(&self, code: &str) -> bool {
@@ -1257,7 +1320,11 @@ impl State {
     }
 
     fn failed(&mut self, request: Request, error: Error) {
-        #[cfg(any(test, target_os = "ios"))]
+        #[cfg(any(
+            test,
+            target_os = "ios",
+            all(target_os = "android", feature = "android-voice")
+        ))]
         super::shortcuts::bridge::read_failed(&request, &error);
         #[cfg(any(test, target_os = "ios"))]
         if matches!(request, Request::Profile) && !error.is_outage() {
@@ -1271,6 +1338,10 @@ impl State {
         }
         if error == Error::Expired {
             self.expired();
+            return;
+        }
+        #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+        if matches!(request, Request::VoiceHistory { .. }) {
             return;
         }
         self.offline = error == Error::Unavailable;

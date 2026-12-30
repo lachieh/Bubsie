@@ -56,9 +56,11 @@ on system permissions, Focus and battery settings, and can be delayed.
 
 Tap the moon beside the child’s name or use **Settings → Preferences → Night
 mode** to dim the app, mute logging sounds and silence reminder alerts.
-Logging still gives a tactile confirmation where supported. Tap the sun
-to return to the previous appearance and sound settings. Night mode stays
-on until you turn it off and leaves the device brightness alone.
+In [Bubsie Voice](android/VOICE.md), the microphone takes the moon’s place.
+Use **Settings → This device → Night mode** there. This also mutes spoken
+replies. Logging still gives a tactile confirmation where supported.
+Night mode leaves the device brightness alone. Turning it off restores
+the previous appearance and sound settings.
 
 Run the commands below from the repository root. Use a current stable Rust
 toolchain (1.99 or newer) with rustup. Cargo pins Rune and its dependencies in
@@ -303,12 +305,13 @@ app's files directory into `res/drawable-xhdpi` and `res/drawable-night-xhdpi`.
 
 ### Building for Android
 
-Install JDK 17 or 21 and Android command-line tools. Set `ANDROID_HOME`
+Install JDK 21 and Android command-line tools. JDK 17 builds the app but can’t
+run the voice tests. Set `ANDROID_HOME`
 and put `sdkmanager` and `adb` on your path.
 
 ```sh
 rustup target add aarch64-linux-android
-sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"
 pnpm rune:android
 adb install -r apps/rune/android/build/outputs/apk/debug/Bubsie-debug.apk
 ```
@@ -327,6 +330,10 @@ cd apps/rune/android
 The unsigned APK and App Bundle are in `build/outputs/apk/release` and
 `build/outputs/bundle/release`. Sign with the intended distribution key.
 Set `-PwebHost=family.example.com` to change the verified app-link host.
+
+The [Bubsie Voice experiment](android/VOICE.md) has a separate Android
+package. It adds Ask Bubsie, on-device Gemini Nano and two opt-in AppFunctions.
+[One switch in Settings](android/VOICE.md#turn-voice-off) turns all of it off.
 
 ## iOS
 
@@ -597,7 +604,7 @@ its web origin before running both suites.
 ```sh
 export BUBSIE_TEST_WEB=http://localhost:3000
 export BUBSIE_TEST_MAIL=http://127.0.0.1:8025
-TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --lib --features live-tests
+TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --lib --features live-tests,android-voice
 pnpm exec playwright install chromium webkit firefox
 BASE_URL="$BUBSIE_TEST_WEB" MAILPIT_URL="$BUBSIE_TEST_MAIL" pnpm exec playwright test --config=e2e/rune.config.ts --workers=2
 ```

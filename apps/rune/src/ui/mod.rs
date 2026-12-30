@@ -362,7 +362,14 @@ fn notice(s: &State, p: Paint, page: Page) -> (Option<El>, f32) {
     (alert, clearance)
 }
 
+fn android_voice(s: &State) -> bool {
+    cfg!(feature = "android-voice")
+        && s.os == crate::platform::Os::Android
+        && !s.journal.prefs.station
+}
+
 fn header(s: &State, p: Paint, page: Page) -> El {
+    const BUTTON: f32 = 44.;
     let name = s.baby().map_or("Bubsie", |baby| &baby.name);
     let station = page == Page::Station;
     let (key, title) = if station {
@@ -388,7 +395,8 @@ fn header(s: &State, p: Paint, page: Page) -> El {
     bar = bar.child(
         p.serif(name, 24., p.fg)
             .min_h(32.)
-            .max_w((p.width - 90.).max(80.))
+            .max_w(p.width - 2. * (BUTTON + 1.))
+            .align(rune::Align::Center)
             .truncate()
             .role("heading")
             .level(1),
@@ -401,25 +409,39 @@ fn header(s: &State, p: Paint, page: Page) -> El {
             1.92,
         ));
     }
-    let night = s.journal.prefs.night_mode;
+    if station || !android_voice(s) {
+        let night = s.journal.prefs.night_mode;
+        bar = bar.child(
+            p.button("night-mode", "Night mode")
+                .role("switch")
+                .checked(night)
+                .size(BUTTON, BUTTON)
+                .absolute(0., 24.)
+                .child(glyph(
+                    if night { "sun" } else { "sleep" },
+                    20.,
+                    if night { p.fg } else { p.subtle },
+                    Stroke::Thin,
+                ))
+                .on_press(State::toggle_night_mode),
+        );
+    } else if s.ready() && !s.voice_off {
+        bar = bar.child(
+            p.button("ask-bubsie", "Ask Bubsie")
+                .size(BUTTON, BUTTON)
+                .absolute(0., 24.)
+                .child(glyph("microphone", 20., p.subtle, Stroke::Thin))
+                .on_press(|s: &mut State| {
+                    if crate::platform::open_ask().is_none() {
+                        s.warn("Couldn’t open Ask Bubsie. Try again.");
+                    }
+                }),
+        );
+    }
     bar.child(
-        p.button("night-mode", "Night mode")
-            .role("switch")
-            .checked(night)
-            .size(44., 44.)
-            .absolute(0., 24.)
-            .child(glyph(
-                if night { "sun" } else { "sleep" },
-                20.,
-                if night { p.fg } else { p.subtle },
-                Stroke::Thin,
-            ))
-            .on_press(State::toggle_night_mode),
-    )
-    .child(
         p.button(key, title)
-            .size(44., 44.)
-            .absolute(p.width - 44., 24.)
+            .size(BUTTON, BUTTON)
+            .absolute(p.width - BUTTON, 24.)
             .child(glyph(
                 if station { "gear" } else { "settings" },
                 20.,

@@ -146,6 +146,150 @@ fn closing_settings_opened_from_a_station_returns_to_the_station() {
 }
 
 #[test]
+fn the_microphone_and_settings_frame_the_centered_baby_name() {
+    for width in [320., 390., 448., 768.] {
+        let mut rt = screen(width, 844., scenes::today);
+        rt.set_system_reduced_motion(true);
+        for name in ["Olive", "Alexandria Clementine Rose"] {
+            for scale in [1., 1.5, 2.] {
+                rt.set_system_text_scale(scale);
+                rt.update(|s, _| {
+                    s.journal.profile.as_mut().unwrap().my_babies[0].name = name.into();
+                    s.os = Os::Ios;
+                });
+                rt.frame(0.02);
+                assert!(rt.find_by_role("button", "Ask Bubsie").is_err());
+                rt.find_by_role("switch", "Night mode").unwrap();
+                let before = rt.find("scroll-Home").unwrap();
+                rt.update(|s, _| s.os = Os::Android);
+                rt.frame(0.02);
+                let ask = rt.find_by_role("button", "Ask Bubsie");
+                assert_eq!(ask.is_ok(), cfg!(feature = "android-voice"));
+                assert_eq!(
+                    rt.find_by_role("switch", "Night mode").is_ok(),
+                    ask.is_err()
+                );
+                let heading = rt.find_by_role("heading", name).unwrap();
+                let [x, _, w, _] = heading.rect;
+                assert!((x + w / 2. - width / 2.).abs() < 1., "{width} at {scale}×");
+                let [left, _, ink, _] = rt.core().presented_ink_bounds_by_path()[&heading.path];
+                let offset = x + left + ink / 2. - width / 2.;
+                assert!(
+                    offset.abs() < 2.,
+                    "{name} off by {offset} at {width} × {scale}"
+                );
+                assert_eq!(rt.find("scroll-Home").unwrap(), before);
+                if let Ok(ask) = ask {
+                    let [right, top, size, height] =
+                        rt.find_by_role("button", "Settings").unwrap().rect;
+                    assert_eq!(ask.rect, [width - right - size, top, size, height]);
+                    assert!(size >= 44. && height >= 44.);
+                    assert!(
+                        ask.rect[0] + size <= x && x + w <= right,
+                        "{name} overlaps a header control at {width} × {scale}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "android-voice")]
+#[test]
+fn voice_keeps_night_mode_in_settings_and_the_mic_on_caregiver_tabs() {
+    use crate::model::Theme;
+    let mut rt = screen(390., 844., |s| {
+        scenes::today(s);
+        s.os = Os::Android;
+    });
+    rt.update(|s, _| s.journal.prefs.sound = true);
+    rt.click_by_role("button", "Settings");
+    rt.frame(0.5);
+    let night = rt.find_by_role("switch", "Night mode").unwrap().rect;
+    let preferences = rt.find_by_role("button", "Preferences").unwrap().rect;
+    assert!(night[1] + night[3] <= preferences[1]);
+    rt.click_by_role("switch", "Night mode");
+    rt.frame(0.1);
+    assert!(rt.state.journal.prefs.night_mode);
+    assert_eq!(rt.state.journal.prefs.appearance(), Theme::Dark);
+    assert!(!rt.state.journal.prefs.chime_enabled());
+    rt.click_by_role("button", "Preferences");
+    rt.frame(0.5);
+    assert!(rt.find_by_role("switch", "Night mode").is_err());
+    rt.click_by_role("button", "Close");
+    rt.frame(0.5);
+    let mic = rt.find_by_role("button", "Ask Bubsie").unwrap().rect;
+    for tab in [Page::History, Page::Growth, Page::Pump, Page::Home] {
+        rt.update(|s, _| s.tab(tab));
+        rt.frame(0.5);
+        assert_eq!(rt.find_by_role("button", "Ask Bubsie").unwrap().rect, mic);
+        assert!(rt.find_by_role("switch", "Night mode").is_err());
+    }
+    rt.click_by_role("button", "Settings");
+    rt.frame(0.5);
+    assert!(rt.state.journal.prefs.night_mode);
+    rt.click_by_role("switch", "Night mode");
+    rt.frame(0.1);
+    assert_eq!(rt.state.journal.prefs.appearance(), Theme::Light);
+    assert!(rt.state.journal.prefs.chime_enabled());
+}
+
+#[cfg(feature = "android-voice")]
+#[test]
+fn turning_ask_bubsie_off_removes_every_way_to_open_it() {
+    let mut rt = screen(411., 844., |s| {
+        scenes::today(s);
+        s.os = Os::Android;
+        s.open(Page::Settings);
+    });
+    let ask = rt.find_by_role("switch", "Ask Bubsie").unwrap().rect;
+    let night = rt.find_by_role("switch", "Night mode").unwrap().rect;
+    rt.find_by_role("button", "Gemini Nano").unwrap();
+    rt.click_by_role("switch", "Ask Bubsie");
+    rt.frame(0.5);
+    assert!(rt.state.voice_off);
+    assert!(rt.find_by_role("button", "Gemini Nano").is_err());
+    assert_eq!(rt.find_by_role("switch", "Ask Bubsie").unwrap().rect, ask);
+    assert_eq!(rt.find_by_role("switch", "Night mode").unwrap().rect, night);
+    rt.click_by_role("button", "Close");
+    for tab in [Page::Home, Page::History, Page::Growth, Page::Pump] {
+        rt.update(|s, _| s.tab(tab));
+        rt.frame(0.5);
+        assert!(rt.find_by_role("button", "Ask Bubsie").is_err());
+        rt.find_by_role("button", "Settings").unwrap();
+    }
+    rt.click_by_role("button", "Settings");
+    rt.frame(0.5);
+    rt.click_by_role("switch", "Ask Bubsie");
+    rt.frame(0.5);
+    rt.find_by_role("button", "Gemini Nano").unwrap();
+    rt.click_by_role("button", "Close");
+    rt.frame(0.5);
+    rt.find_by_role("button", "Ask Bubsie").unwrap();
+}
+
+#[cfg(feature = "android-voice")]
+#[test]
+fn voice_is_absent_while_loading_and_stations_keep_the_night_switch() {
+    let mut rt = screen(390., 844., |s| {
+        scenes::today(s);
+        s.os = Os::Android;
+        s.journal.recent.clear();
+    });
+    assert!(rt.find_by_role("button", "Ask Bubsie").is_err());
+    assert!(rt.find_by_role("switch", "Night mode").is_err());
+    rt.update(|s, _| {
+        scenes::today(s);
+        s.os = Os::Android;
+        s.station(true);
+    });
+    rt.frame(0.5);
+    assert!(rt.state.ready());
+    assert!(rt.find_by_role("button", "Ask Bubsie").is_err());
+    rt.find_by_role("switch", "Night mode").unwrap();
+}
+
+#[test]
 fn a_cached_timer_can_be_finished_while_its_log_is_still_loading() {
     let mut rt = screen(390., 844., |s| {
         scenes::today(s);
@@ -193,6 +337,10 @@ fn each_os_adds_only_its_own_settings() {
         for name in ["Account", "Family", "Preferences", "Stations"] {
             rt.find_by_role("button", name).unwrap();
         }
+        assert_eq!(
+            rt.find_by_role("button", "Gemini Nano").is_ok(),
+            os == Os::Android && cfg!(feature = "android-voice")
+        );
         assert_eq!(
             rt.find_by_role("button", "Reminders").is_ok(),
             matches!(os, Os::Ios | Os::Android)

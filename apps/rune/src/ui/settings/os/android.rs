@@ -9,7 +9,32 @@ pub(super) fn rows(s: &State, p: Paint) -> Vec<El> {
     } else {
         timers::summary(s)
     };
-    vec![setting_row(p, "bell", Setting::TimerNotifications, &value)]
+    let mut rows = vec![setting_row(p, "bell", Setting::TimerNotifications, &value)];
+    if crate::ui::android_voice(s) {
+        rows.push(
+            switch_row(
+                p,
+                "voice",
+                Some("microphone"),
+                "Ask Bubsie",
+                Some("Voice, Gemini Nano and connected apps."),
+                !s.voice_off,
+            )
+            .on_press(State::toggle_voice),
+        );
+        if !s.voice_off {
+            rows.push(
+                item(p, "device", "Gemini Nano", "On-device model and storage").on_press(
+                    |s: &mut State| {
+                        if crate::platform::open_nano_settings().is_none() {
+                            s.warn("Couldn’t open Gemini Nano settings.");
+                        }
+                    },
+                ),
+            );
+        }
+    }
+    rows
 }
 
 pub(in crate::ui::settings) fn timer_notifications(s: &State, p: Paint) -> El {

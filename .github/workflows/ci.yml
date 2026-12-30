@@ -113,7 +113,7 @@ jobs:
           for site in "$BUBSIE_TEST_WEB" "$BUBSIE_TEST_SECOND_WEB"; do
             curl -fsS --retry-connrefused --retry 8 --retry-max-time 60 "$site/readyz"
           done
-          TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --lib --features live-tests
+          TZ=America/New_York cargo test --manifest-path apps/rune/Cargo.toml --locked --lib --features live-tests,android-voice
           BASE_URL="$BUBSIE_TEST_WEB" API_URL="$BUBSIE_WEB_API_URL" MAILPIT_URL="$BUBSIE_TEST_MAIL" \
             pnpm exec playwright test --workers=2 --reporter=list
 
@@ -125,13 +125,24 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+      # Maven Central refuses downloads when many pull requests run at once.
+      - name: Keep Gradle and Robolectric downloads between runs
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: android-${{ hashFiles('apps/rune/android/build.gradle', 'apps/rune/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: android-
       - name: Check Android and build the APK and release bundle
         working-directory: apps/rune/android
         run: |
           rustup target add aarch64-linux-android
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
-          ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug assembleRelease bundleRelease
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"
+          ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug assembleRelease bundleRelease \
+            lintVoice testVoiceUnitTest assembleVoice
       - name: Keep the ARM64 test APK and unsigned release bundle
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v6

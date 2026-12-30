@@ -6,6 +6,9 @@ use uuid::Uuid;
 pub use crate::model::{Baby, Details, Event, Feed, Side};
 use crate::model::{Instant, Kind, ML_PER_OZ, decimal};
 
+#[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+pub(crate) mod history;
+
 #[derive(Clone, Copy, Deserialize, Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Timer {
@@ -151,7 +154,7 @@ fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
-fn duration(seconds: i64) -> String {
+pub(crate) fn duration(seconds: i64) -> String {
     let minutes = seconds / 60;
     if minutes == 0 {
         return count(seconds as usize, "second");

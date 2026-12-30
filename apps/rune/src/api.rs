@@ -114,6 +114,14 @@ pub enum Request {
         fields: Value,
     },
     Recent(Id),
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    VoiceHistory {
+        ticket: u64,
+        baby: Id,
+        user: Id,
+        household: Id,
+        source: crate::assistant::history::Source,
+    },
     Range {
         baby: Id,
         start: Instant,
@@ -145,6 +153,7 @@ pub enum Reply {
     Baby(Baby),
     Events(Vec<Event>),
     Written(Option<Event>),
+    LocalPause(Event),
     Superseded,
     Growth(Vec<Measurement>),
     Measurement(Measurement),
@@ -502,8 +511,6 @@ impl Api {
         self.send(&next, query, &vars).await
     }
 
-    // Only schema validation proves a write was never executed. An older
-    // server cannot represent a shared pause, so keep that command queued.
     async fn compatible(&mut self, query: &str, vars: Value) -> Result<Value> {
         let fallback = match query {
             SHARED_RECENT => RECENT,
@@ -937,6 +944,35 @@ impl Api {
                     .await?["recentEvents"]
                     .take(),
             )?)),
+            #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+            VoiceHistory {
+                baby,
+                user,
+                household,
+                source,
+                ..
+            } => {
+                use crate::assistant::history::Source;
+                let (query, vars) = match source {
+                    Source::Latest(kind, limit) => (
+                        VOICE_LATEST,
+                        json!({"baby":baby, "type":kind.key(), "limit":limit}),
+                    ),
+                    Source::Period(start, end) => {
+                        (VOICE_PERIOD, json!({"baby":baby, "start":start, "end":end}))
+                    }
+                };
+                let mut data = self.authorized(query, vars).await?;
+                if data["me"]["id"] != json!(user)
+                    || data["myHousehold"]["id"] != json!(household)
+                    || !data["myBabies"]
+                        .as_array()
+                        .is_some_and(|list| list.iter().any(|b| b["id"] == json!(baby)))
+                {
+                    return Err(Error::Unauthorized);
+                }
+                Ok(Reply::Events(events(data["matches"].take())?))
+            }
             Range { baby, start, end } => Ok(Reply::Events(events(
                 self.compatible(SHARED_RANGE, json!({"babyId":baby,"start":start,"end":end}))
                     .await?["eventsOverlappingRange"]
@@ -961,7 +997,27 @@ impl Api {
                     variables["expectedVersion"] = json!(version);
                     variables["predecessorId"] = json!(pending.predecessor);
                 }
-                let mut value = self.compatible(query, variables).await?;
+                let mut local_pause = false;
+                let mut value = if cfg!(any(
+                    test,
+                    all(target_os = "android", feature = "android-voice")
+                )) && query == SHARED_EDIT
+                    && !pending.unversioned
+                    && variables["paused"].is_boolean()
+                {
+                    match self.authorized(query, variables.clone()).await {
+                        Err(Error::ServerOutdated) => {
+                            // Keep the exact operation, predecessor, revision and end time.
+                            // API 0.6.0 consumes a revision even for an empty resume edit.
+                            local_pause = variables["paused"] == true;
+                            variables.as_object_mut().ok_or(BAD_REPLY)?.remove("paused");
+                            self.authorized(EDIT, variables).await?
+                        }
+                        result => result?,
+                    }
+                } else {
+                    self.compatible(query, variables).await?
+                };
                 let value = value[key].take();
                 if key == "deleteEvent" {
                     if value != true {
@@ -977,6 +1033,9 @@ impl Api {
                 }
                 if superseded {
                     return Ok(Reply::Superseded);
+                }
+                if local_pause {
+                    return Ok(Reply::LocalPause(saved));
                 }
                 Ok(Reply::Written(Some(saved)))
             }

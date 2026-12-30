@@ -915,7 +915,7 @@ impl State {
                 #[cfg(target_arch = "wasm32")]
                 self.resume_browser_link(matches!(request, R::Verify(_)));
                 self.journal = local.journal;
-                self.voice_off = local.voice_off;
+                self.voice_off |= local.voice_off;
                 self.wake_replay();
                 #[cfg(not(target_arch = "wasm32"))]
                 {

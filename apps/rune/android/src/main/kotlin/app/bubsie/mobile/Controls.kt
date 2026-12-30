@@ -188,6 +188,13 @@ internal object Controls {
         }
     }
 
+    @JvmStatic fun stopVoice() {
+        main.post {
+            (app as? VoiceHost)?.update(null, on = false)
+            if (snapshot != null) snapshot = state.put("voice", false).toString()
+        }
+    }
+
     fun render(redact: Boolean = locked()) {
         // Keep the last presentation available for lock changes after Rune goes idle.
         // Commands still wait for a fresh snapshot from the next Rune instance.

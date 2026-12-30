@@ -366,27 +366,6 @@ class NanoSettingsTest {
         assertEquals(NanoState.Ready, model.current)
     }
 
-    @Test @Config(sdk = [36])
-    fun turningVoiceOffClosesAskBubsieAndLeavesConnectedAppsNothingToRead() = runTest {
-        client.available = Nano.Status.READY
-        val dialog = openAsk(NanoController(this, prefs) { client })
-        testScheduler.runCurrent()
-        shadowOf(Looper.getMainLooper()).idle()
-        val app = RuntimeEnvironment.getApplication() as VoiceApplication
-        val target = app.selection!!
-        app.update(null, on = false)
-        dialog.updated(app.selection)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertFalse(dialog.isShowing)
-        assertNull(app.selection)
-        assertFalse(app.permitted(target))
-        assertFalse(app.setConnected(target, true))
-        assertNull(app.connected(Care.parse("lastFeed", "")!!))
-        assertNull(app.takeProposal())
-        testScheduler.runCurrent()
-        assertTrue(client.closed)
-    }
-
     @Test fun nightModeDisablesSpeechAndClosingOrSwitchingChildrenStopsWork() = runTest {
         client.available = Nano.Status.READY
         val dialog = openAsk(NanoController(this, prefs) { client }, night = true)

@@ -911,10 +911,9 @@ impl State {
     pub fn toggle_voice(&mut self, tx: &mut Tx) {
         self.voice_off = !self.voice_off;
         self.persist();
-        #[cfg(target_os = "android")]
+        #[cfg(all(target_os = "android", feature = "android-voice"))]
         if self.voice_off {
-            let stop_even_if_the_save_failed = self.control_update(&[]).to_string();
-            crate::platform::publish_controls(&stop_even_if_the_save_failed);
+            crate::platform::stop_voice();
         }
         tx.haptic(rune::Haptic::Selection);
     }

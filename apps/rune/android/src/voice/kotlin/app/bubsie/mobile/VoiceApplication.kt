@@ -22,7 +22,11 @@ internal class VoiceApplication : Application(), VoiceHost {
     private var dialog: AskDialog? = null
     private var pending: Proposal? = null
     private var generation = 0L
-    val nano by lazy { NanoController(main, getSharedPreferences("voice", MODE_PRIVATE)) }
+    var createNano: () -> NanoClient = ::Nano
+    var enableFunctions: suspend (Boolean) -> Unit = {
+        if (Build.VERSION.SDK_INT >= 36) ConnectedCare.setEnabled(this, it)
+    }
+    val nano by lazy { NanoController(main, getSharedPreferences("voice", MODE_PRIVATE), createNano) }
 
     override fun nanoSettings(activity: BubsieActivity) =
         NanoSettings(activity, nano, selection?.night == true)
@@ -76,7 +80,7 @@ internal class VoiceApplication : Application(), VoiceHost {
         grant = null
         if (Build.VERSION.SDK_INT >= 36) main.launch {
             try {
-                registration.withLock { if (grant == null) ConnectedCare.setEnabled(this@VoiceApplication, false) }
+                registration.withLock { if (grant == null) enableFunctions(false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -94,7 +98,7 @@ internal class VoiceApplication : Application(), VoiceHost {
         val attempt = ++generation
         try {
             registration.withLock {
-                ConnectedCare.setEnabled(this, true)
+                enableFunctions(true)
                 if (generation == attempt && permitted(target)) grant = target
             }
         } catch (e: CancellationException) {

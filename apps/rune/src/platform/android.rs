@@ -279,14 +279,7 @@ pub extern "system" fn Java_app_bubsie_mobile_Controls_timersAllowed(
 }
 
 pub fn publish_controls(data: &str) {
-    let Some(class) = CONTROL_CLASS.get() else {
-        return;
-    };
-    let Some(vm) = JVM.get() else { return };
-    let Ok(mut env) = vm.attach_current_thread() else {
-        return;
-    };
-    let result = env.with_local_frame(4, |env| -> jni::errors::Result<()> {
+    call_controls(|env, class| {
         let value = env.new_string(data)?;
         env.call_static_method(
             class,
@@ -296,6 +289,25 @@ pub fn publish_controls(data: &str) {
         )?;
         Ok(())
     });
+}
+
+#[cfg(feature = "android-voice")]
+pub fn stop_voice() {
+    call_controls(|env, class| {
+        env.call_static_method(class, "stopVoice", "()V", &[])?;
+        Ok(())
+    });
+}
+
+fn call_controls(call: impl FnOnce(&mut JNIEnv, &GlobalRef) -> jni::errors::Result<()>) {
+    let Some(class) = CONTROL_CLASS.get() else {
+        return;
+    };
+    let Some(vm) = JVM.get() else { return };
+    let Ok(mut env) = vm.attach_current_thread() else {
+        return;
+    };
+    let result = env.with_local_frame(4, |env| call(env, class));
     if result.is_err() {
         let _ = env.exception_clear();
     }

@@ -572,6 +572,16 @@ fn voice_stays_off_through_sign_out_account_changes_and_deletion() {
     assert!(reopened.voice_off);
     reopened.failed(Request::Profile, Error::Expired);
     assert!(reopened.owner.is_none() && reopened.voice_off);
+    let stale = crate::storage::Local {
+        voice_off: false,
+        ..local.clone()
+    };
+    reply(
+        &mut reopened,
+        Request::Restore,
+        Reply::SignedIn(other.clone(), Box::new(stale)),
+    );
+    assert!(reopened.voice_off, "A failed save can't turn voice back on");
 
     vault.save(&local).unwrap();
     vault.forget_deleted(&other).unwrap();

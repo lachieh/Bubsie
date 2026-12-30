@@ -1,7 +1,7 @@
-use super::{editor::paired_fields, kit::*};
+use super::{editor::picker_button, kit::*};
 use crate::{
     State,
-    app::{AmountDraft, Prompt},
+    app::{AmountDraft, Picker as Field, Prompt},
     forms::{Edge, When},
     model::{clock, local_day},
 };
@@ -162,7 +162,7 @@ fn controls(
 pub(super) fn time(s: &State, p: Paint, edge: Edge, name: &str) -> El {
     let entry = &s.entry;
     let when = entry.when(edge);
-    let (date, time) = edge.keys();
+    let (date, _) = edge.keys();
     let (key, open) = match edge {
         Edge::Start => ("start-slider", entry.start_picker),
         Edge::End => ("end-slider", entry.end_picker),
@@ -216,9 +216,6 @@ pub(super) fn time(s: &State, p: Paint, edge: Edge, name: &str) -> El {
                 s.set_when(edge, When::Ago(60 - v as i64));
             },
             move |s| {
-                if !open {
-                    s.set_when(edge, When::Exact);
-                }
                 if edge == Edge::Start {
                     s.entry.start_picker = !open
                 } else {
@@ -227,12 +224,45 @@ pub(super) fn time(s: &State, p: Paint, edge: Edge, name: &str) -> El {
             },
         ));
     if open {
-        group = group.child(paired_fields(
+        let local = entry.picker_time(edge, &s.fields, s.now);
+        let (date_label, time_label) = if entry.quick || entry.details.instant() {
+            ("Date", "Time")
+        } else {
+            match edge {
+                Edge::Start => ("Start date", "Start time"),
+                Edge::End => ("End date", "End time"),
+            }
+        };
+        let date = picker_button(
             p,
-            p.field(s, date, &format!("{name} date"), "YYYY-MM-DD"),
-            p.field(s, time, &format!("{name} time"), "HH:MM"),
-            1.5,
-        ));
+            Field::EntryDate(edge, local.time()),
+            date_label,
+            local.date().to_string(),
+            local.format(p.short_date).to_string(),
+            false,
+        );
+        let time = picker_button(
+            p,
+            Field::EntryTime(edge, local.date()),
+            time_label,
+            local.format("%H:%M").to_string(),
+            local.format("%-I:%M %p").to_string(),
+            false,
+        );
+        // The longest numeric date takes 7em and the 12-hour clock takes 5em.
+        let icon_and_padding = 16. + 8. + 2. * 13.;
+        let date_width = icon_and_padding + 7. * 16. * p.scale;
+        let time_width = icon_and_padding + 5. * 16. * p.scale;
+        let extra = p.width - date_width - time_width - 8.;
+        let fields = if extra < 0. {
+            stack().gap(8.).child(date).child(time)
+        } else {
+            line()
+                .items_end()
+                .child(date.w(date_width + extra / 2.))
+                .child(time.w(time_width + extra / 2.))
+        };
+        group = group.child(fields);
     }
     group
 }

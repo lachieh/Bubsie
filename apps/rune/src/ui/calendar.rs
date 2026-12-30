@@ -1,56 +1,15 @@
 use chrono::{Datelike, Days, Months};
-use rune::{El, Tx, col, row};
+use rune::{El, col};
 
 use super::kit::*;
-use crate::{State, app::Page, model::Day, reports::sunday};
+use crate::{State, model::Day, reports::sunday};
 
-pub(super) fn choose_day(s: &mut State, day: Day) {
-    s.fields.set("date", day.to_string());
-    s.back();
-}
-
-pub(super) fn view(s: &State, p: Paint, page: Page) -> El {
-    let picker = page == Page::PickDate;
+pub(super) fn view(s: &State, p: Paint) -> El {
     let month = s.month.with_day(1).unwrap();
     let prev = month - Months::new(1);
     let next = month + Months::new(1);
     let start = sunday(month);
-    let mut page = stack();
-    let selected = s.fields.date("picked-date", s.today()).ok();
-    if picker {
-        let current = selected.unwrap_or(s.today());
-        let mut buttons = row().gap(8.);
-        for (key, label, icon, next) in [
-            ("previous-date", "Previous day", "back", current.pred_opt()),
-            ("next-date", "Next day", "next", current.succ_opt()),
-        ] {
-            buttons = buttons.child(
-                p.circle(key, label, icon)
-                    .disable_if(next.is_none_or(|d| d.year() < 1 || d > s.today()))
-                    .on_press(move |s: &mut State| {
-                        if let Some(day) = next {
-                            s.fields.set("picked-date", day.to_string());
-                            s.month = day;
-                            s.error = None;
-                        }
-                    }),
-            );
-        }
-        let input = p.field(s, "picked-date", "Date (YYYY-MM-DD)", "YYYY-MM-DD");
-        page = page.child(if p.compact() {
-            col()
-                .w_full()
-                .gap(4.)
-                .child(input)
-                .child(buttons.self_end())
-        } else {
-            line()
-                .items_end()
-                .child(input.w(0.).grow(1.))
-                .child(buttons)
-        });
-    }
-    page = page.child(
+    let page = stack().child(
         spread()
             .child(
                 p.button("prev-month", "Previous month")
@@ -97,11 +56,7 @@ pub(super) fn view(s: &State, p: Paint, page: Page) -> El {
         let mut days = line().gap(0.).key(first.to_string());
         for n in 0..7 {
             let day = first + Days::new(n);
-            let active = if picker {
-                Some(day) == selected
-            } else {
-                first == s.week
-            };
+            let active = first == s.week;
             let disabled = day.year() < 1 || day > s.today();
             let today = day == s.today() && !active;
             let ink = if active {
@@ -121,16 +76,9 @@ pub(super) fn view(s: &State, p: Paint, page: Page) -> El {
                 .grow(1.)
                 .checked(active)
                 .disabled(disabled)
-                .radius(if picker { 12. } else { 0. })
+                .radius(0.)
                 .child(label_day(day, p, today, ink))
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    tx.blur();
-                    if picker {
-                        choose_day(s, day)
-                    } else {
-                        s.choose_week(day)
-                    }
-                });
+                .on_press(move |s: &mut State| s.choose_week(day));
             if active {
                 date = date.fill(if disabled {
                     p.primary_fill.alpha(0.4)

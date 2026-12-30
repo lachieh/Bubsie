@@ -18,6 +18,8 @@ use crate::{
 #[wasm_bindgen(module = "/web/platform.js")]
 extern "C" {
     #[wasm_bindgen(catch)]
+    pub fn pick(label: &str, value: &str, max: Option<&str>) -> Result<js_sys::Promise, JsValue>;
+    #[wasm_bindgen(catch)]
     async fn request(
         url: &str,
         token: Option<String>,

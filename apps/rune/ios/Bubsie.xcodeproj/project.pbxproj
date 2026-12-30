@@ -8,6 +8,8 @@
 		B0B51E000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widget.swift; sourceTree = "<group>"; };
 		B0B51E000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Actions.swift; sourceTree = "<group>"; };
 		B0B51E000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Activities.swift; sourceTree = "<group>"; };
+		B0B51E000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateTimePicker.swift; sourceTree = "<group>"; };
+		B0B51E00000000000000000F = {isa = PBXBuildFile; fileRef = B0B51E000000000000000006; };
 		B0B51E000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bridge.h; sourceTree = "<group>"; };
 		B0B51E000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Widget.plist; sourceTree = "<group>"; };
 		B0B51E00000000000000000A = {isa = PBXBuildFile; fileRef = B0B51E000000000000000000; };
@@ -83,6 +85,7 @@
 				B0B51E000000000000000001 /* Widget.swift */,
 				B0B51E000000000000000002 /* Actions.swift */,
 				B0B51E000000000000000003 /* Activities.swift */,
+				B0B51E000000000000000006 /* DateTimePicker.swift */,
 				B0B51E000000000000000004 /* Bridge.h */,
 				B0B51E000000000000000005 /* Widget.plist */,
 				51A10B010000000000000001 /* main.c */,
@@ -171,7 +174,7 @@
 		51A10B050000000000000002 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (51A10B020000000000000001 /* main.c in Sources */, B0B51E00000000000000000C, B0B51E00000000000000000D, B0B51E00000000000000000E);
+			files = (51A10B020000000000000001 /* main.c in Sources */, B0B51E00000000000000000C, B0B51E00000000000000000D, B0B51E00000000000000000E, B0B51E00000000000000000F);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */

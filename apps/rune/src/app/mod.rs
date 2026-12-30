@@ -3,11 +3,13 @@ mod care;
 #[cfg(any(target_os = "android", target_os = "ios", test))]
 mod controls;
 mod links;
+mod picker;
 #[cfg(any(test, target_os = "ios"))]
 mod shortcuts;
 mod sync;
 
 pub use amounts::{AmountDraft, Prompt};
+pub use picker::Picker;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -90,7 +92,6 @@ pub enum Page {
     Pump,
     History,
     Calendar,
-    PickDate,
     Growth,
     Settings,
     Setting(Setting),
@@ -183,6 +184,7 @@ pub struct State {
     #[cfg(not(target_arch = "wasm32"))]
     suspended: Vec<crate::storage::Suspended>,
     pub fields: Fields,
+    pub(crate) picker: Option<(i64, Picker)>,
     pub entry: Entry,
     pub delete_until: Option<Instant>,
     amounts: HashMap<Prompt, AmountDraft>,
@@ -266,6 +268,7 @@ impl Default for State {
             #[cfg(not(target_arch = "wasm32"))]
             suspended: Vec::new(),
             fields: Fields::default(),
+            picker: None,
             entry: Entry::default(),
             delete_until: None,
             amounts: HashMap::new(),
@@ -412,6 +415,7 @@ impl State {
     }
 
     pub fn open(&mut self, page: Page) {
+        self.picker = None;
         self.delete_until = None;
         self.trail.push(self.page);
         self.page = page;
@@ -497,6 +501,7 @@ impl State {
             _ => {}
         }
         self.delete_until = None;
+        self.picker = None;
         self.page = previous;
         self.error = None;
         true
@@ -522,6 +527,7 @@ impl State {
     }
 
     pub fn root(&mut self, page: Page) {
+        self.picker = None;
         self.trail.clear();
         self.delete_until = None;
         self.page = page;

@@ -1,5 +1,8 @@
 use super::{entry, kit::*};
-use crate::{State, app::Page};
+use crate::{
+    State,
+    app::{Page, Picker},
+};
 use rune::{Align, El, Tx, col};
 
 pub fn page(s: &State, p: Paint, screen: Page) -> El {
@@ -85,27 +88,35 @@ fn weight(s: &State, p: Paint, title: &str) -> El {
 
 pub(super) fn date(s: &State, p: Paint, title: &str) -> El {
     let selected = s.fields.date("date", s.today()).ok();
-    let day = selected.unwrap_or(s.today());
-    let value = selected.map_or_else(
-        || {
-            p.short_date
-                .replace("%m", "mm")
-                .replace("%d", "dd")
-                .replace("%Y", "yyyy")
-        },
-        |date| date.format(p.short_date).to_string(),
-    );
-    let setup = s.fields.setup.is_some() && title == "Birthday";
+    picker_button(
+        p,
+        Picker::Day,
+        title,
+        selected.unwrap_or(s.today()).to_string(),
+        selected.map_or_else(
+            || "Choose date".into(),
+            |d| d.format(p.short_date).to_string(),
+        ),
+        s.fields.setup.is_some(),
+    )
+}
+
+pub(super) fn picker_button(
+    p: Paint,
+    picker: Picker,
+    title: &str,
+    initial: String,
+    display: String,
+    setup: bool,
+) -> El {
+    let label = title.to_owned();
     col()
         .w_full()
         .gap(if setup { 4. } else { 6. })
-        .child(p.legend(title).a11y_hidden())
+        .child(p.legend(title).wrap().a11y_hidden())
         .child(
-            p.button("date", title)
-                .description(selected.map_or_else(
-                    || "Choose a date".to_owned(),
-                    |d| d.format("%A, %B %-d, %Y").to_string(),
-                ))
+            p.button(picker.key(), title)
+                .description(display.clone())
                 .w_full()
                 .min_h((if setup { 26. } else { 24. }) + 24. * p.scale)
                 .justify_between()
@@ -113,17 +124,23 @@ pub(super) fn date(s: &State, p: Paint, title: &str) -> El {
                 .fill(if setup { p.panel } else { p.bg })
                 .border(1., p.line)
                 .child(
-                    p.label(value, 16., 400., p.fg)
+                    p.label(display, 16., 400., p.fg)
                         .shrink()
                         .wrap()
                         .a11y_hidden(),
                 )
-                .child(glyph_icon("calendar", 16., p.muted))
+                .child(glyph_icon(
+                    if picker.is_time() {
+                        "clock"
+                    } else {
+                        "calendar"
+                    },
+                    16.,
+                    p.muted,
+                ))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     tx.blur();
-                    s.month = day;
-                    s.fields.set("picked-date", day.to_string());
-                    s.open(Page::PickDate);
+                    s.pick(picker, &label, &initial);
                 }),
         )
 }
@@ -217,15 +234,6 @@ fn save_button(p: Paint, key: &str, name: &str) -> El {
 pub fn footer(s: &State, p: Paint, screen: Page) -> Option<El> {
     let button = match screen {
         Page::Entry if !s.entry.asking_amount() => entry::actions(s, p),
-        Page::PickDate => {
-            save_button(p, "use-date", "Use date").on_press(|s: &mut State, tx: &mut Tx| {
-                tx.blur();
-                match s.fields.date("picked-date", s.today()) {
-                    Ok(day) => super::calendar::choose_day(s, day),
-                    Err(message) => s.warn(message),
-                }
-            })
-        }
         Page::Measurement(id) => {
             let mut actions = col().gap(8.).pb(16.).child(
                 save_button(p, "save-measurement", "Save")

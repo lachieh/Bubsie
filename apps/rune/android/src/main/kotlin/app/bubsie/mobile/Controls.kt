@@ -2,10 +2,6 @@ package app.bubsie.mobile
 
 import android.app.Application
 import android.app.KeyguardManager
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
@@ -26,7 +22,6 @@ import java.lang.ref.WeakReference
 import org.json.JSONObject
 
 internal object Controls {
-    private const val CHANNEL = "ongoing_care_timers"
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             render(intent.action == Intent.ACTION_SCREEN_OFF || locked())
@@ -79,19 +74,13 @@ internal object Controls {
         }
         System.loadLibrary("bubsie")
         bind()
-        app.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Care timers", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) }
-        )
+        TimerNotifications(app).createChannel()
         reportPermission()
     }
 
     // Android can block the whole app or only this channel.
     fun reportPermission() {
-        val manager = app.getSystemService(NotificationManager::class.java)
-        val channel = manager.getNotificationChannel(CHANNEL)
-        timersAllowed(
-            manager.areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
-        )
+        timersAllowed(TimerNotifications(app).enabled)
     }
 
     fun attach(host: BubsieActivity) {
@@ -197,52 +186,7 @@ internal object Controls {
         // Commands still wait for a fresh snapshot from the next Rune instance.
         if (snapshot == null && !state.has("timers")) return
         if (snapshot != null) listeners.forEach { it.refresh() }
-        val manager = app.getSystemService(NotificationManager::class.java)
-        val timers = state.optJSONObject("timers") ?: JSONObject()
-        for (posted in manager.activeNotifications) {
-            if (posted.notification.channelId == CHANNEL && !timers.has(posted.tag ?: "")) {
-                manager.cancel(posted.tag, posted.id)
-            }
-        }
-        if (!manager.areNotificationsEnabled()) return
-        val hide = redact && !state.optBoolean("lockScreenDetails")
-        for (tag in timers.keys()) {
-            manager.notify(tag, 1, notification(timers.getJSONObject(tag), hide))
-        }
-    }
-
-    private fun notification(event: JSONObject, redacted: Boolean): Notification {
-        val paused = !event.isNull("elapsed")
-        val builder = Notification.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.ic_timer)
-            .setCategory(if (Build.VERSION.SDK_INT >= 31) Notification.CATEGORY_STOPWATCH else Notification.CATEGORY_STATUS)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-        if (redacted) {
-            builder.setContentTitle("Bubsie timer")
-            if (state.optBoolean("multiple") || state.getJSONObject("timers").length() > 1) return builder.setContentText("Unlock to manage timers").build()
-        } else {
-            val side = if (event.isNull("side")) "" else " · " + event.getString("side")
-            builder.setContentTitle(event.getString("baby") + " · " + event.getString("title") + side)
-                .setVisibility(
-                    if (state.optBoolean("lockScreenDetails")) Notification.VISIBILITY_PUBLIC
-                    else Notification.VISIBILITY_PRIVATE
-                )
-                .setPublicVersion(notification(event, true))
-            if (paused) builder.setContentText("Paused · " + event.getString("elapsed"))
-            else builder.setWhen(event.getLong("start")).setShowWhen(true).setUsesChronometer(true)
-        }
-        fun action(key: String, label: String) {
-            val command = event.getString(key)
-            val intent = Intent(app, TimerReceiver::class.java).setAction(command)
-            val pending = PendingIntent.getBroadcast(app, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-            builder.addAction(Notification.Action.Builder(null, label, pending).build())
-        }
-        action("finish", "Finish")
-        action("toggle", if (paused) "Resume" else "Pause")
-        if (!event.isNull("switch")) action("switch", "Switch sides")
-        return builder.build()
+        TimerNotifications(app).render(state, redact)
     }
 }
 

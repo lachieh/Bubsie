@@ -720,6 +720,57 @@ fn android_commands_are_bound_to_selection_and_timer_segment() {
 }
 
 #[test]
+fn android_live_updates_follow_the_active_caregivers_timer_segment() {
+    let mut s = signed_in();
+    let baby = s.journal.selected.unwrap();
+    s.journal.recent.insert(baby, vec![]);
+    s.offline = true;
+    s.journal.clock_offset_ms = 90_000;
+    let timers = |s: &State| s.shown_controls()["timers"].clone();
+    let tag = format!("{}/sleep", s.control_scope(baby).unwrap());
+    s.quick(Kind::Sleep);
+    assert_eq!(timers(&s)[&tag]["start"], s.now.timestamp_millis() - 90_000);
+    assert_eq!(timers(&s)[&tag]["liveUpdate"], true);
+    s.now += TimeDelta::minutes(1);
+    assert!(s.control(timers(&s)[&tag]["toggle"].as_str().unwrap()));
+    assert_eq!(timers(&s)[&tag]["liveUpdate"], false);
+    assert!(s.control(timers(&s)[&tag]["toggle"].as_str().unwrap()));
+    assert_eq!(timers(&s)[&tag]["liveUpdate"], true);
+    assert!(s.control(timers(&s)[&tag]["finish"].as_str().unwrap()));
+    assert!(timers(&s).as_object().unwrap().is_empty());
+}
+
+#[test]
+fn only_my_already_started_timers_request_live_updates_after_sync() {
+    let mut restored = signed_in();
+    let baby = restored.journal.selected.unwrap();
+    let me = restored.owner.as_ref().unwrap().user;
+    let now = restored.now;
+    let tag = format!("{}/pump", restored.control_scope(baby).unwrap());
+    for (author, start, eligible) in [
+        (Some(me), now, true),
+        (None, now, false),
+        (Some(Id::new_v4()), now, false),
+        (Some(me), now + TimeDelta::hours(1), false),
+    ] {
+        let event = crate::model::Event {
+            id: Id::new_v4(),
+            baby_id: baby,
+            version: Some(1),
+            logged_by_id: author,
+            created_at: Some(now),
+            started_at: start,
+            ended_at: None,
+            details: crate::model::Details::inferred(Kind::Pump, &[]),
+        };
+        restored.journal.recent.insert(baby, vec![event]);
+        let timer = &restored.shown_controls()["timers"][&tag];
+        assert_eq!(timer["liveUpdate"], eligible);
+        assert!(timer["finish"].is_string());
+    }
+}
+
+#[test]
 fn android_notification_targets_original_baby_while_tiles_follow_selection() {
     let mut s = signed_in();
     let first = s.journal.selected.unwrap();

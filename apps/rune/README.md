@@ -173,6 +173,21 @@ the lock screen shows the baby's name, side and elapsed time. Details are
 hidden when locked unless you turn them on. Hiding a timer leaves it running.
 If Android is blocking notifications, the page says so and links to the fix.
 
+On Android 16 and later, Bubsie requests a
+[Live Update](https://developer.android.com/develop/ui/views/notifications/live-update)
+for a running feed, sleep or pump timer you started. Allow notifications and
+**Care timers**. If your phone offers **Live updates** in Bubsie's Android
+notification settings, leave it on. Support varies across Android 16 builds.
+Android decides whether to promote the notification. Paused timers, timers
+started by another caregiver and devices without Live Updates keep ordinary
+timer notifications.
+
+By default, Bubsie supplies only **Timer** as chip text and switches to an
+ordinary redacted notification when locked. Turn on **Show details when
+locked** to let Android show elapsed time in the chip. Dismissing a Live
+Update hides that interval without stopping it. Changes on other devices
+appear when Bubsie syncs.
+
 Add Bubsie from the Android widget picker after signing in. The home widget
 follows the selected baby and server. Tap Diaper, Feed, Sleep or Wake to open
 Rune and record the action through its journal. Tap the panel to refresh.

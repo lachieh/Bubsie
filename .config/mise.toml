@@ -1,11 +1,19 @@
 [tools]
+age = "latest"
+fnox = "latest"
 jq = "latest"
 gh = "latest"
 
 [settings]
 idiomatic_version_file_enable_tools = ["pnpm", "node"]
 
+[vars]
+# The encrypted token lives in the main checkout, even for linked worktrees.
+main_checkout = "{{ exec(command='git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true') | trim_end(pat='/.git') }}"
+
 [env]
+OP_SERVICE_ACCOUNT_TOKEN = { value = "{{ exec(command=\"fnox -c '\" ~ vars.main_checkout ~ \"/fnox.local.toml' get OP_SERVICE_ACCOUNT_TOKEN 2>/dev/null || printenv OP_SERVICE_ACCOUNT_TOKEN || true\") }}", tools = true, redact = true }
+
 # Add node_modules/.bin to PATH for local package binaries
 _.path = ["{{config_root}}/node_modules/.bin"]
 

@@ -391,6 +391,18 @@ Self-hosting section.
 
 ## Configuration
 
+### Mobile signing
+
+For operator access, use the [mobile signing setup](README.md#mobile-signing-access).
+Only a human runs the initial 1Password setup in their terminal. Check that
+`OP_SERVICE_ACCOUNT_TOKEN` is nonempty inside `mise x` before calling
+`fnox exec -- op`. Without the token, the CLI can prompt the desktop user.
+`agent-bubsie` should see only `project-bubsie` (read/write) and
+`Agent Automation` (read-only). Use `fnox get` for individual signing
+values and keep them out of output, command arguments and the repository.
+
+### Application settings
+
 Apps use `@bubsie/standard-config`. Each setting can come from an environment
 variable (`BUBSIE_API_*`, `BUBSIE_WEB_*`) or a YAML file in `.config/`
 (`bubsie_api.local.yaml`, `bubsie_web.local.yaml`, gitignored). Copy the

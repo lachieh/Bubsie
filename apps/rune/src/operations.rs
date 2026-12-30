@@ -1,5 +1,6 @@
 const REQUEST_EMAIL: &str = "mutation($email:String!,$native:Boolean!){requestEmailSignIn(email:$email,native:$native)}";
 const VERIFY_CODE: &str = "mutation($requestId:ID!,$code:String!){verifySignInCode(requestId:$requestId,code:$code){token refreshToken user{id name email}}}";
+const DEMO: &str = "mutation($email:String!,$password:String!){demoSignIn(email:$email,password:$password){token refreshToken user{id name email}}}";
 const SEND_LINK: &str = "mutation($email:String!) {requestMagicLink(email:$email)}";
 const SEND_DELETION_CODE: &str = "mutation($email:String!){requestAccountDeletion(email:$email)}";
 const DELETE_ACCOUNT: &str = "mutation($email:String!,$code:String!){deleteAccount(email:$email,code:$code,confirmed:true)}";

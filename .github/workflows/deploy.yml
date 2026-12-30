@@ -2,6 +2,7 @@ name: Deploy
 
 # Rolls a hosted environment to the images CD last pushed for it: `nightly` for
 # staging, `latest` for production. Run it by hand after CD finishes.
+# Production also rolls the store reviewers' server, so they see the same app.
 # Self-hosted servers don't use this workflow.
 
 on:
@@ -13,6 +14,7 @@ on:
         options:
           - staging
           - production
+          - review
         required: true
 
 permissions:
@@ -25,10 +27,14 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy ${{ inputs.environment }}
+    name: Deploy ${{ matrix.environment }}
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
-    environment: ${{ inputs.environment }}
+    strategy:
+      max-parallel: 1
+      matrix:
+        environment: ${{ fromJSON(inputs.environment == 'production' && '["production","review"]' || format('["{0}"]', inputs.environment)) }}
+    environment: ${{ matrix.environment }}
     timeout-minutes: 45
     # The logs are public. Secrets keep the server addresses masked in them.
     env:

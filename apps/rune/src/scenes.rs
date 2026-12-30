@@ -35,6 +35,11 @@ pub const SCENES: &[Scene] = &[
             .unwrap();
         s.open_link(url.as_str());
     }),
+    ("demo", |s| {
+        s.page = Page::Login;
+        s.journal.prefs.theme = Theme::Light;
+        s.web = url::Url::parse("https://review.bubsie.app/").unwrap();
+    }),
     ("advanced", |s| {
         s.page = Page::Login;
         s.journal.prefs.theme = Theme::Light;

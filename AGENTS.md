@@ -339,6 +339,9 @@ public pages. Each GitHub environment holds its application IDs as variables
 and its addresses as secrets, because this repository's logs are public.
 Self-hosted servers don't use this workflow.
 
+Deploying `production` then deploys `review`, the server that app store reviewers
+use. See [its setup](apps/rune/STORE-LAUNCH.md#review-access).
+
 ### Google Play (`.github/workflows/play.yml`)
 
 A production deployment then builds the newest `@bubsie/web` tag and puts it

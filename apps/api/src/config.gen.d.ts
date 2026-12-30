@@ -8,6 +8,8 @@ declare global {
     BUBSIE_API_ANDROID_CERTIFICATE_SHA256: string;
     /** PostgreSQL connection string */
     BUBSIE_API_DATABASE_URL: string;
+    /** Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families */
+    BUBSIE_API_DEMO_LOGINS: string;
     /** Secret key for signing JWTs */
     BUBSIE_API_JWT_SECRET: string;
     /** Trusted MCP service origin for caregiver sign-in links */
@@ -35,6 +37,8 @@ declare global {
     readonly BUBSIE_API_ANDROID_CERTIFICATE_SHA256: string;
     /** PostgreSQL connection string */
     readonly BUBSIE_API_DATABASE_URL: string;
+    /** Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families */
+    readonly BUBSIE_API_DEMO_LOGINS: string;
     /** Secret key for signing JWTs */
     readonly BUBSIE_API_JWT_SECRET: string;
     /** Trusted MCP service origin for caregiver sign-in links */

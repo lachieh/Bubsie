@@ -21,6 +21,16 @@ const HOST: &str = match option_env!("BUBSIE_MOBILE_WEB_URL") {
     None => "https://bubsie.app",
 };
 
+/// The one server that store reviewers sign in to with a password.
+const DEMO_HOST: &str = match option_env!("BUBSIE_DEMO_WEB_URL") {
+    Some(web) => web,
+    None => "https://review.bubsie.app",
+};
+
+pub fn is_demo(web: &Url) -> bool {
+    origin(DEMO_HOST).is_ok_and(|demo| demo == *web)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
     Unavailable,
@@ -71,6 +81,10 @@ pub enum Request {
     Restore,
     SaveServer(Url),
     SendLink(String),
+    Demo {
+        email: String,
+        password: String,
+    },
     Verify(String),
     VerifyCode {
         request_id: Id,
@@ -814,6 +828,15 @@ impl Api {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.vault.remember_email(Some(&mail));
                 Ok(Reply::SignInEmail(mail))
+            }
+            Demo { email, password } => {
+                if !is_demo(&self.web) {
+                    return Err(BAD_SERVER);
+                }
+                let mut data = self
+                    .public(DEMO, json!({"email":email,"password":password}))
+                    .await?;
+                self.sign_in(parse(data["demoSignIn"].take())?).await
             }
             VerifyCode { request_id, code } => {
                 let mut data = self

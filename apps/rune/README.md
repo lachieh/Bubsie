@@ -247,9 +247,12 @@ widget shows. Add a case there for any new way a tap can fail.
 
 The layout tests compare every size with
 [widget-mockup.txt](android/src/test/resources/widget-mockup.txt), which
-holds the approved design's own answers. The device tests check privacy,
-spacing and touch targets, and that the widget picker's pictures match the
-widgets. With an emulator or phone connected, run
+holds the approved design's own answers.
+[WidgetFitTest.kt](android/src/test/kotlin/app/bubsie/mobile/WidgetFitTest.kt)
+draws both widgets at real home screen sizes and fails if the backdrop hides
+or cuts off a blob, clock or word that fits without it. The device tests check
+privacy, spacing and touch targets, and that the widget picker's pictures match
+the widgets. With an emulator or phone connected, run
 
 ```sh
 cd apps/rune/android

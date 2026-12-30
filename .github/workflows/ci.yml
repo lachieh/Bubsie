@@ -126,6 +126,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      # Maven Central refuses downloads when many pull requests run at once.
+      - name: Keep Gradle and Robolectric downloads between runs
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: android-${{ hashFiles('apps/rune/android/build.gradle', 'apps/rune/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: android-
       - name: Check Android and build the APK and release bundle
         working-directory: apps/rune/android
         run: |

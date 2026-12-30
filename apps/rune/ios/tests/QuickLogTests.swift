@@ -6,6 +6,17 @@ import Foundation
   static var commands = ["scope": "family-a"]
 }
 
+@MainActor enum UIApplication {
+  static var isProtectedDataAvailable = true
+  static var shared: Self.Type { Self.self }
+  static let openSettingsURLString = "app-settings:"
+  static func open(_ url: URL) async {}
+}
+
+enum HomeStore {
+  static func publish(_ data: Any?, scope: String?) {}
+}
+
 struct Activities {
   static let shared = Activities()
   func receive(_ text: String) {}
@@ -17,15 +28,30 @@ func bubsie_cancel(_ id: UInt64) {}
 
 @MainActor func bubsie_action(_ id: UInt64, _ command: String, _ value: String) {
   QuickLogTests.calls.append([command, value])
-  Journal.pending.removeValue(forKey: id)!.resume(returning: QuickLogTests.reply)
+  Journal.finish(id, QuickLogTests.reply)
+}
+
+@MainActor func bubsie_voice(
+  _ id: UInt64, _ command: String, _ value: String, allowed: (UInt64) -> Bool
+) {
+  precondition(allowed(id))
+  QuickLogTests.calls.append([command, value])
+  Journal.finish(id, #"{"spoken":"\#(QuickLogTests.reply)"}"#)
+  precondition(!allowed(id))
+  Journal.finish(id, "Duplicate")
+}
+
+@MainActor func bubsie_poll_background(_ wake: () -> Void) {
+  QuickLogTests.wakes += 1
 }
 
 @main @MainActor struct QuickLogTests {
+  static var wakes = 0
   static var calls: [[String]] = []
   static var reply = "Saved locally."
 
   static func main() async throws {
-    precondition(QuickLog.authenticationPolicy == .requiresAuthentication)
+    precondition(QuickLog.authenticationPolicy == .requiresLocalDeviceAuthentication)
     let menu = QuickLog()
     precondition(menu.action == nil)
     do {
@@ -63,10 +89,25 @@ func bubsie_cancel(_ id: UInt64) {}
     }
     precondition(logged == reply && calls == [["family-c/diaper", "wet"]])
 
+    precondition(wakes == QuickLogAction.allCases.count + 1)
+    calls = []
+    UIApplication.isProtectedDataAvailable = false
+    let blocked = await Journal.run("widget", "family-c/home/sleep", inBackground: true)
+    precondition(blocked.contains("Unlock") && calls.isEmpty)
+    do {
+      _ = try await StartSleep().perform()
+      preconditionFailure("A locked iPhone should not answer a care question")
+    } catch {
+      precondition(calls.isEmpty)
+    }
+    UIApplication.isProtectedDataAvailable = true
+    let loggedFromHome = await Journal.run("widget", "family-c/home/sleep", inBackground: true)
+    precondition(loggedFromHome == reply && calls == [["widget", "family-c/home/sleep"]])
+    precondition(wakes == QuickLogAction.allCases.count + 2)
+    calls = []
     SharedControls.commands = [:]
-    reply = "Sign in to Bubsie first."
     let signedOut = try await menu.run { .wetDiaper }
-    precondition(signedOut == reply && calls.last == ["/diaper", "wet"])
+    precondition(signedOut.contains("Bubsie") && calls.isEmpty)
     print("Quick log tests passed")
   }
 }

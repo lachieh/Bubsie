@@ -46,11 +46,6 @@ struct QuickCare: LiveActivityIntent {
 
   static let title: LocalizedStringResource = "Quick care"
   static let isDiscoverable = false
-  static let openAppWhenRun = true
-  #if compiler(>=6.2)
-    @available(iOS 26, *)
-    static var supportedModes: IntentModes { .foreground(.immediate) }
-  #endif
   static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
   // WidgetKit can archive a control while the App Group file is locked.
@@ -70,7 +65,7 @@ struct QuickCare: LiveActivityIntent {
       guard let action = Action(rawValue: command) else {
         return .result(dialog: "Open Bubsie to refresh this control.")
       }
-      let answer = await Journal.run("quickCare", action.rawValue)
+      let answer = await Journal.run("quickCare", action.rawValue, inBackground: true)
       return .result(dialog: "\(answer)")
     #endif
   }

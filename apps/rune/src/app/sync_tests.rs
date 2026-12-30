@@ -1382,6 +1382,9 @@ fn archived_writes_sleep_until_their_child_returns() {
     assert_eq!(s.journal.ready(s.now).unwrap().id, pending.id);
 }
 
+#[path = "shortcuts/voice_tests.rs"]
+mod voice_tests;
+
 mod ios_bridge {
     use super::*;
     use crate::app::shortcuts::bridge::{poll, reply, submit, test_bridge};

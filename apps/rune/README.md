@@ -346,8 +346,8 @@ For one frequent action, create a shortcut in **Shortcuts**, add Bubsie’s
 the shortcut, then select it in Action Button settings. Leave the action
 empty to keep the menu.
 
-iOS requires authentication and opens Bubsie. The shortcut uses the selected
-baby and server. Siri can read the result aloud. A wet diaper can save
+iOS requires local authentication. The shortcut runs in the background
+for the selected baby and server. Siri can read the result aloud. A wet diaper can save
 offline. Starting a timer requires a connection. If the action times out,
 check the log before trying again.
 
@@ -359,7 +359,9 @@ paths with simulated journal replies. Testing the button requires an iPhone.
 Sign in, select a baby and let recent logs load. Say “Start sleep in Bubsie”
 or open Shortcuts → Bubsie to log diapers, bottles or pumped milk, start
 breastfeeding or pumping, switch sides, finish sleep or ask about care.
-Actions open Bubsie and require authentication. Amounts are in milliliters.
+These actions can run in the background on an unlocked iPhone. Amounts are
+in milliliters. For spoken answers, named shortcuts, Personal Requests and
+physical testing, see [Siri on HomePod](ios/HomePod.md).
 
 On iOS 17 or later, allow Live Activities to see running timers on the Lock
 Screen or hold the Dynamic Island to stop a timer or switch nursing sides.
@@ -382,7 +384,7 @@ history and changes that haven’t synced to this device.
    in the empty slot. Search for **Bubsie** and select **Start sleep**,
    **Log wet diaper** or **Start feed**. Tap **Done** and select the wallpaper.
    In Control Center, tap **+ → Add a Control** to find the same buttons.
-3. Press and hold the shortcut. Unlock the iPhone to open Bubsie and record
+3. Press and hold the shortcut. Unlock the iPhone when prompted to record
    the action for the currently selected baby. **Start feed** starts
    breastfeeding on the suggested side. Check the log before retrying.
 

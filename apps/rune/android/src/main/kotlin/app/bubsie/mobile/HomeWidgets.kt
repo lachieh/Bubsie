@@ -239,7 +239,7 @@ internal object HomeWidgets {
         val sizes = sizes(options).ifEmpty { listOf(widget.usual) }
         val style = style(context, id, view)
         fun build(size: SizeF, copies: Int) = widget.build(frame(context, view, size, style, locked, category, copies), id)
-        // Android 12 picks by the view's real size, so offer text that fits the reported and the tight one.
+        // Android 12 picks by the view's real size, not the reported one.
         if (Build.VERSION.SDK_INT >= 31) {
             val copies = sizes.size + 2
             return RemoteViews(buildMap {

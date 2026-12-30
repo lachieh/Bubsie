@@ -105,8 +105,7 @@ class WidgetLayoutTest {
     @Test fun aLoggedCardHasRoomForItsWordAboveUndo() {
         for (width in 114..420 step 10) for (height in 56..400) {
             val plan = TimerLayout.plan(width.toFloat(), height.toFloat(), 3)
-            // Android 11 and earlier cannot make Done shorter.
-            for (done in listOf(plan.done, if (plan.tiny) 30f else 42f)) {
+            for (done in listOf(plan.done, plan.doneInLayoutFile)) {
                 val word = plan.loggedSize(6, done)
                 val icon = min(20f, plan.clockRoom(done))
                 val shown = if (plan.slim) icon else word * 1.25f

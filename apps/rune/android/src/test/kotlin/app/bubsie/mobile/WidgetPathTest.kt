@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.PowerManager
 import android.util.SizeF
+import android.view.LayoutInflater
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
@@ -36,7 +37,7 @@ import java.util.TimeZone
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "mdpi")
 class WidgetPathTest {
     private class Bubsie : Core {
         var scope: String? = "river"
@@ -544,7 +545,6 @@ class WidgetPathTest {
         assertEquals(emptyList<String>(), HomeWidgets.store(context).all.keys.filter { "-900" in it })
     }
 
-    // Robolectric's screen has one pixel per dp.
     private fun backdropAndContent(type: HomeWidget, width: Int, height: Int, style: Style): Pair<Rect, Rect> {
         val view = HomeWidgets.view(context, false)
         val size = SizeF(width.toFloat(), height.toFloat())
@@ -558,6 +558,14 @@ class WidgetPathTest {
         panel.all().filter { it.id in listOf(R.id.blob, R.id.fill, R.id.baby_name) && it.visibility == View.VISIBLE }.forEach { content.union(inside(it)) }
         val backdrop = panel.findViewById<View>(R.id.backdrop)
         return (if (backdrop.visibility == View.VISIBLE) inside(backdrop) else Rect()) to content
+    }
+
+    @Test fun doneHasTheHeightItsLayoutFileGivesIt() {
+        for ((layout, height) in listOf(R.layout.timer_card to 102f, R.layout.timer_card_short to 102f, R.layout.timer_card_tiny to 60f)) {
+            val card = LayoutInflater.from(context).inflate(layout, FrameLayout(context), false)
+            val plan = TimerLayout.plan(276f, height, 3)
+            assertEquals(plan.doneInLayoutFile, card.findViewById<View>(R.id.done).layoutParams.height.toFloat(), 0f)
+        }
     }
 
     @Test fun aBackdropFillsTheWidgetAndKeepsItsContentOffTheEdges() {

@@ -107,8 +107,7 @@ internal class TimerStarterWidget : HomeWidget() {
         card.setContentDescription(R.id.card, if (face is Face.Running && !back) state else "${action.name}, $state")
         if (!plan.tiny) frame.image(card, R.id.state) { painter.state(action.kind, states, plan, it) }
         if (plan.wide) frame.image(card, R.id.icon) { painter.icon(action.kind, 20f, it.ink(action.kind)) }
-        // Before Android 12, Done keeps the height in its layout file.
-        val done = if (Build.VERSION.SDK_INT >= 31) plan.done else if (plan.tiny) 30f else 42f
+        val done = if (Build.VERSION.SDK_INT >= 31) plan.done else plan.doneInLayoutFile
         if (!plan.flat && Build.VERSION.SDK_INT >= 31) card.setViewLayoutHeight(R.id.done, done, TypedValue.COMPLEX_UNIT_DIP)
         card.setViewVisibility(R.id.clock, if (logged) View.GONE else View.VISIBLE)
         card.setViewVisibility(R.id.logged, if (logged) View.VISIBLE else View.GONE)

@@ -21,6 +21,7 @@ struct Activities {
   func receive(_ text: String) {}
 }
 
+func registerPicker() {}
 func bubsie_register_settings(_ open: () -> Void) {}
 func bubsie_reminders_allowed(_ allowed: Bool) {}
 func bubsie_register(_ receive: (UInt64, UnsafePointer<CChar>?) -> Void) {}

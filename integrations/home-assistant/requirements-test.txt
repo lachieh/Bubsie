@@ -1,0 +1,4 @@
+pytest-homeassistant-custom-component==0.13.375
+ruff==0.17.8
+# Match HA 2026.10.4 package_constraints.txt for the pytest Bluetooth fixture.
+habluetooth==7.1.2

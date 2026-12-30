@@ -344,13 +344,33 @@ On iOS 17 or later, allow Live Activities to see running timers on the Lock
 Screen or hold the Dynamic Island to stop a timer or switch nursing sides.
 **Settings → Live Activities** chooses which timers appear there. It is
 hidden on iOS 16.
-On iOS 18 or later, open Control Center → Add a Control → Bubsie for Start
-sleep and Log wet diaper.
 
 Care questions use [the shared assistant](ASSISTANT.md) with the selected
 baby’s recent logs, pending changes, device time zone and volume preference.
 “What did I miss” starts at your last recorded entry. Answers can omit older
 history and changes that haven’t synced to this device.
+
+### Lock Screen and Control Center on iPhone (iOS 18+)
+
+1. Install Bubsie from TestFlight, or open `ios/Bubsie.xcodeproj`, select
+   your iPhone and run the **Bubsie** scheme. The app and its bundled timer
+   extension both need the `group.app.bubsie.mobile` App Group. In Bubsie,
+   choose your server, sign in, select a baby and let recent logs load.
+2. Touch and hold the Lock Screen, unlock if prompted, then tap **Customize**.
+   Choose **Lock Screen** if asked. Tap **−** on a bottom shortcut, then **+**
+   in the empty slot. Search for **Bubsie** and select **Start sleep**,
+   **Log wet diaper** or **Start feed**. Tap **Done** and select the wallpaper.
+   In Control Center, tap **+ → Add a Control** to find the same buttons.
+3. Press and hold the shortcut. Unlock the iPhone to open Bubsie and record
+   the action for the currently selected baby. **Start feed** starts
+   breastfeeding on the suggested side. Check the log before retrying.
+
+The buttons show no names, timers or log details. Live Activities have their
+own visibility settings. A wet diaper can queue offline for a verified
+profile. Timer starts need a current server check. If the profile or latest
+entry changed, check the selection and logs in Bubsie before trying again.
+Use a signed physical iPhone to test Face ID, passcode cancellation and
+protected storage after a restart.
 
 ### TestFlight
 

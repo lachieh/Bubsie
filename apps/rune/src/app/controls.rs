@@ -4,7 +4,6 @@ use crate::journal::Change;
 #[cfg(any(target_os = "android", test))]
 use crate::model::Instant;
 use crate::model::{Baby, Details, Event, Feed, Id, Kind, Side, elapsed};
-#[cfg(any(target_os = "android", test))]
 use chrono::TimeDelta;
 use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -18,6 +17,19 @@ fn side(details: &Details) -> Option<Side> {
         Details::Pump { side, .. } => Some(*side),
         _ => None,
     }
+}
+
+pub(super) fn breastfeed(mut events: Vec<Event>) -> Details {
+    events.retain(|e| {
+        matches!(
+            e.details,
+            Details::Feed {
+                feed: Feed::Breast { .. },
+                ..
+            }
+        )
+    });
+    Details::inferred(Kind::Feed, &events)
 }
 
 impl State {
@@ -164,21 +176,7 @@ impl State {
                 }
                 let details = match kind {
                     Kind::Diaper => Details::inferred(kind, &[]),
-                    Kind::Feed => Details::inferred(
-                        kind,
-                        &events
-                            .into_iter()
-                            .filter(|e| {
-                                matches!(
-                                    e.details,
-                                    Details::Feed {
-                                        feed: Feed::Breast { .. },
-                                        ..
-                                    }
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
+                    Kind::Feed => breastfeed(events),
                     _ => Details::inferred(kind, &events),
                 };
                 return self.start_segment(Id::new_v4(), details, None);
@@ -277,7 +275,6 @@ impl State {
         })
     }
 
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn just_ended(&self, events: &[Event], kind: Kind) -> bool {
         events
             .iter()

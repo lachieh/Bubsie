@@ -305,7 +305,8 @@ app's files directory into `res/drawable-xhdpi` and `res/drawable-night-xhdpi`.
 
 ### Building for Android
 
-Install JDK 17 or 21 and Android command-line tools. Set `ANDROID_HOME`
+Install JDK 21 and Android command-line tools. JDK 17 builds the app but can’t
+run the voice tests. Set `ANDROID_HOME`
 and put `sdkmanager` and `adb` on your path.
 
 ```sh

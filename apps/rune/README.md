@@ -467,6 +467,35 @@ matches `BUBSIE_API_WEB_URL` and the Android `webHost` setting. Serve
 as JSON over HTTPS without redirects. Email links remain usable on servers
 without these associations.
 
+## Sharing timers with another caregiver
+
+Sign in to the same household on the same server and select the same baby.
+While both apps are visible and online, either caregiver can start, pause,
+resume or finish a sleep, feed or pump timer. Switching breast or pump sides
+ends one interval and starts another. Pausing freezes the elapsed time.
+Resuming starts a new interval, so time on a break stays out of the totals.
+Removing a baby stops running and paused timers. Restoring the baby keeps
+the history and leaves those timers stopped.
+
+For self-hosting, apply `20261230032406_shared_caregiver_timers` with
+`pnpm db:migrate` before upgrading the API and clients. Each API process
+uses one PostgreSQL `LISTEN` connection. Use a direct connection or session
+pooling. Allow authenticated POST requests to `/graphql` to wait at least
+26 seconds and disable proxy caching. No extra ports or push service are
+needed.
+
+The `householdChanges` query waits up to 20 seconds for a new opaque
+revision. A committed change wakes the household's clients, which read
+their profile and recent events again. Reconnecting or reopening the app
+also fetches current data. The usual 30-second refresh continues if the
+connection drops or the API is older. Older clients see the end of a
+paused interval. Upgrade the API to sync new pause and resume commands.
+
+Backgrounded apps, widgets and lock-screen controls may show their last
+saved state until the OS lets the app run or someone opens it. Offline
+changes stay in the journal. If two caregivers start the same kind of
+timer for one baby at once, review the conflicting entry before retrying.
+
 ## Offline storage and testing
 
 Apply the event sync migration and deploy the API before upgrading the apps.

@@ -19,7 +19,7 @@ use crate::{
 mod timer_transition_tests;
 
 impl Request {
-    fn changes_session(&self) -> bool {
+    pub(super) fn changes_session(&self) -> bool {
         matches!(
             self,
             Self::SignOut
@@ -173,6 +173,9 @@ impl State {
         }
         let previous = self.now;
         self.now = self.journal.corrected(Utc::now());
+        if !tx.window_visible() {
+            self.live = Default::default();
+        }
         let mut changed = false;
         while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
             match notice {
@@ -189,7 +192,7 @@ impl State {
                 #[cfg(target_arch = "wasm32")]
                 Notice::Browser(event) => {
                     match event.as_str() {
-                        "online" => self.focused(true),
+                        "online" => self.network_changed(true),
                         "session-changed" => {
                             if !self.recovering() {
                                 self.expired();
@@ -205,7 +208,7 @@ impl State {
                             self.warn("Couldn’t read another tab’s unsaved entries. Try reloading.")
                         }
                         "recover" => self.recover_entries(),
-                        "offline" => self.offline = true,
+                        "offline" => self.network_changed(false),
                         "back" => {
                             self.back();
                         }
@@ -258,14 +261,42 @@ impl State {
                         self.persist();
                     }
                 }
+                Notice::Observed(id, result) => {
+                    changed |= self.observed(id, *result, tx);
+                }
                 Notice::Response(result) => {
                     if let Some(request) = self.current.take() {
+                        if std::mem::take(&mut self.read_superseded)
+                            && !matches!(*result, Err(Error::Expired))
+                        {
+                            if let Request::Range { baby, .. } = request
+                                && self.journal.selected == Some(baby)
+                                && self.reading
+                                && !self
+                                    .requests
+                                    .iter()
+                                    .any(|r| matches!(r, Request::Range { .. }))
+                            {
+                                self.fetch_range();
+                            }
+                            continue;
+                        }
                         match *result {
                             Ok(reply) => {
                                 changed |= self.offline || self.server_outdated;
                                 self.offline = false;
                                 self.server_outdated = false;
-                                changed |= self.respond(request, reply, tx);
+                                let profile_read = matches!(
+                                    request,
+                                    Request::Profile
+                                        | Request::Archive(..)
+                                        | Request::SaveBaby { .. }
+                                );
+                                let updated = self.respond(request, reply, tx);
+                                if profile_read && updated {
+                                    self.live.profile_changed();
+                                }
+                                changed |= updated;
                             }
                             Err(error) => {
                                 self.failed(request, error);
@@ -362,6 +393,7 @@ impl State {
             }
         }
         self.dispatch();
+        self.observe_household(tx);
         #[cfg(target_os = "android")]
         if self.page != Page::Loading
             && self.waiting_for_recent.is_none()
@@ -705,6 +737,12 @@ impl State {
         });
         self.journal.set_profile(profile);
         if removed {
+            self.cached_ranges.retain(|period| {
+                self.journal
+                    .profile
+                    .as_ref()
+                    .is_some_and(|profile| profile.my_babies.iter().any(|b| b.id == period.baby))
+            });
             self.requests.retain(|request| match request {
                 Request::Recent(id) | Request::Growth(id) => self
                     .journal
@@ -803,8 +841,12 @@ impl State {
     }
 
     // Return whether this reply changes the UI. Most periodic reads are unchanged.
-    fn respond(&mut self, request: Request, reply: Reply, tx: &mut Tx) -> bool {
+    pub(super) fn respond(&mut self, request: Request, reply: Reply, tx: &mut Tx) -> bool {
         use Request as R;
+        let reply = match reply {
+            Reply::Written(Some(ref row)) if self.journal.withdrawn(row.id) => Reply::Superseded,
+            other => other,
+        };
         match reply {
             Reply::AccountDeleted { cleanup_failed } => {
                 self.signed_out();
@@ -826,6 +868,7 @@ impl State {
                 }
             }
             Reply::SignedIn(owner, local) => {
+                self.live = Default::default();
                 let paired = matches!(request, R::FinishPairing(_));
                 self.advanced = false;
                 self.web = owner.server.web.clone();
@@ -986,7 +1029,7 @@ impl State {
                         let confirmed = false;
                         if self.journal.recent.get(&id) != Some(&events) {
                             self.reconcile_ranges(id, &events);
-                            self.journal.recent.insert(id, events);
+                            self.journal.replace_recent(id, events);
                             self.persist();
                         } else if !confirmed && self.waiting_for_recent.is_none() {
                             return false;
@@ -1016,6 +1059,7 @@ impl State {
                 if let R::Write(pending, _) = request
                     && let Some((id, baby)) = self.journal.acknowledge(pending.id, saved.clone())
                 {
+                    self.live.written(baby, id, saved.clone());
                     // Only advance a draft when its exact optimistic contents
                     // were confirmed. A refresh from a different writer cannot
                     // change the revision the caregiver reviewed.
@@ -1035,6 +1079,18 @@ impl State {
                             .filter(|e| e.overlaps(period.from, period.to, self.now))
                             .cloned();
                         update_snapshot(&mut period.events, id, item);
+                    }
+                    self.persist();
+                }
+            }
+            Reply::Superseded => {
+                // A previous attempt committed but the event was subsequently
+                // changed or removed. Retire only that command, preserving the
+                // base revision of any dependent edits for conflict review.
+                if let R::Write(pending, _) = request {
+                    if let Some(baby) = self.journal.acknowledge_superseded(pending.id) {
+                        self.live = Default::default();
+                        self.enqueue(R::Recent(baby));
                     }
                     self.persist();
                 }
@@ -1092,7 +1148,7 @@ impl State {
             .filter(|p| p.baby == baby)
         {
             period.events.retain(|e| {
-                !e.running()
+                !e.active_timer()
                     && !ids.contains(&e.id)
                     && floor.is_some_and(|start| e.started_at <= start)
             });

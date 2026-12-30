@@ -355,7 +355,13 @@ fn browser_stop_restart_and_resumed_pause_wait_across_reload() {
         } else {
             s.quick(Kind::Feed);
         }
-        assert_eq!(s.journal.outbox.len(), 2);
+        // A shared pause must be cleared at its own revision before the
+        // continuation can start. A competing finish blocks the whole chain.
+        assert_eq!(s.journal.outbox.len(), if pause { 3 } else { 2 });
+        if pause {
+            assert_eq!(s.journal.outbox[1].predecessor, Some(stop.id));
+            assert_eq!(s.journal.outbox[1].change.variables()["paused"], false);
+        }
         let id = stop.id;
         let server = conflict(&mut s, stop, feed);
         reload(&mut s, pause);

@@ -15,6 +15,16 @@ export const durationEvent = or(
 export const isInstantEventType = (type: string): boolean =>
   INSTANT_EVENT_TYPES.has(type);
 
+export const isTimer = (type: string, metadata: unknown) =>
+  !isInstantEventType(type) &&
+  !(
+    type === "feed" &&
+    metadata &&
+    typeof metadata === "object" &&
+    "method" in metadata &&
+    metadata.method === "solid"
+  );
+
 export function normalizeEventEndTime(
   type: string,
   startedAt: Date,

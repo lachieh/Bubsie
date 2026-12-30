@@ -811,6 +811,7 @@ fn android_offline_restore_keeps_acknowledged_timer_and_validates_server() {
     let mut s = signed_in();
     let baby_id = s.journal.selected.unwrap();
     let event = crate::model::Event {
+        paused: false,
         version: None,
         logged_by_id: None,
         created_at: None,

@@ -9,6 +9,7 @@ import type { JwtPayload } from "./auth/jwt";
 export interface Context {
   db: Database;
   currentUser: JwtPayload | null;
+  request?: Request;
 }
 
 export const createContext = async (
@@ -33,5 +34,5 @@ export const createContext = async (
     }
   }
 
-  return { currentUser, db };
+  return { currentUser, db, request: ctx.request };
 };

@@ -391,6 +391,8 @@ impl Details {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
+    #[serde(default)]
+    pub paused: bool,
     pub version: Option<u32>,
     pub logged_by_id: Option<Id>,
     pub created_at: Option<Instant>,
@@ -408,6 +410,10 @@ impl Event {
     }
     pub fn running(&self) -> bool {
         self.effective_end().is_none()
+    }
+
+    pub fn active_timer(&self) -> bool {
+        self.running() || (self.paused && !self.details.instant())
     }
 
     pub fn effective_end(&self) -> Option<Instant> {

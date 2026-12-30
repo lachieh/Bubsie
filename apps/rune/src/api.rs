@@ -1,4 +1,4 @@
-//! All HTTP and token rotation run on one worker. An operation can retry once
+//! All writes and token rotation run on one worker. An operation can retry once
 //! after a refresh, and an outage never implicitly signs the family out.
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
@@ -52,6 +52,8 @@ impl Error {
 }
 
 type Result<T> = std::result::Result<T, Error>;
+pub(crate) const REQUEST_MS: u32 = 12_000;
+pub(crate) const WATCH_MS: u32 = 26_000;
 const BAD_REPLY: Error = Error::Invalid("Bubsie returned an unreadable response. Try again.");
 const BAD_SERVER: Error = Error::Invalid("Enter the web address of your Bubsie server.");
 const BAD_CODE: Error =
@@ -143,8 +145,23 @@ pub enum Reply {
     Baby(Baby),
     Events(Vec<Event>),
     Written(Option<Event>),
+    Superseded,
     Growth(Vec<Measurement>),
     Measurement(Measurement),
+}
+
+pub enum Observe {
+    Wait(Option<Id>),
+    Read(Option<Id>),
+}
+
+pub enum Observation {
+    Revision(Option<Id>),
+    Snapshot(Profile, Vec<(Id, Vec<Event>)>),
+}
+
+fn recent_variables(baby: Id) -> Value {
+    json!({"babyId":baby,"limit":crate::journal::RECENT_LIMIT})
 }
 
 pub fn origin(value: &str) -> Result<Url> {
@@ -253,7 +270,7 @@ pub(crate) fn decode(status: u16, mut envelope: Value) -> Result<Value> {
 #[cfg(not(target_arch = "wasm32"))]
 fn http() -> Agent {
     let config = Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(12)))
+        .timeout_global(Some(Duration::from_millis(REQUEST_MS.into())))
         .max_redirects(0)
         .http_status_as_error(false);
     #[cfg(target_vendor = "apple")]
@@ -310,7 +327,7 @@ impl Api {
     async fn discover(&self, web: &Url) -> Result<Server> {
         let url = web.join("/.well-known/config").map_err(|_| BAD_SERVER)?;
         #[cfg(target_arch = "wasm32")]
-        let config = crate::browser::fetch(&url, None, None).await?;
+        let config = crate::browser::fetch(&url, None, None, false).await?;
         #[cfg(not(target_arch = "wasm32"))]
         let config: Value = {
             let mut reply = self
@@ -355,6 +372,7 @@ impl Api {
             api,
             token,
             Some(json!({"query":query, "variables":variables})),
+            query == CHANGES,
         )
         .await
     }
@@ -368,6 +386,12 @@ impl Api {
         variables: &Value,
     ) -> Result<Value> {
         let mut request = self.agent.post(api.as_str());
+        if query == CHANGES {
+            request = request
+                .config()
+                .timeout_global(Some(Duration::from_millis(WATCH_MS.into())))
+                .build();
+        }
         if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
@@ -402,13 +426,55 @@ impl Api {
         self.post(&api, None, query, &vars).await
     }
 
-    #[cfg(target_arch = "wasm32")]
     fn current_session(&self, previous: &Session) -> Result<Session> {
         self.vault
             .read_session()
             .map_err(Error::Invalid)?
             .filter(|s| s.id == previous.id && s.owner() == previous.owner())
             .ok_or(Error::Expired)
+    }
+
+    // This transport is read-only. On a 401 the regular worker refreshes the
+    // session. Never rotate credentials or change the outbox from a watcher.
+    pub async fn observe(&self, owner: &Owner, request: Observe) -> Result<Observation> {
+        let session = self
+            .vault
+            .read_session()
+            .map_err(Error::Invalid)?
+            .filter(|s| s.owner() == *owner)
+            .ok_or(Error::Expired)?;
+        let result = match request {
+            Observe::Wait(after) => {
+                let mut data = self
+                    .send(&session, CHANGES, &json!({"after":after}))
+                    .await?;
+                let revision = data.get_mut("householdChanges").ok_or(BAD_REPLY)?.take();
+                Observation::Revision(parse(revision)?)
+            }
+            Observe::Read(selected) => {
+                let profile: Profile = parse(self.send(&session, PROFILE, &json!({})).await?)?;
+                if profile.me.id != owner.user {
+                    return Err(Error::Expired);
+                }
+                let mut ids: Vec<_> = profile.my_babies.iter().map(|b| b.id).collect();
+                ids.sort_by_key(|id| Some(*id) != selected);
+                let mut recent = Vec::new();
+                for id in ids {
+                    let current = self.current_session(&session)?;
+                    let mut data = self
+                        .send(&current, SHARED_RECENT, &recent_variables(id))
+                        .await?;
+                    let rows = events(data["recentEvents"].take())?;
+                    if rows.iter().any(|row| row.baby_id != id) {
+                        return Err(BAD_REPLY);
+                    }
+                    recent.push((id, rows));
+                }
+                Observation::Snapshot(profile, recent)
+            }
+        };
+        self.current_session(&session)?;
+        Ok(result)
     }
 
     async fn send(&self, session: &Session, query: &str, vars: &Value) -> Result<Value> {
@@ -436,6 +502,22 @@ impl Api {
         let next = self.rotate(session).await?;
         self.session = Some(next.clone());
         self.send(&next, query, &vars).await
+    }
+
+    // Only schema validation proves a write was never executed. An older
+    // server cannot represent a shared pause, so keep that command queued.
+    async fn compatible(&mut self, query: &str, vars: Value) -> Result<Value> {
+        let fallback = match query {
+            SHARED_RECENT => RECENT,
+            SHARED_RANGE => RANGE,
+            SHARED_CREATE => CREATE,
+            SHARED_EDIT if vars.get("paused").is_none() => EDIT,
+            _ => return self.authorized(query, vars).await,
+        };
+        match self.authorized(query, vars.clone()).await {
+            Err(Error::ServerOutdated) => self.authorized(fallback, vars).await,
+            result => result,
+        }
     }
 
     async fn rotate(&self, session: &Session) -> Result<Session> {
@@ -841,22 +923,19 @@ impl Api {
                 )?))
             }
             Recent(id) => Ok(Reply::Events(events(
-                self.authorized(
-                    RECENT,
-                    json!({"babyId":id,"limit":crate::journal::RECENT_LIMIT}),
-                )
-                .await?["recentEvents"]
+                self.compatible(SHARED_RECENT, recent_variables(*id))
+                    .await?["recentEvents"]
                     .take(),
             )?)),
             Range { baby, start, end } => Ok(Reply::Events(events(
-                self.authorized(RANGE, json!({"babyId":baby,"start":start,"end":end}))
+                self.compatible(SHARED_RANGE, json!({"babyId":baby,"start":start,"end":end}))
                     .await?["eventsOverlappingRange"]
                     .take(),
             )?)),
             Write(pending, sent_at) => {
                 let (query, key) = match pending.change {
-                    Change::Create(_) => (CREATE, "logEvent"),
-                    Change::Edit { .. } => (EDIT, "updateEvent"),
+                    Change::Create(_) => (SHARED_CREATE, "logEvent"),
+                    Change::Edit { .. } => (SHARED_EDIT, "updateEvent"),
                     Change::Delete(_) => (DELETE, "deleteEvent"),
                 };
                 let mut variables = pending.change.sync_variables(*sent_at);
@@ -872,7 +951,7 @@ impl Api {
                     variables["expectedVersion"] = json!(version);
                     variables["predecessorId"] = json!(pending.predecessor);
                 }
-                let mut value = self.authorized(query, variables).await?;
+                let mut value = self.compatible(query, variables).await?;
                 let value = value[key].take();
                 if key == "deleteEvent" {
                     if value != true {
@@ -880,10 +959,14 @@ impl Api {
                     }
                     return Ok(Reply::Written(None));
                 }
+                let superseded = value["superseded"] == true;
                 let saved = event(value)?;
                 let sent = pending.change.event();
                 if saved.id != sent.id || (saved.baby_id != sent.baby_id && !pending.unversioned) {
                     return Err(BAD_REPLY);
+                }
+                if superseded {
+                    return Ok(Reply::Superseded);
                 }
                 Ok(Reply::Written(Some(saved)))
             }

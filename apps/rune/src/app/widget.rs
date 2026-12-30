@@ -50,8 +50,8 @@ impl State {
             owner,
             baby.id,
             latest(Kind::Diaper).map(|e| e.id),
-            latest(Kind::Sleep).map(|e| (e.id, self.journal.paused.contains(&e.id))),
-            latest(Kind::Feed).map(|e| (e.id, self.journal.paused.contains(&e.id))),
+            latest(Kind::Sleep).map(|e| (e.id, e.paused)),
+            latest(Kind::Feed).map(|e| (e.id, e.paused)),
             running(Kind::Sleep).map(|e| e.id),
             running(Kind::Feed).map(|e| e.id),
         ))

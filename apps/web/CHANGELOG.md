@@ -1,5 +1,14 @@
 # @bubsie/web
 
+## 0.9.1
+
+### Patch Changes
+
+- 61ce897: `BUBSIE_API_ANDROID_CERTIFICATE_SHA256` and
+  `BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256` accept several fingerprints separated
+  by commas, because Google Play signs one app with more than one key.
+- 61ce897: Release the Android app to Google Play after each production deployment.
+
 ## 0.9.0
 
 ### Minor Changes

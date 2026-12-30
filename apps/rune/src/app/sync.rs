@@ -195,6 +195,14 @@ impl State {
                 Notice::Browser(event) => {
                     match event.as_str() {
                         "online" => self.network_changed(true),
+                        "deletion-pending" => {
+                            if matches!(self.current, Some(Request::DeleteAccount(_))) {
+                                let pending = self.current.take();
+                                self.signed_out();
+                                self.current = pending;
+                                self.page = Page::Loading;
+                            }
+                        }
                         "session-changed" => {
                             if !self.recovering() {
                                 self.expired();

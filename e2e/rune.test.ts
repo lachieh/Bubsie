@@ -1800,14 +1800,7 @@ test("the signed-out privacy policy is readable offline from the app's accessibl
   await expect(heading(page, "Sign in or get started")).toBeVisible();
 });
 
-test("a caregiver can review, cancel and permanently delete a Rune account in Settings", async ({
-  page,
-  context,
-}) => {
-  const email = await openLog(page);
-  const second = await context.newPage();
-  await openRune(second);
-  await expect(button(second, "Diaper")).toBeEnabled();
+async function reviewAccountDeletion(page: Page, email: string) {
   await (await openSetting(page, "Delete account", "Account")).click();
   await expect(heading(page, "Delete account")).toBeVisible();
   await (await scrollToButton(page, "Send deletion code")).click();
@@ -1816,6 +1809,18 @@ test("a caregiver can review, cancel and permanently delete a Rune account in Se
   await enter(page, "Deletion code", code);
   await button(page, "Review deletion").click();
   await expect(heading(page, "Delete your account?")).toBeVisible();
+  return code;
+}
+
+test("a caregiver can review, cancel and permanently delete a Rune account in Settings", async ({
+  page,
+  context,
+}) => {
+  const email = await openLog(page);
+  const second = await context.newPage();
+  await openRune(second);
+  await expect(button(second, "Diaper")).toBeEnabled();
+  const code = await reviewAccountDeletion(page, email);
   await button(page, "Cancel").click();
   await expect(field(page, "Deletion code")).toHaveValue(code);
   await expect(button(second, "Diaper")).toBeEnabled();
@@ -1829,6 +1834,46 @@ test("a caregiver can review, cancel and permanently delete a Rune account in Se
   await expect(heading(page, "Sign in or get started")).toBeVisible();
   await reloadRune(page);
   await expect(heading(page, "Sign in or get started")).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    email
+  );
+});
+
+test("a live update in a second tab cannot lose the deletion receipt without Web Locks", async ({
+  page,
+  context,
+}) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "locks", { value: undefined });
+  });
+  const email = await openLog(page);
+  const second = await context.newPage();
+  await openRune(second);
+  await expect(button(second, "Diaper")).toBeEnabled();
+  await reviewAccountDeletion(page, email);
+  // Let the other tab observe the committed deletion before this tab gets
+  // its receipt. The real API still verifies the code and deletes the user.
+  const receipt = Promise.withResolvers<void>();
+  await page.route("**/graphql", async (route) => {
+    if (!route.request().postData()?.includes("deleteAccount(")) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    await receipt.promise;
+    await route.fulfill({ response });
+  });
+  await button(page, "Permanently delete account").click();
+  try {
+    await expect(heading(second, "Sign in or get started")).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(heading(page, "Delete your account?")).toHaveCount(0);
+    await expect(page.locator("[data-rune-a11y]")).not.toContainText(email);
+  } finally {
+    receipt.resolve();
+  }
+  await expect(heading(page, "Account deleted")).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     email
   );

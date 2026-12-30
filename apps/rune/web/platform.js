@@ -18,6 +18,7 @@ let locks;
 let selectedOwner;
 let held;
 let activeIdentity;
+let awaitingDeletion = false;
 let householdWait;
 let notifyBrowser;
 let installPrompt;
@@ -188,7 +189,9 @@ export function listen(notify) {
       (event.key === SESSION || event.key === null) &&
       identity(readSession()) !== activeIdentity
     ) {
-      if (blockedQueue) notify("session-changed");
+      if (awaitingDeletion && event.key === SESSION && !readSession()) {
+        notify("deletion-pending");
+      } else if (blockedQueue) notify("session-changed");
       else location.reload();
     }
   });
@@ -305,7 +308,7 @@ function assertSession() {
 
 export function accountDeleted(user) {
   clearDeletedAccount(user);
-  activeIdentity = identity(readSession());
+  activeIdentity = null;
   blockedQueue = false;
   route = undefined;
   for (const { release } of recovered.values()) release();
@@ -384,6 +387,18 @@ export async function lockSession() {
     release();
     throw error;
   }
+}
+
+export async function lockDeletion() {
+  const release = await lockSession();
+  // Another tab without Web Locks can still expire the session. Hide
+  // private data while awaiting confirmation and reload on failure.
+  awaitingDeletion = true;
+  return () => {
+    awaitingDeletion = false;
+    release();
+    if (identity(readSession()) !== activeIdentity) location.reload();
+  };
 }
 
 // Rune replaced a web app that kept its sign-in, settings and unsent entries

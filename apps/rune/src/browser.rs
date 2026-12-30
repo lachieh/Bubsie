@@ -57,6 +57,8 @@ extern "C" {
     fn recoverable() -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = lockSession)]
     async fn lock_session() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch, js_name = lockDeletion)]
+    async fn lock_deletion() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch, js_name = lockPreviousWeb)]
     async fn lock_previous_web() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch, js_name = readPreviousWeb)]
@@ -207,6 +209,10 @@ pub struct SessionLock(js_sys::Function);
 impl SessionLock {
     pub async fn acquire() -> Result<Self, Error> {
         Self::held(lock_session().await)
+    }
+
+    pub async fn deletion() -> Result<Self, Error> {
+        Self::held(lock_deletion().await)
     }
 
     pub async fn previous_web() -> Result<Self, Error> {

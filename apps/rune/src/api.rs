@@ -699,7 +699,21 @@ impl Api {
             None => (SEND_DELETION_CODE, json!({"email": email})),
             Some(code) => (DELETE_ACCOUNT, json!({"email": email, "code": code})),
         };
-        let data = match self.authorized(query, variables).await {
+        let response = if cfg!(target_arch = "wasm32") && code.is_some() {
+            // The session can disappear after the server commits. The receipt
+            // must still name the original owner before we clear their records.
+            let current = self.current_session(session)?;
+            self.post(
+                &current.server.api,
+                Some(&current.tokens.token),
+                query,
+                &variables,
+            )
+            .await
+        } else {
+            self.authorized(query, variables).await
+        };
+        let data = match response {
             Err(Error::ServerOutdated) => {
                 return Err(Error::Invalid(
                     "This server doesn’t support account deletion yet. Ask the server operator to update Bubsie.",
@@ -994,7 +1008,13 @@ impl Api {
                 Ok(Reply::Ok)
             }
             SendDeletionCode => self.account_deletion(None).await,
-            DeleteAccount(code) => self.account_deletion(Some(code)).await,
+            DeleteAccount(code) => {
+                // A second tab's live update can trigger a session refresh
+                // before this tab receives the deletion receipt.
+                #[cfg(target_arch = "wasm32")]
+                let _lock = crate::browser::SessionLock::deletion().await?;
+                self.account_deletion(Some(code)).await
+            }
             SignOut => {
                 #[cfg(target_arch = "wasm32")]
                 let _lock = crate::browser::SessionLock::acquire().await?;

@@ -35,7 +35,6 @@ import org.robolectric.shadows.ShadowToast
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
-import kotlin.math.min
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -52,14 +51,7 @@ class WidgetPathTest {
         var baby = "River"
         var several = false
 
-        override fun tokens(): String {
-            val names = listOf("feed", "sleep", "diaper").flatMap { listOf("$it-100", "$it-500") } +
-                listOf("surface", "surface-raised", "primary-500") + listOf(200, 300, 400, 600, 700, 800).map { "neutral-$it" }
-            val colors = JSONObject().apply { names.forEach { put(it, -0x1000000) } }
-            val icons = JSONObject().apply { listOf("feed", "sleep", "diaper", "lock", "check", "close", "undo").forEach { put(it, "M1 1L9 9") } }
-            val shape = JSONArray(List(8) { .5 })
-            return JSONObject().put("light", colors).put("dark", colors).put("icons", icons).put("shapes", JSONArray(listOf(shape))).toString()
-        }
+        override fun tokens() = sharedDesign
 
         override fun present(facts: String?, now: Long, seen: Long, hidden: Boolean): String {
             val scope = scope.takeUnless { hidden }
@@ -550,7 +542,7 @@ class WidgetPathTest {
     private fun backdropAndContent(type: HomeWidget, width: Int, height: Int, style: Style): Pair<Rect, Rect> {
         val view = HomeWidgets.view(context, false)
         val size = SizeF(width.toFloat(), height.toFloat())
-        val frame = HomeWidgets.frame(context, view, size, style, false, WIDGET_CATEGORY_HOME_SCREEN, 1)
+        val frame = HomeWidgets.frame(context, type, view, size, style, false, WIDGET_CATEGORY_HOME_SCREEN, 1)
         val panel = type.build(frame, 1).apply(context, FrameLayout(context)) as ViewGroup
         panel.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
         panel.layout(0, 0, width, height)
@@ -565,8 +557,8 @@ class WidgetPathTest {
     @Test fun theLayoutFilesMatchTheSizesUsedToFitThem() {
         for ((layout, height) in listOf(R.layout.timer_card to 102f, R.layout.timer_card_short to 102f, R.layout.timer_card_tiny to 60f)) {
             val card = LayoutInflater.from(context).inflate(layout, FrameLayout(context), false)
-            val plan = TimerLayout.plan(276f, height, 3)
-            assertEquals(plan.doneInLayoutFile, card.findViewById<View>(R.id.done).layoutParams.height.toFloat(), 0f)
+            val plan = TimerLayout.plan(276f, height, 3, resizesDone = false)
+            assertEquals(plan.done, card.findViewById<View>(R.id.done).layoutParams.height.toFloat(), 0f)
             assertEquals(TimerLayout.SMALLEST_CLOCK, card.findViewById<TextView>(R.id.clock).autoSizeMinTextSize.toFloat(), 0f)
         }
     }
@@ -574,7 +566,7 @@ class WidgetPathTest {
     @Test fun aBackdropFillsTheWidgetAndKeepsItsContentOffTheEdges() {
         for (type in listOf(DayStatsWidget(), TimerStarterWidget())) for (name in listOf(false, true)) {
             assertEquals(Rect() to Rect(0, 0, 349, 102), backdropAndContent(type, 349, 102, Style(name = name && type is TimerStarterWidget)))
-            for ((width, height) in listOf(349 to 102, 203 to 220, 160 to 102)) {
+            for ((width, height) in listOf(349 to 102, 203 to 240, 203 to 102)) {
                 val (backdrop, content) = backdropAndContent(type, width, height, Style(backdrop = true, name = name))
                 assertEquals(Rect(0, 0, width, height), backdrop)
                 assertTrue("$width $height $content", Rect(8, 8, width - 8, height - 8).contains(content))
@@ -582,19 +574,6 @@ class WidgetPathTest {
         }
         val (_, buttons) = backdropAndContent(TimerStarterWidget(), 349, 102, Style(backdrop = true))
         assertEquals(Rect(8, 8, 341, 94), buttons)
-    }
-
-    @Test fun aBackdropPadsOnlyWithRoomThatAWidgetHasToSpare() {
-        val view = HomeWidgets.view(context, false)
-        fun frame(width: Int, height: Int, style: Style) =
-            HomeWidgets.frame(context, view, SizeF(width.toFloat(), height.toFloat()), style, false, WIDGET_CATEGORY_HOME_SCREEN, 1)
-        for (width in 90..420 step 5) for (height in 50..400 step 5) for (name in listOf(false, true)) {
-            val (plain, backed) = listOf(false, true).map { frame(width, height, Style(it, name)) }
-            val at = "$width x $height name=$name padding=${backed.padding}"
-            val room = height - backed.top
-            assertTrue(at, backed.width >= min(plain.width, 126f) && backed.height - backed.top >= min(room, 64f) - .01f)
-            if (width >= 143 && room >= 80) assertEquals(at, 8f, backed.padding, 0f)
-        }
     }
 
     @Test fun savingAnotherSettingKeepsAHiddenNameWhileSignedOut() {

@@ -35,6 +35,9 @@ internal object StatsLayout {
         val usedWidth get() = if (row) width * count + GAP * (count - 1) else width
         val usedHeight get() = if (row) height else height * count + GAP * (count - 1)
         val dots get() = (span + usedWidth) / 2 + GAP - 2
+
+        fun showsBlobsOf(roomier: Plan) = count >= roomier.count &&
+            width >= min(roomier.width, MIN_WIDTH) && height >= min(roomier.height, MIN_HEIGHT)
     }
 
     fun plan(width: Float, height: Float, total: Int): Plan {

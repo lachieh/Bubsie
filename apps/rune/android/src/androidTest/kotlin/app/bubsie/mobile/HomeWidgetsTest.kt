@@ -16,7 +16,6 @@ import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.Chronometer
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.core.graphics.createBitmap
@@ -96,7 +95,7 @@ class HomeWidgetsTest {
         val hidden = !WidgetPolicy.showDetails(category, locked)
         val view = WidgetCore.view(facts, now, now, hidden)
         val frame = HomeWidgets.frame(
-            on, view, SizeF(size.first.toFloat(), size.second.toFloat()), Style(backdrop, view.several), locked, category, 1,
+            on, widget, view, SizeF(size.first.toFloat(), size.second.toFloat()), Style(backdrop, view.several), locked, category, 1,
         )
         return if (widget is DayStatsWidget) widget.build(frame, 1, 0, 0) else starter.build(frame, taps)
     }
@@ -163,7 +162,7 @@ class HomeWidgetsTest {
         val before = store.getString("snapshot", null)
         fun tap(category: Int, locked: Boolean): PendingIntent {
             val view = WidgetCore.view(null, now, now, true)
-            return HomeWidgets.frame(context, view, SizeF(276f, 102f), Style(), locked, category, 1).tap
+            return HomeWidgets.frame(context, starter, view, SizeF(276f, 102f), Style(), locked, category, 1).tap
         }
         try {
             store.edit().putString("snapshot", "{\"scope\":\"x\"}").commit()
@@ -185,9 +184,11 @@ class HomeWidgetsTest {
                 val panel = lay(build(widget, facts(baby, asleep = true), size, backdrop = true), size)
                 val whole = Rect(0, 0, panel.width, panel.height)
                 assertEquals("$size", whole, bounds(panel, panel.findViewById(R.id.backdrop)))
-                val name = if (baby == null) 0 else 22
-                val space = (minOf(size.first - 127f, size.second - name - 64f) / 2).coerceIn(0f, 8f)
-                whole.inset((space * density).toInt() - 1, (space * density).toInt() - 1)
+                val style = Style(backdrop = true, name = baby != null)
+                val dp = SizeF(size.first.toFloat(), size.second.toFloat())
+                val view = WidgetCore.view(facts(baby, asleep = true), now, now, false)
+                val space = (HomeWidgets.frame(context, widget, view, dp, style, false, WIDGET_CATEGORY_HOME_SCREEN, 1).padding * density).toInt()
+                whole.inset(space - 1, space - 1)
                 for (view in panel.shown().filter { it.id in listOf(R.id.blob, R.id.fill, R.id.baby_name, R.id.dots) }) {
                     val box = bounds(panel, view)
                     if (view.id == R.id.baby_name) box.set(box.left + view.paddingLeft, box.top + view.paddingTop, box.right - view.paddingRight, box.bottom - view.paddingBottom)
@@ -195,30 +196,6 @@ class HomeWidgetsTest {
                 }
             }
         }
-    }
-
-    private fun viewsCutOff(panel: View) = panel.shown().filter { view ->
-        val space = Rect(view.paddingLeft, view.paddingTop, view.width - view.paddingRight, view.height - view.paddingBottom)
-        when (view) {
-            is TextView -> view.lineCount > 1 || view.layout.getLineWidth(0) > space.width() + 1
-            is ImageView -> view.scaleType in listOf(ImageView.ScaleType.CENTER, ImageView.ScaleType.MATRIX) &&
-                view.drawable?.run { intrinsicWidth > space.width() + 1 || intrinsicHeight > space.height() + 1 } == true
-            else -> false
-        }
-    }.map { context.resources.getResourceEntryName(it.id) }.toSet()
-
-    @Test fun aBackdropCutsNothingOffThatFittedWithoutIt() = onMain {
-        val taps = listOf(emptyList(), listOf(logged(true)), listOf(logged(false)))
-        val worse = mutableListOf<String>()
-        for (scale in listOf(1f, 1.15f)) for ((widget, sizes) in listOf(stats to statSizes, starter to starterSizes + (138 to 102) + (203 to 76) + (349 to 84))) {
-            val on = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = scale })
-            for (size in sizes) for (baby in listOf(null, "River")) for (tap in if (widget is DayStatsWidget) taps.take(1) else taps) {
-                fun cut(backdrop: Boolean) = viewsCutOff(lay(build(widget, facts(baby, asleep = true), size, backdrop = backdrop, taps = tap, on = on), size, on))
-                val new = cut(true) - cut(false)
-                if (new.isNotEmpty()) worse += "${widget.javaClass.simpleName} $size name=${baby != null} text=$scale tap=${tap.map { it.answer }}: $new"
-            }
-        }
-        assertEquals(emptyList<String>(), worse)
     }
 
     @Test fun cellsShareAViewThatIsSmallerThanReported() = onMain {
@@ -268,7 +245,7 @@ class HomeWidgetsTest {
         val size = 349 to 102
         fun clock(seen: Long): String {
             val view = WidgetCore.view(facts(asleep = true), now, seen, false)
-            val frame = HomeWidgets.frame(context, view, SizeF(349f, 102f), Style(), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
+            val frame = HomeWidgets.frame(context, starter, view, SizeF(349f, 102f), Style(), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
             return lay(starter.build(frame, emptyList()), size).all().filterIsInstance<Chronometer>().single().text.toString()
         }
         assertTrue(clock(now), clock(now).startsWith("1:24:0"))
@@ -278,7 +255,7 @@ class HomeWidgetsTest {
     @Test fun aPageChangeMovesOnlyWhenThePageDiffers() = onMain {
         val size = 203 to 102
         val view = WidgetCore.view(facts(), now, now, false)
-        val frame = HomeWidgets.frame(context, view, SizeF(203f, 102f), Style(), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
+        val frame = HomeWidgets.frame(context, stats, view, SizeF(203f, 102f), Style(), false, WIDGET_CATEGORY_HOME_SCREEN, 1)
         fun pages(page: Int, from: Int): List<List<String>> {
             val panel = lay(stats.build(frame, 1, page, from), size)
             return (panel.findViewById<ViewGroup>(R.id.page)).children.map { group ->

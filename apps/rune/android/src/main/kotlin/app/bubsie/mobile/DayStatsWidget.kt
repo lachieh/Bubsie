@@ -28,6 +28,12 @@ internal class DayStatsWidget : HomeWidget() {
         if (!still) Handler(Looper.getMainLooper()).postDelayed({ HomeWidgets.refreshSoon(context) }, 500)
     }
 
+    override fun fitsWithPadding(context: Context, view: WidgetView, space: SizeF): (Float) -> Boolean {
+        fun plan(padding: Float) = StatsLayout.plan(space.width - 2 * padding, space.height - 2 * padding, view.stats.size)
+        val whole = plan(0f)
+        return { plan(it).showsBlobsOf(whole) }
+    }
+
     override fun build(frame: Frame, id: Int): RemoteViews {
         val page = HomeWidgets.page(frame.context, id)
         return build(frame, id, page, if (moving == id) page - 1 else page)

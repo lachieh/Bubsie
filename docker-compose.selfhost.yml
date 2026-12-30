@@ -35,6 +35,7 @@ services:
       BUBSIE_API_SMTP_PASS: ${BUBSIE_API_SMTP_PASS:-}
       BUBSIE_API_SMTP_FROM: ${BUBSIE_API_SMTP_FROM:?set BUBSIE_API_SMTP_FROM}
       BUBSIE_API_ANDROID_CERTIFICATE_SHA256:
+      BUBSIE_API_MCP_ORIGIN:
     depends_on:
       postgres:
         condition: service_healthy

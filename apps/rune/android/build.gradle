@@ -1,8 +1,8 @@
 import groovy.json.JsonSlurper
 
 plugins {
-    id 'com.android.application' version '8.13.2'
-    id 'org.jetbrains.kotlin.android' version '2.2.21'
+    id 'com.android.application' version '9.1.1'
+    id 'com.google.devtools.ksp' version '2.3.16'
 }
 
 // Compile the Kotlin host and the Rust library from the very same Rune revision.
@@ -24,7 +24,7 @@ if (!targets.keySet().containsAll(abis)) {
 
 android {
     namespace 'app.bubsie.mobile'
-    compileSdk 36
+    compileSdk 37
     buildToolsVersion "36.0.0"
     ndkVersion '29.0.14206865'
 
@@ -39,12 +39,11 @@ android {
         ndk { abiFilters.addAll(abis) }
     }
 
-    sourceSets.main.java.srcDir(new File(runeHost, 'src/main/java'))
+    sourceSets.main.kotlin.srcDir(new File(runeHost, 'src/main/java'))
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = '17' }
 
     testOptions.unitTests.includeAndroidResources = true
 
@@ -62,6 +61,11 @@ android {
     }
 
     buildTypes {
+        voice {
+            applicationIdSuffix '.voice'
+            versionNameSuffix '-voice'
+            signingConfig signingConfigs.debug
+        }
         release {
             if (uploadKeystore) signingConfig signingConfigs.upload
             minifyEnabled true
@@ -72,24 +76,40 @@ android {
 }
 
 dependencies {
+    voiceImplementation 'com.google.mlkit:genai-prompt:1.0.0'
+    voiceImplementation 'com.google.mlkit:genai-schema:1.0.0'
+    kspVoice 'com.google.mlkit:genai-schema-compiler:1.0.0'
+    voiceImplementation 'androidx.appfunctions:appfunctions:1.0.0'
+    voiceImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    kspVoice 'androidx.appfunctions:appfunctions-compiler:1.0.0'
+
     androidTestImplementation "androidx.test:runner:1.6.2"
     androidTestImplementation "androidx.test.ext:junit:1.2.1"
     testImplementation "junit:junit:4.13.2"
+    testVoiceImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
     testImplementation "org.robolectric:robolectric:4.18.1"
+    implementation 'androidx.core:core:1.17.0'
     implementation 'androidx.credentials:credentials:1.5.0'
     implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+}
+
+// Android 16's original AppSearch indexer needs the v1 service property too.
+ksp { arg('appfunctions:generateV1Xml', 'true') }
+
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("voice")) { variant ->
+    variant.enableUnitTest = true
 }
 
 def widgetFonts = tasks.register('widgetFonts', Copy) {
     from('../../web/public/fonts') { include 'InstrumentSerif-Regular.ttf', 'PlusJakartaSans.ttf' }
     into layout.buildDirectory.dir('widget-fonts/fonts')
 }
-android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('widget-fonts'))
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('widget-fonts').get().asFile)
 preBuild.dependsOn widgetFonts
 
 def ndk = androidComponents.sdkComponents.ndkDirectory
 android.buildTypes.each { variant ->
-    def profile = variant.name == 'release' ? 'release' : 'debug'
+    def profile = variant.name == 'debug' ? 'debug' : 'release'
     def stage = layout.buildDirectory.dir("rust/${variant.name}")
     def buildRust = tasks.register("build${variant.name.capitalize()}Rust") {
         // Cargo tracks all Rust, embedded assets, and environment inputs.
@@ -109,6 +129,7 @@ android.buildTypes.each { variant ->
                     environment "CARGO_TARGET_${suffix.toUpperCase()}_LINKER", cc
                     commandLine 'cargo', 'build', '--locked', '--lib', '--target', target
                     if (profile == 'release') args '--release'
+                    if (variant.name == 'voice') args '--features', 'android-voice'
                 }.result.get().assertNormalExitValue()
                 copy {
                     from new File(cargoOutput, "${target}/${profile}/libbubsie.so")
@@ -117,7 +138,7 @@ android.buildTypes.each { variant ->
             }
         }
     }
-    android.sourceSets.getByName(variant.name).jniLibs.srcDir(stage)
+    android.sourceSets.getByName(variant.name).jniLibs.srcDir(stage.get().asFile)
     tasks.configureEach {
         if (name == "pre${variant.name.capitalize()}Build") dependsOn buildRust
     }

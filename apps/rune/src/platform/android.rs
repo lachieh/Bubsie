@@ -197,8 +197,22 @@ pub fn dismiss(id: i64) {
 }
 
 pub fn open_settings() -> Option<()> {
+    open("openNotificationSettings")
+}
+
+#[cfg(feature = "android-voice")]
+pub fn open_ask() -> Option<()> {
+    open("openAsk")
+}
+
+#[cfg(feature = "android-voice")]
+pub fn open_nano_settings() -> Option<()> {
+    open("openNanoSettings")
+}
+
+fn open(method: &str) -> Option<()> {
     with_activity(|env, host| {
-        env.call_method(host, "openNotificationSettings", "()V", &[])?;
+        env.call_method(host, method, "()V", &[])?;
         Ok(())
     })
 }
@@ -241,6 +255,18 @@ pub extern "system" fn Java_app_bubsie_mobile_Controls_send(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bubsie_mobile_Controls_remindersAllowed(
+    _: JNIEnv,
+    _: JObject,
+    allowed: jboolean,
+) {
+    super::set_reminders_allowed(allowed != 0);
+    if let Some(inbox) = CONTROLS.lock().ok().and_then(|slot| slot.clone()) {
+        inbox.wake();
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_app_bubsie_mobile_Controls_timersAllowed(
     _: JNIEnv,
     _: JObject,
@@ -253,14 +279,7 @@ pub extern "system" fn Java_app_bubsie_mobile_Controls_timersAllowed(
 }
 
 pub fn publish_controls(data: &str) {
-    let Some(class) = CONTROL_CLASS.get() else {
-        return;
-    };
-    let Some(vm) = JVM.get() else { return };
-    let Ok(mut env) = vm.attach_current_thread() else {
-        return;
-    };
-    let result = env.with_local_frame(4, |env| -> jni::errors::Result<()> {
+    call_controls(|env, class| {
         let value = env.new_string(data)?;
         env.call_static_method(
             class,
@@ -270,6 +289,25 @@ pub fn publish_controls(data: &str) {
         )?;
         Ok(())
     });
+}
+
+#[cfg(feature = "android-voice")]
+pub fn stop_voice() {
+    call_controls(|env, class| {
+        env.call_static_method(class, "stopVoice", "()V", &[])?;
+        Ok(())
+    });
+}
+
+fn call_controls(call: impl FnOnce(&mut JNIEnv, &GlobalRef) -> jni::errors::Result<()>) {
+    let Some(class) = CONTROL_CLASS.get() else {
+        return;
+    };
+    let Some(vm) = JVM.get() else { return };
+    let Ok(mut env) = vm.attach_current_thread() else {
+        return;
+    };
+    let result = env.with_local_frame(4, |env| call(env, class));
     if result.is_err() {
         let _ = env.exception_clear();
     }
@@ -339,3 +377,8 @@ pub extern "system" fn Java_app_bubsie_mobile_RustCore_present<'a>(
     let view = crate::app::present(facts.as_deref(), now, seen, hidden != 0);
     env.new_string(view).unwrap_or_default()
 }
+
+#[cfg(feature = "android-voice")]
+mod voice;
+#[cfg(feature = "android-voice")]
+pub use voice::{current_host, voice_reply};

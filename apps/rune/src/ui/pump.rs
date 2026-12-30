@@ -114,7 +114,7 @@ pub(super) fn sessions(s: &State, p: Paint, events: &[Event]) -> El {
     let today = s.today();
     let completed = events
         .iter()
-        .filter(|e| local_day(e.started_at) == today && !e.running());
+        .filter(|e| local_day(e.started_at) == today && !e.active_timer());
     let pumps: Vec<_> = completed
         .clone()
         .filter(|e| e.kind() == Kind::Pump)
@@ -149,7 +149,9 @@ pub(super) fn sessions(s: &State, p: Paint, events: &[Event]) -> El {
     }
     let mut page = col().w_full().child(title);
     if pumps.is_empty() {
-        let active = events.iter().any(|e| e.kind() == Kind::Pump && e.running());
+        let active = events
+            .iter()
+            .any(|e| e.kind() == Kind::Pump && e.active_timer());
         let message = if active {
             "Pumping now. The session is listed here once you tap Done."
         } else {
@@ -255,7 +257,7 @@ pub(super) fn controls(s: &State, p: Paint, clearance: f32) -> El {
     let events = s.events();
     let content = if let Some(event) = events
         .iter()
-        .find(|e| e.kind() == Kind::Pump && e.running())
+        .find(|e| e.kind() == Kind::Pump && e.active_timer())
     {
         timers::timer(s, p, event, Layout::Card)
     } else if let Some(input) = amount::pending(s, p, Kind::Pump, &events, Page::Pump) {

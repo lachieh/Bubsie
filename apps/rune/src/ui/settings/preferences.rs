@@ -1,7 +1,12 @@
 use rune::{El, Tx, col, row};
 
 use super::parts::*;
-use crate::{State, app::Setting, model::Theme, ui::kit::*};
+use crate::{
+    State,
+    app::Setting,
+    model::Theme,
+    ui::{android_voice, kit::*},
+};
 
 pub(super) fn nav(s: &State, p: Paint) -> El {
     let prefs = &s.journal.prefs;
@@ -10,12 +15,31 @@ pub(super) fn nav(s: &State, p: Paint) -> El {
         prefs.unit(),
         if prefs.imperial { "lb / in" } else { "kg / cm" },
         match prefs.theme {
+            _ if prefs.night_mode && !android_voice(s) => "Night mode",
             Theme::Auto => "Auto appearance",
             Theme::Light => "Light",
             Theme::Dark => "Dark",
         }
     );
     setting_row(p, "settings", Setting::Preferences, &value)
+}
+
+pub(super) fn night_mode(s: &State, p: Paint) -> El {
+    let voice = android_voice(s);
+    let detail = if voice {
+        "Dim the app and mute chimes, alerts and spoken replies."
+    } else {
+        "Dim the app and silence alerts. Feel a tap when you log on supported devices."
+    };
+    switch_row(
+        p,
+        "night-mode-preference",
+        voice.then_some("sleep"),
+        "Night mode",
+        Some(detail),
+        s.journal.prefs.night_mode,
+    )
+    .on_press(State::toggle_night_mode)
 }
 
 pub(super) fn volume(s: &State, p: Paint, station: bool) -> El {
@@ -80,21 +104,23 @@ pub(super) fn page(s: &State, p: Paint) -> El {
                 .on_press(move |s: &mut State| s.measurement_unit(imperial)),
         );
     }
+    let (sound_detail, theme_detail) = if prefs.night_mode {
+        (
+            "Chimes are muted in night mode.",
+            "Used when night mode is off.",
+        )
+    } else {
+        (
+            "Play a soft chime when you log.",
+            "Auto follows your device and dims the screen from 8 pm to 7 am.",
+        )
+    };
     col()
         .w_full()
         .gap(8.)
+        .children((!android_voice(s)).then(|| night_mode(s, p)))
         .child(volume(s, p, false))
         .child(preference(p, "Height & weight unit", None, units))
-        .child(preference(
-            p,
-            "Sounds",
-            Some("A soft chime when you log, on phones that can’t vibrate."),
-            sounds,
-        ))
-        .child(preference(
-            p,
-            "Appearance",
-            Some("Auto follows your device and dims the screen from 8 pm to 7 am."),
-            theme,
-        ))
+        .child(preference(p, "Sounds", Some(sound_detail), sounds))
+        .child(preference(p, "Appearance", Some(theme_detail), theme))
 }

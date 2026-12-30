@@ -37,6 +37,7 @@ fn empty_day() -> State {
 
 fn entry(s: &State, started: Instant, ended: Option<Instant>, details: Details) -> Event {
     Event {
+        paused: false,
         version: Some(1),
         logged_by_id: None,
         created_at: None,

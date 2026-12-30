@@ -4,28 +4,29 @@
     {
       "type": "object",
       "properties": {
-        "api_url": {
+        "apiUrl": {
           "type": "string",
           "format": "uri",
           "description": "Bubsie GraphQL API URL"
         },
-        "port": {
-          "default": 8262,
-          "description": "HTTP server port",
-          "type": "number"
-        },
         "mode": {
           "type": "string",
-          "const": "stdio",
-          "description": "Transport mode"
+          "const": "stdio"
+        },
+        "port": {
+          "default": 8262,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         },
         "token": {
           "type": "string",
-          "description": "JWT token (required for stdio mode)"
+          "minLength": 1,
+          "description": "Local Bubsie access token"
         }
       },
       "required": [
-        "api_url",
+        "apiUrl",
         "mode",
         "token"
       ]
@@ -33,29 +34,40 @@
     {
       "type": "object",
       "properties": {
-        "api_url": {
+        "allowedOrigins": {
+          "default": [],
+          "description": "Additional browser origins allowed to call /mcp",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "apiUrl": {
           "type": "string",
           "format": "uri",
-          "description": "Bubsie GraphQL API URL"
-        },
-        "port": {
-          "default": 8262,
-          "description": "HTTP server port",
-          "type": "number"
+          "description": "Trusted Bubsie GraphQL API URL"
         },
         "mode": {
           "type": "string",
-          "const": "http",
-          "description": "Transport mode"
+          "const": "http"
         },
-        "token": {
-          "description": "JWT token (optional for HTTP mode)",
-          "type": "string"
+        "origin": {
+          "type": "string",
+          "format": "uri",
+          "description": "Public origin of this MCP server"
+        },
+        "port": {
+          "default": 8262,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         }
       },
       "required": [
-        "api_url",
-        "mode"
+        "apiUrl",
+        "mode",
+        "origin"
       ]
     }
   ]

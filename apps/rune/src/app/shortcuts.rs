@@ -1,15 +1,48 @@
-use super::{Details, Event, Id, Kind, Side, State};
+use super::{Details, Event, Id, Kind, Side, State, TimerGap};
 use crate::assistant::{Data, Feed, Log, Query, Timer};
 
-// Missing server timers in a restored journal are not evidence that they ended.
-#[derive(PartialEq, Eq)]
-pub(super) enum TimerGap {
-    Unconfirmed,
-    Denied,
-}
+#[cfg(any(test, target_os = "ios"))]
+pub(super) mod background;
 
 const RECONNECT: &str = "Reconnect to Bubsie to check for timers.";
 const DENIED: &str = "Open Bubsie to check access to this baby.";
+const STALE: &str = "Check the latest logs in Bubsie and try again.";
+
+#[derive(PartialEq)]
+enum QuickCare {
+    TimerActive,
+    JustLogged,
+    Ready { kind: Kind, latest: Option<Id> },
+}
+
+impl QuickCare {
+    fn capture(s: &State, command: &str) -> Option<Self> {
+        let kind = Kind::HOME.into_iter().find(|k| k.key() == command)?;
+        let events = s.events();
+        if kind != Kind::Diaper && s.timer(&events, kind).is_some() {
+            return Some(Self::TimerActive);
+        }
+        if s.just_ended(&events, kind) {
+            return Some(Self::JustLogged);
+        }
+        let latest = events.iter().find(|e| e.kind() == kind).map(|e| e.id);
+        Some(Self::Ready { kind, latest })
+    }
+
+    fn run(&self, s: &mut State, offline: bool) -> String {
+        match self {
+            Self::TimerActive if offline || s.selected_timer_gap().is_some() => RECONNECT.into(),
+            Self::TimerActive => "Finish the current timer first.".into(),
+            Self::JustLogged => "Check the entry just logged in Bubsie.".into(),
+            Self::Ready { kind, .. } => match kind {
+                Kind::Sleep => s.run_shortcut("sleep", "", offline),
+                Kind::Diaper => s.run_shortcut("diaper", "wet", offline),
+                Kind::Feed => s.run_shortcut("quickCare", "feed", offline),
+                _ => STALE.into(),
+            },
+        }
+    }
+}
 
 fn breast(event: &Event) -> Option<Side> {
     match event.details {
@@ -21,12 +54,17 @@ fn breast(event: &Event) -> Option<Side> {
     }
 }
 
-fn answer(state: &State, question: &str, zone: &str, offline: bool) -> String {
+fn answer(
+    state: &State,
+    question: &str,
+    zone: &str,
+    offline: bool,
+) -> Result<String, &'static str> {
     let Some(profile) = &state.journal.profile else {
-        return "Open Bubsie and select a baby.".into();
+        return Err("Open Bubsie and select a baby.");
     };
     let Ok(zone) = zone.parse() else {
-        return "Bubsie couldn’t read your time zone.".into();
+        return Err("Bubsie couldn’t read your time zone.");
     };
     let incomplete = question == "elapsed" && (offline || state.selected_timer_gap().is_some());
     let mut entries = state.events();
@@ -48,11 +86,12 @@ fn answer(state: &State, question: &str, zone: &str, offline: bool) -> String {
         "lastSide" => Query::LastSide,
         "diapers" => Query::DiapersToday,
         "missed" => Query::SinceLastEntry,
+        "overnight" => Query::Overnight,
         "elapsed" => {
             let mut active = Vec::new();
             for kind in [Timer::Feed, Timer::Sleep, Timer::Pump] {
                 let Ok(answer) = ask(Query::Timer { kind }) else {
-                    return unavailable.into();
+                    return Err(unavailable);
                 };
                 if matches!(answer.data, Data::Timer { .. }) {
                     active.push(answer.spoken);
@@ -61,15 +100,17 @@ fn answer(state: &State, question: &str, zone: &str, offline: bool) -> String {
             if incomplete {
                 active.push(RECONNECT.into());
             }
-            return if active.is_empty() {
+            return Ok(if active.is_empty() {
                 "No timers running.".into()
             } else {
                 active.join(" ")
-            };
+            });
         }
-        _ => return "Unknown action.".into(),
+        _ => return Err("Unknown action."),
     };
-    ask(query).map_or_else(|_| unavailable.into(), |answer| answer.spoken)
+    ask(query)
+        .map(|answer| answer.spoken)
+        .map_err(|_| unavailable)
 }
 
 impl State {
@@ -77,7 +118,7 @@ impl State {
         self.timer_gaps.get(&self.journal.selected?)
     }
 
-    fn local_timer(&self, event: &Event) -> bool {
+    pub(super) fn local_timer(&self, event: &Event) -> bool {
         !self.journal.blocked(event.id)
             && self
                 .journal
@@ -121,24 +162,25 @@ impl State {
     }
 
     fn control_timer(&mut self, action: &str, value: &str, offline: bool) -> String {
-        let id = value.parse::<Id>().ok();
-        let timer = self
-            .care_timers()
-            .into_iter()
-            .map(|(_, event)| event)
-            .find(|event| {
-                if action == "stop" || !value.is_empty() {
-                    Some(event.id) == id
-                } else {
-                    Some(event.baby_id) == self.journal.selected
-                        && event.kind()
-                            == if action == "finishSleep" {
-                                Kind::Sleep
-                            } else {
-                                Kind::Feed
-                            }
-                }
-            });
+        let timer = if action == "stop" || !value.is_empty() {
+            let id = value.parse::<Id>().ok();
+            self.care_timers()
+                .into_iter()
+                .map(|(_, event)| event)
+                .find(|event| Some(event.id) == id)
+        } else if self.selected_timer_gap() == Some(&TimerGap::Denied) {
+            None
+        } else if matches!(action, "finishSleep" | "finishFeed" | "finishPump") {
+            let kind = match action {
+                "finishFeed" => Kind::Feed,
+                "finishPump" => Kind::Pump,
+                _ => Kind::Sleep,
+            };
+            self.timer(&self.events(), kind)
+        } else {
+            self.timer(&self.events(), Kind::Feed)
+                .filter(Event::running)
+        };
         let Some(timer) = timer else {
             return match self.selected_timer_gap() {
                 Some(TimerGap::Denied) => DENIED,
@@ -172,25 +214,9 @@ impl State {
             Some(Side::Right) => Side::Left,
             _ => return "Start a left or right breastfeed first.".into(),
         };
-        let baby_id = timer.baby_id;
-        self.queue_stop(timer);
-        self.journal.queue(
-            crate::journal::Change::Create(Event {
-                version: None,
-                logged_by_id: self.journal.profile.as_ref().map(|profile| profile.me.id),
-                created_at: Some(self.now),
-                id: Id::new_v4(),
-                baby_id,
-                started_at: self.now,
-                ended_at: None,
-                details: Details::Feed {
-                    feed: Feed::Breast { side: Some(side) },
-                    notes: None,
-                },
-            }),
-            self.now,
-        );
-        self.persist();
+        if !self.change_timer(timer, super::TimerAction::Switch) {
+            return "That timer is no longer available.".into();
+        }
         format!("Switched to {}.", side.label())
     }
 
@@ -200,6 +226,10 @@ impl State {
 
     fn run_shortcut(&mut self, action: &str, value: &str, offline: bool) -> String {
         if action == "widget" {
+            #[cfg(any(test, target_os = "ios"))]
+            if value.split('/').nth(1) == Some("home") {
+                return self.run_home_action(value, offline);
+            }
             if offline && self.controls()["sleep"]["create"].as_str() == Some(value) {
                 return RECONNECT.into();
             }
@@ -244,6 +274,16 @@ impl State {
         if action == "stop" || (action == "switch" && !value.is_empty()) {
             return self.control_timer(action, value, offline);
         }
+        self.selected_shortcut(action, value, offline, None)
+    }
+
+    fn selected_shortcut(
+        &mut self,
+        action: &str,
+        value: &str,
+        offline: bool,
+        reject_repeats_since: Option<crate::model::Instant>,
+    ) -> String {
         let Some(baby_id) = self.journal.selected.filter(|_| self.ready()) else {
             return "Open Bubsie and select a baby with recent logs.".into();
         };
@@ -251,7 +291,10 @@ impl State {
             return DENIED.into();
         }
         let details = match action {
-            "finishSleep" | "switch" => return self.control_timer(action, "", offline),
+            "finishSleep" | "finishFeed" | "finishPump" | "switch" => {
+                return self.control_timer(action, "", offline);
+            }
+            "quickCare" if value == "feed" => super::controls::breastfeed(self.events()),
             "sleep" => Details::Sleep {
                 location: None,
                 quality: None,
@@ -298,14 +341,26 @@ impl State {
                     notes: None,
                 }
             }
-            _ => return answer(self, action, value, offline),
+            _ => return answer(self, action, value, offline).unwrap_or_else(String::from),
         };
         let kind = details.kind();
         let instant = matches!(action, "milk" | "bottle" | "diaper");
+        if instant
+            && let Some(since) = reject_repeats_since
+            && self.events().iter().any(|event| {
+                event.details == details
+                    && event.logged_by_id == self.owner.as_ref().map(|owner| owner.user)
+                    && event.started_at >= since
+                    && event.effective_end() == Some(event.started_at)
+            })
+        {
+            return "Check the recent entry in Bubsie before repeating this action.".into();
+        }
         if !instant && (offline || self.selected_timer_gap().is_some()) {
             return RECONNECT.into();
         }
         if self.log(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,
@@ -336,7 +391,11 @@ pub(super) mod bridge {
     };
     type Callback = extern "C" fn(u64, *const c_char);
     static CALLBACK: OnceLock<Callback> = OnceLock::new();
-    static WAKE: OnceLock<rune::Waker> = OnceLock::new();
+    pub(super) static WAKE: OnceLock<rune::Waker> = OnceLock::new();
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(in crate::app) mod history;
+    mod voice;
+
     #[derive(PartialEq)]
     enum ProfileRead {
         Pending,
@@ -350,6 +409,7 @@ pub(super) mod bridge {
         scope: String,
         household: Id,
         target: Id,
+        control: Option<QuickCare>,
     }
 
     struct Command {
@@ -362,11 +422,12 @@ pub(super) mod bridge {
         selected: Option<Id>,
         binding: Option<Binding>,
         profile: ProfileRead,
+        voice: Option<voice::Request>,
         #[cfg(test)]
         thread: std::thread::ThreadId,
     }
     static REQUESTS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
-    static REPLIES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+    static REPLIES: Mutex<Vec<(Command, String)>> = Mutex::new(Vec::new());
     const EMPTY: &str = r#"{"edited":[],"kinds":[],"preserve":[],"timers":[]}"#;
     static LAST: Mutex<(u64, String)> = Mutex::new((0, String::new()));
     #[unsafe(no_mangle)]
@@ -381,11 +442,40 @@ pub(super) mod bridge {
             wake();
         }
     }
+    #[cfg(target_os = "ios")]
+    #[unsafe(no_mangle)]
+    extern "C" fn bubsie_reminders_allowed(allowed: bool) {
+        crate::platform::set_reminders_allowed(allowed);
+        if let Some(wake) = WAKE.get() {
+            wake();
+        }
+    }
     #[unsafe(no_mangle)]
     unsafe extern "C" fn bubsie_action(id: u64, action: *const c_char, value: *const c_char) {
+        unsafe { enqueue(id, action, value, None) }
+    }
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn bubsie_voice(
+        id: u64,
+        action: *const c_char,
+        value: *const c_char,
+        allowed: extern "C" fn(u64) -> bool,
+    ) {
+        unsafe { enqueue(id, action, value, Some(voice::Request::new(allowed))) }
+    }
+
+    unsafe fn enqueue(
+        id: u64,
+        action: *const c_char,
+        value: *const c_char,
+        voice: Option<voice::Request>,
+    ) {
         // Swift lends both null-terminated strings for the duration of this call.
         let copy = |p| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
-        let action = copy(action);
+        push(id, copy(action), copy(value), voice);
+    }
+
+    fn push(id: u64, action: String, value: String, voice: Option<voice::Request>) {
         let (scope, action) = match action.split_once('/') {
             Some((scope, action)) => (Some(scope.to_owned()), action.to_owned()),
             None => (None, action),
@@ -394,12 +484,13 @@ pub(super) mod bridge {
             id,
             scope,
             action,
-            value: copy(value),
+            value,
             queued: std::time::Instant::now(),
             refresh_started: false,
             selected: None,
             binding: None,
             profile: ProfileRead::Pending,
+            voice,
             #[cfg(test)]
             thread: std::thread::current().id(),
         });
@@ -407,45 +498,61 @@ pub(super) mod bridge {
             wake();
         }
     }
-    #[unsafe(no_mangle)]
-    extern "C" fn bubsie_cancel(id: u64) {
-        REQUESTS.lock().unwrap().retain(|command| command.id != id);
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(crate) fn submit_android(
+        id: u64,
+        action: String,
+        value: String,
+        guard: String,
+        allowed: extern "C" fn(u64) -> bool,
+    ) {
+        #[cfg(all(target_os = "android", feature = "android-voice"))]
+        let _ = CALLBACK.set(crate::platform::voice_reply);
+        let mut request = voice::Request::new(allowed);
+        request.android_guard = Some(guard);
+        push(id, action, value, Some(request));
     }
-    #[cfg(target_os = "ios")]
-    pub fn attach(wake: rune::Waker) {
-        let _ = WAKE.set(wake);
+
+    #[unsafe(no_mangle)]
+    pub(crate) extern "C" fn bubsie_cancel(id: u64) {
+        REQUESTS.lock().unwrap().retain(|command| command.id != id);
+        REPLIES
+            .lock()
+            .unwrap()
+            .retain(|(command, _)| command.id != id);
+    }
+
+    fn reject_commands(send: Callback, message: &CStr) {
+        let commands = std::mem::take(&mut *REQUESTS.lock().unwrap());
+        let replies = std::mem::take(&mut *REPLIES.lock().unwrap());
+        for command in commands
+            .into_iter()
+            .chain(replies.into_iter().map(|r| r.0))
+            .filter(|c| c.id != 0)
+        {
+            send(command.id, message.as_ptr());
+        }
     }
     #[cfg(all(target_os = "ios", not(test)))]
     pub fn membership_changed(s: &State) {
-        let Some(send) = CALLBACK.get() else { return };
-        let commands = std::mem::take(&mut *REQUESTS.lock().unwrap());
-        let replies = std::mem::take(&mut *REPLIES.lock().unwrap());
-        for id in commands
-            .into_iter()
-            .map(|c| c.id)
-            .chain(replies.into_iter().map(|r| r.0))
-        {
-            send(
-                id,
-                c"Family profiles changed. Check Bubsie and try again.".as_ptr(),
-            );
-        }
+        let Some(&send) = CALLBACK.get() else { return };
+        reject_commands(
+            send,
+            c"Family profiles changed. Check Bubsie before trying again.",
+        );
         let snapshot = activity_snapshot(s);
         *LAST.lock().unwrap() = (s.revision, snapshot.clone());
         send(0, CString::new(snapshot).unwrap().as_ptr());
     }
     pub fn reject_pending() {
-        if let Some(send) = CALLBACK.get() {
+        if let Some(&send) = CALLBACK.get() {
             let mut last = LAST.lock().unwrap();
             if last.1 != EMPTY {
                 last.1 = EMPTY.into();
                 send(0, CString::new(EMPTY).unwrap().as_ptr());
             }
             drop(last);
-            let pending = std::mem::take(&mut *REQUESTS.lock().unwrap());
-            for command in pending.into_iter().filter(|c| c.id != 0) {
-                send(command.id, c"Open Bubsie and retry startup first.".as_ptr());
-            }
+            reject_commands(send, c"Open Bubsie and retry startup first.");
         }
     }
     #[cfg(test)]
@@ -474,6 +581,18 @@ pub(super) mod bridge {
         let action = CString::new(action).unwrap();
         let value = CString::new(value).unwrap();
         unsafe { bubsie_action(id, action.as_ptr(), value.as_ptr()) };
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn submit_voice(
+        id: u64,
+        action: &str,
+        value: &str,
+        allowed: extern "C" fn(u64) -> bool,
+    ) {
+        let action = CString::new(action).unwrap();
+        let value = CString::new(value).unwrap();
+        unsafe { bubsie_voice(id, action.as_ptr(), value.as_ptr(), allowed) };
     }
 
     #[cfg(test)]
@@ -615,7 +734,7 @@ pub(super) mod bridge {
 
     // Restoring recent logs delays control actions, but Swift still needs the
     // current identity to scope an intent arriving during that read.
-    fn verified_scope(s: &State) -> Option<String> {
+    pub(in crate::app) fn verified_scope(s: &State) -> Option<String> {
         let selected = s.journal.selected?;
         let owner = s.owner.as_ref()?;
         let profile = s.journal.profile.as_ref()?;
@@ -651,6 +770,22 @@ pub(super) mod bridge {
                 || self.selected.is_none()
             {
                 return "Check the selected child in Bubsie and try again.".into();
+            }
+            if let Some(voice) = &self.voice {
+                return voice.execute(self, s);
+            }
+            if self.action == "quickCare" {
+                if self.profile == ProfileRead::Rejected {
+                    return DENIED.into();
+                }
+                let Some(control) = self.binding.as_ref().and_then(|b| b.control.as_ref()) else {
+                    return "Open Bubsie and check the selected baby before using this control."
+                        .into();
+                };
+                if self.binding != self.binding(s) {
+                    return STALE.into();
+                }
+                return control.run(s, self.profile == ProfileRead::Unavailable);
             }
             if self.profile == ProfileRead::Confirmed {
                 return s.shortcut(&self.action, &self.value);
@@ -690,10 +825,16 @@ pub(super) mod bridge {
             if profile.archived_babies.iter().any(|b| b.id == target) {
                 return None;
             }
+            let control = if self.action == "quickCare" {
+                Some(QuickCare::capture(s, &self.value)?)
+            } else {
+                None
+            };
             Some(Binding {
                 scope,
                 household: profile.my_household.as_ref()?.id,
                 target,
+                control,
             })
         }
     }
@@ -724,11 +865,15 @@ pub(super) mod bridge {
                     ProfileRead::Rejected
                 };
             }),
-            Request::Recent(id) if !error.is_outage() => update_reads(|command| {
+            Request::Recent(id) => update_reads(|command| {
                 if command.selected == Some(*id)
                     || command.binding.as_ref().is_some_and(|b| b.target == *id)
                 {
-                    command.profile = ProfileRead::Rejected;
+                    if !error.is_outage() {
+                        command.profile = ProfileRead::Rejected;
+                    } else if let Some(voice) = &mut command.voice {
+                        voice.recent_unavailable = true;
+                    }
                 }
             }),
             _ => {}
@@ -754,14 +899,39 @@ pub(super) mod bridge {
                 if !command.refresh_started && s.owner.is_some() {
                     command.selected = s.journal.selected;
                     command.binding = command.binding(s);
+                    if let Some(voice) = &mut command.voice {
+                        voice.bind(s, &command.action);
+                    }
                     command.refresh_started = true;
                     s.refresh();
                 }
-                !timer_reads_pending(s)
+                if timer_reads_pending(s) {
+                    return false;
+                }
+                #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+                if command.action == "lookup" && history::waiting(command, s) {
+                    return false;
+                }
+                true
             })
             .collect()
     }
 
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(in crate::app) fn recent_received(id: Id) {
+        update_reads(|command| {
+            if command.selected == Some(id)
+                && let Some(voice) = &mut command.voice
+            {
+                voice.recent_confirmed = true;
+            }
+        });
+    }
+
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    pub(in crate::app) use voice::android_snapshot;
+
+    #[cfg(any(test, target_os = "ios"))]
     pub(in crate::app) fn activity_snapshot(s: &State) -> String {
         let mut timers = vec![];
         let mut preserve = vec![];
@@ -810,11 +980,13 @@ pub(super) mod bridge {
         };
         let kinds: Vec<_> = s.journal.prefs.timers.iter().map(|k| k.label()).collect();
         json!({"timers":timers, "preserve":preserve, "edited":edited, "kinds":kinds,
+               "home":s.ios_home(),
+               "reminders":s.reminder_snapshot(),
                "replayPending":s.replay_pending(),
                "commands":{"scope":scope, "sleep":controls["sleep"]["create"], "diaper":controls["diaper"]["create"]}}).to_string()
     }
 
-    pub fn poll(s: &mut State, changed: bool) -> bool {
+    pub fn poll(s: &mut State, _changed: bool) -> bool {
         let Some(send) = CALLBACK.get() else {
             return false;
         };
@@ -827,6 +999,7 @@ pub(super) mod bridge {
         }
         let requests = take_ready(s);
         let handled = !requests.is_empty();
+        #[cfg(any(test, target_os = "ios"))]
         let replay = requests.iter().any(|request| request.id == 0);
         for command in requests {
             let Command {
@@ -848,24 +1021,31 @@ pub(super) mod bridge {
             let revision = s.revision;
             let result = command.execute(s);
             if s.revision == revision {
+                if action == "quickCare" && s.toast.as_ref().is_none_or(|t| t.undo.is_none()) {
+                    s.toast(&result, None);
+                }
                 send(id, CString::new(result).unwrap().as_ptr());
             } else {
-                REPLIES.lock().unwrap().push((id, result));
+                REPLIES.lock().unwrap().push((command, result));
             }
         }
         if !s.saving {
-            for (id, result) in REPLIES.lock().unwrap().drain(..) {
+            for (command, result) in std::mem::take(&mut *REPLIES.lock().unwrap()) {
                 let message = CString::new(if s.unsaved {
                     "Couldn’t save. Check Bubsie.".into()
+                } else if command.voice.is_some() && command.binding != command.binding(s) {
+                    "The selection changed. Check Bubsie before trying again.".into()
                 } else {
                     result
                 })
                 .unwrap();
-                send(id, message.as_ptr());
+                send(command.id, message.as_ptr());
             }
         }
+        #[cfg(any(test, target_os = "ios"))]
         let mut last = LAST.lock().unwrap();
-        if !s.saving && (changed || handled || last.0 != s.revision || last.1.is_empty()) {
+        #[cfg(any(test, target_os = "ios"))]
+        if !s.saving && (_changed || handled || last.0 != s.revision || last.1.is_empty()) {
             let snapshot = activity_snapshot(s);
             last.0 = s.revision;
             if replay || last.1 != snapshot {

@@ -25,6 +25,7 @@ pub fn page(s: &State, p: Paint, screen: Page) -> El {
             Setting::Account => account::page(s, p),
             Setting::Family => family::page(s, p),
             Setting::Preferences => preferences::page(s, p),
+            Setting::Reminders => os::reminders::page(s, p),
             Setting::Stations => stations::page(p),
             Setting::About => about::page(s, p),
             Setting::TimerNotifications => os::android::timer_notifications(s, p),
@@ -43,7 +44,11 @@ fn hub(s: &State, p: Paint) -> El {
     let Some(profile) = &s.journal.profile else {
         return p.help("Loading profile…");
     };
-    let mut device = vec![preferences::nav(s, p)];
+    let mut device = Vec::new();
+    if super::android_voice(s) {
+        device.push(preferences::night_mode(s, p));
+    }
+    device.push(preferences::nav(s, p));
     device.extend(os::rows(s, p));
     device.push(stations::nav(p));
     stack()

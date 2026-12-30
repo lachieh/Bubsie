@@ -14,6 +14,7 @@ fn date(raw: &str) -> Day {
 
 fn event(start: Instant, minutes: i64, kind: Kind) -> Event {
     Event {
+        paused: false,
         version: None,
         logged_by_id: None,
         created_at: None,

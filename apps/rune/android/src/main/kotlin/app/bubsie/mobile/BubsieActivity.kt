@@ -26,7 +26,45 @@ import androidx.credentials.pendingGetCredentialRequest
 import dev.rune.RuneActivity
 import java.util.concurrent.Executor
 
+internal interface VoiceHost {
+    fun show(activity: BubsieActivity)
+    fun nanoSettings(activity: BubsieActivity): Dialog
+    fun pause(activity: BubsieActivity, stopped: Boolean)
+    fun microphoneResult(activity: BubsieActivity, granted: Boolean)
+    fun update(snapshot: org.json.JSONObject?, on: Boolean)
+    fun locked()
+}
+
 class BubsieActivity : RuneActivity() {
+    private val voice get() = application as? VoiceHost
+    private var modelDialog: Dialog? = null
+
+    @Suppress("unused")
+    fun openNanoSettings() = runOnUiThread {
+        if (isFinishing || isDestroyed || modelDialog?.isShowing == true) return@runOnUiThread
+        modelDialog = voice?.nanoSettings(this)?.also { dialog ->
+            dialog.setOnDismissListener { if (modelDialog === dialog) modelDialog = null }
+            dialog.show()
+        }
+    }
+
+    @Suppress("unused")
+    fun openAsk() = runOnUiThread {
+        if (!isFinishing && !isDestroyed) voice?.show(this)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == MICROPHONE) {
+            voice?.microphoneResult(this, grantResults.singleOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        } else {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+    }
+
+    companion object {
+        const val MICROPHONE = 72
+    }
+
     private external fun bindActivity()
     private external fun finishPicker(id: Long, value: String?)
     private external fun finishPasskey(id: Long, response: String?, error: String? = null)
@@ -61,12 +99,20 @@ class BubsieActivity : RuneActivity() {
     }
 
     override fun onPause() {
+        voice?.pause(this, false)
         Controls.setResumed(this, false)
         super.onPause()
     }
 
+    override fun onStop() {
+        voice?.pause(this, true)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         picker?.dismiss()
+        modelDialog?.dismiss()
+        voice?.pause(this, true)
         pending?.cancel()
         suggestion?.let {
             clearSuggestion(it)

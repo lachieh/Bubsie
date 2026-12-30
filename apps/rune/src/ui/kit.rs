@@ -45,8 +45,12 @@ pub struct Paint {
 }
 
 impl Paint {
-    pub fn new(dark: bool, width: f32, scale: f32, locale: Option<&str>) -> Self {
-        let colors = Palette::for_theme(dark);
+    pub fn new(dark: bool, night: bool, width: f32, scale: f32, locale: Option<&str>) -> Self {
+        let colors = if night {
+            Palette::night()
+        } else {
+            Palette::for_theme(dark)
+        };
         Self {
             width,
             short_date: match locale.unwrap_or("en-US").split(['-', '_']).nth(1) {
@@ -68,7 +72,11 @@ impl Paint {
             weak: colors.get("neutral-400"),
             accent: colors.get("primary-ink"),
             primary_fill: colors.get("primary-500"),
-            on_accent: Color::srgb(0xffffff),
+            on_accent: if night {
+                colors.get("neutral-950")
+            } else {
+                Color::WHITE
+            },
             danger: colors.get("danger-500"),
         }
     }
@@ -452,6 +460,16 @@ pub(super) static ICON_PATHS: LazyLock<HashMap<String, String>> = LazyLock::new(
             "M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281zM15 12a3 3 0 11-6 0 3 3 0 016 0z",
         ),
         ("plus", "M5 12h14M12 5v14"),
+        ("minus", "M5 12h14"),
+        #[cfg(feature = "android-voice")]
+        (
+            "microphone",
+            "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6",
+        ),
+        (
+            "sun",
+            "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0Z",
+        ),
         ("back", "M15 5l-7 7 7 7"),
         ("next", "M9 5l7 7-7 7"),
         ("down", "M19 9l-7 7-7-7"),

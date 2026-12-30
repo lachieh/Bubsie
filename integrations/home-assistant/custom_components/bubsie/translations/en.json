@@ -1,0 +1,94 @@
+{
+  "title": "Bubsie",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Bubsie",
+        "description": "Enter the web address where you open Bubsie. Home Assistant will show baby names and care times and may record them in history. Only connect a trusted server.",
+        "data": { "server": "Bubsie web address" }
+      },
+      "pair": {
+        "title": "Approve this station",
+        "description": "Sign in on {server} and [approve Home Assistant]({url}). Check the code **{code}** and then submit here. Keep the link and code private. The code expires after 15 minutes."
+      },
+      "reauth_confirm": {
+        "title": "Pair Bubsie again",
+        "description": "Request a new pairing code on {server}. Approve it with the account you used before."
+      }
+    },
+    "error": {
+      "invalid_server": "Enter an HTTP or HTTPS origin without a path, credentials or query.",
+      "cannot_connect": "Check that Home Assistant can reach both the web and API addresses.",
+      "pending": "No approval yet. Open the link and approve this station, then submit again."
+    },
+    "abort": {
+      "already_configured": "This Bubsie server is already paired.",
+      "expired": "This code expired, was used or was redirected. Start again with the correct server.",
+      "wrong_account": "Pair again with the original Bubsie account."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Care actions",
+        "description": "Allow Home Assistant administrators and automations to change the shared care log for all active babies on this server. Only expose scripts to trusted voice assistants.",
+        "data": { "allow_writes": "Allow care actions" }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "sleep": { "name": "Sleep timer" },
+      "feed": { "name": "Feed timer" },
+      "pump": { "name": "Pump timer" }
+    },
+    "sensor": {
+      "sleep": { "name": "Last sleep start" },
+      "feed": { "name": "Last feed" },
+      "pump": { "name": "Last pump start" },
+      "diaper": { "name": "Last diaper" }
+    }
+  },
+  "services": {
+    "log_diaper": {
+      "name": "Log a diaper",
+      "description": "Record a diaper change now.",
+      "fields": {
+        "baby": { "name": "Baby" },
+        "contents": { "name": "Contents" },
+        "request_id": {
+          "name": "Request ID",
+          "description": "Reuse the same ID only for retries of this action."
+        }
+      }
+    },
+    "start_timer": {
+      "name": "Start a timer",
+      "description": "Start a new sleep, feed or pump timer.",
+      "fields": {
+        "baby": { "name": "Baby" },
+        "timer": { "name": "Timer" },
+        "side": {
+          "name": "Side",
+          "description": "Only for nursing or pumping. Pumping defaults to both sides."
+        },
+        "request_id": {
+          "name": "Request ID",
+          "description": "Reuse the same ID only for retries of this action."
+        }
+      }
+    },
+    "finish_timer": {
+      "name": "Finish a timer",
+      "description": "Finish one running timer without changing its details.",
+      "fields": {
+        "baby": { "name": "Baby" },
+        "timer": { "name": "Timer" },
+        "request_id": {
+          "name": "Request ID",
+          "description": "Reuse the same ID only for retries of this action."
+        }
+      }
+    }
+  }
+}

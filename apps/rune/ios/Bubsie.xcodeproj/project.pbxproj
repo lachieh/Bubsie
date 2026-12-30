@@ -4,12 +4,29 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+		B0B51E010000000000000000 /* HomeSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HomeSnapshot.swift"; sourceTree = "<group>"; };
+		B0B51E01000000000000000A /* HomeSnapshot.swift */ = {isa = PBXBuildFile; fileRef = B0B51E010000000000000000; };
+		B0B51E010000000000000014 /* HomeSnapshot.swift */ = {isa = PBXBuildFile; fileRef = B0B51E010000000000000000; };
+		B0B51E010000000000000001 /* HomeAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HomeAction.swift"; sourceTree = "<group>"; };
+		B0B51E01000000000000000B /* HomeAction.swift */ = {isa = PBXBuildFile; fileRef = B0B51E010000000000000001; };
+		B0B51E010000000000000015 /* HomeAction.swift */ = {isa = PBXBuildFile; fileRef = B0B51E010000000000000001; };
+		B0B51E010000000000000002 /* HomeWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HomeWidgets.swift"; sourceTree = "<group>"; };
+		B0B51E01000000000000000C /* HomeWidgets.swift */ = {isa = PBXBuildFile; fileRef = B0B51E010000000000000002; };
+		B0B51E010000000000000003 /* HomeArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HomeArtwork.swift"; sourceTree = "<group>"; };
+		B0B51E01000000000000000D /* HomeArtwork.swift */ = {isa = PBXBuildFile; fileRef = B0B51E010000000000000003; };
+		B0B51E010000000000000004 /* InstrumentSerif-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../web/public/fonts/InstrumentSerif-Regular.ttf"; sourceTree = "<group>"; };
+		B0B51E01000000000000000E /* InstrumentSerif-Regular.ttf */ = {isa = PBXBuildFile; fileRef = B0B51E010000000000000004; };
+		B0B51E010000000000000005 /* PlusJakartaSans.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../web/public/fonts/PlusJakartaSans.ttf"; sourceTree = "<group>"; };
+		B0B51E01000000000000000F /* PlusJakartaSans.ttf */ = {isa = PBXBuildFile; fileRef = B0B51E010000000000000005; };
+		B0B51E01000000000000001E = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B0B51E01000000000000000E, B0B51E01000000000000000F, ); runOnlyForDeploymentPostprocessing = 0; };
 		B0B51E000000000000000000 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timer.swift; sourceTree = "<group>"; };
 		B0B51E000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widget.swift; sourceTree = "<group>"; };
 		B0B51E000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Actions.swift; sourceTree = "<group>"; };
 		B0B51E000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Activities.swift; sourceTree = "<group>"; };
 		B0B51E000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateTimePicker.swift; sourceTree = "<group>"; };
 		B0B51E00000000000000000F = {isa = PBXBuildFile; fileRef = B0B51E000000000000000006; };
+		B0B51E020000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reminders.swift; sourceTree = "<group>"; };
+		B0B51E020000000000000002 = {isa = PBXBuildFile; fileRef = B0B51E020000000000000001; };
 		B0B51E000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bridge.h; sourceTree = "<group>"; };
 		B0B51E000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Widget.plist; sourceTree = "<group>"; };
 		B0B51E00000000000000000A = {isa = PBXBuildFile; fileRef = B0B51E000000000000000000; };
@@ -20,9 +37,9 @@
 		B0B51E000000000000000014 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = BubsieTimers.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B0B51E000000000000000015 = {isa = PBXBuildFile; fileRef = B0B51E000000000000000014; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B0B51E000000000000000016 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (B0B51E000000000000000015, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
-		B0B51E000000000000000017 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B0B51E00000000000000000A, B0B51E00000000000000000B, ); runOnlyForDeploymentPostprocessing = 0; };
+		B0B51E000000000000000017 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B0B51E00000000000000000A, B0B51E00000000000000000B, B0B51E01000000000000000A, B0B51E01000000000000000B, B0B51E01000000000000000C, B0B51E01000000000000000D, ); runOnlyForDeploymentPostprocessing = 0; };
 		B0B51E000000000000000018 = {isa = PBXTargetDependency; target = B0B51E000000000000000019; };
-		B0B51E000000000000000019 = {isa = PBXNativeTarget; buildConfigurationList = B0B51E00000000000000001A; buildPhases = (B0B51E000000000000000017, ); buildRules = (); dependencies = (); name = BubsieTimers; productName = BubsieTimers; productReference = B0B51E000000000000000014; productType = "com.apple.product-type.app-extension"; };
+		B0B51E000000000000000019 = {isa = PBXNativeTarget; buildConfigurationList = B0B51E00000000000000001A; buildPhases = (B0B51E000000000000000017, B0B51E01000000000000001E, ); buildRules = (); dependencies = (); name = BubsieTimers; productName = BubsieTimers; productReference = B0B51E000000000000000014; productType = "com.apple.product-type.app-extension"; };
 		B0B51E00000000000000001A = {isa = XCConfigurationList; buildConfigurations = (B0B51E00000000000000001B, B0B51E00000000000000001C, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		B0B51E00000000000000001B = {isa = XCBuildConfiguration; buildSettings = {
                 APPLICATION_EXTENSION_API_ONLY = YES;
@@ -81,11 +98,18 @@
 		51A10B030000000000000001 = {
 			isa = PBXGroup;
 			children = (
+				B0B51E010000000000000000 /* HomeSnapshot.swift */,
+				B0B51E010000000000000001 /* HomeAction.swift */,
+				B0B51E010000000000000002 /* HomeWidgets.swift */,
+				B0B51E010000000000000003 /* HomeArtwork.swift */,
+				B0B51E010000000000000004 /* InstrumentSerif-Regular.ttf */,
+				B0B51E010000000000000005 /* PlusJakartaSans.ttf */,
 				B0B51E000000000000000000 /* Timer.swift */,
 				B0B51E000000000000000001 /* Widget.swift */,
 				B0B51E000000000000000002 /* Actions.swift */,
 				B0B51E000000000000000003 /* Activities.swift */,
 				B0B51E000000000000000006 /* DateTimePicker.swift */,
+				B0B51E020000000000000001 /* Reminders.swift */,
 				B0B51E000000000000000004 /* Bridge.h */,
 				B0B51E000000000000000005 /* Widget.plist */,
 				51A10B010000000000000001 /* main.c */,
@@ -174,7 +198,7 @@
 		51A10B050000000000000002 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (51A10B020000000000000001 /* main.c in Sources */, B0B51E00000000000000000C, B0B51E00000000000000000D, B0B51E00000000000000000E, B0B51E00000000000000000F);
+			files = (51A10B020000000000000001 /* main.c in Sources */, B0B51E00000000000000000C, B0B51E00000000000000000D, B0B51E00000000000000000E, B0B51E00000000000000000F, B0B51E020000000000000002, B0B51E010000000000000014, B0B51E010000000000000015);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */

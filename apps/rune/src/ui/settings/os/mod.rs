@@ -9,6 +9,7 @@
 pub(super) mod android;
 mod browser;
 pub(super) mod ios;
+pub(super) mod reminders;
 mod timers;
 
 use rune::El;
@@ -16,11 +17,15 @@ use rune::El;
 use crate::{State, app::Page, platform::Os, ui::kit::Paint};
 
 pub(super) fn rows(s: &State, p: Paint) -> Vec<El> {
-    match s.os {
+    let mut rows = match s.os {
         Os::Android => android::rows(s, p),
         Os::Ios => ios::rows(s, p),
-        Os::Browser | Os::Desktop => vec![],
+        Os::Browser | Os::Desktop => return vec![],
+    };
+    if let Some(baby) = s.baby() {
+        rows.insert(0, reminders::nav(s, p, baby));
     }
+    rows
 }
 
 pub(super) fn sections(s: &State, p: Paint, page: Page) -> Vec<El> {

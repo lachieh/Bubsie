@@ -15,6 +15,20 @@ export default defineConfig({
       ),
     databaseUrl: z.string().describe("PostgreSQL connection string"),
     jwtSecret: z.string().min(16).describe("Secret key for signing JWTs"),
+    mcpOrigin: z
+      .url()
+      .refine((value) => {
+        if (!URL.canParse(value)) return false;
+        const url = new URL(value);
+        return (
+          value === url.origin &&
+          (url.protocol === "https:" ||
+            (url.protocol === "http:" &&
+              ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+        );
+      }, "Use an HTTPS origin without a trailing slash, or HTTP on loopback")
+      .optional()
+      .describe("Trusted MCP service origin for caregiver sign-in links"),
     port: z.number().default(4000).describe("HTTP server port"),
     rpName: z
       .string()

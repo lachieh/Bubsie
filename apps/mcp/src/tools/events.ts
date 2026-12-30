@@ -1,260 +1,258 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { gqlRequest } from "../graphql";
+import { defineTool } from "./tool.js";
 
-const LOG_EVENT = `
-  mutation LogEvent($babyId: String!, $type: EventType!, $startedAt: String, $endedAt: String, $feedMeta: FeedMetadataInput, $sleepMeta: SleepMetadataInput, $diaperMeta: DiaperMetadataInput, $noteMeta: NoteMetadataInput) {
-    logEvent(babyId: $babyId, type: $type, startedAt: $startedAt, endedAt: $endedAt, feedMeta: $feedMeta, sleepMeta: $sleepMeta, diaperMeta: $diaperMeta, noteMeta: $noteMeta) {
-      id type startedAt endedAt metadata loggedById
-    }
-  }
-`;
-
-const GET_RECENT_EVENTS = `
-  query RecentEvents($babyId: String!, $type: String, $limit: Int) {
-    recentEvents(babyId: $babyId, type: $type, limit: $limit) {
-      id type startedAt endedAt metadata loggedById
-    }
-  }
-`;
-
-const GET_LAST_EVENT = `
-  query LastEvent($babyId: String!, $type: String) {
-    lastEvent(babyId: $babyId, type: $type) {
-      id type startedAt endedAt metadata loggedById
-    }
-  }
-`;
-
-const UPDATE_EVENT = `
-  mutation UpdateEvent($id: String!, $startedAt: String, $endedAt: String, $feedMeta: FeedMetadataInput, $sleepMeta: SleepMetadataInput, $diaperMeta: DiaperMetadataInput, $noteMeta: NoteMetadataInput) {
-    updateEvent(id: $id, startedAt: $startedAt, endedAt: $endedAt, feedMeta: $feedMeta, sleepMeta: $sleepMeta, diaperMeta: $diaperMeta, noteMeta: $noteMeta) {
-      id type startedAt endedAt metadata
-    }
-  }
-`;
-
-const DELETE_EVENT = `
-  mutation DeleteEvent($id: String!) { deleteEvent(id: $id) }
-`;
-
-const buildMeta = (
-  type: string,
-  args: Record<string, unknown>
-): Record<string, unknown> => {
-  switch (type) {
-    case "feed": {
-      return {
-        ...(args.method ? { method: args.method } : {}),
-        ...(args.side ? { side: args.side } : {}),
-        ...(args.amountMl ? { amountMl: args.amountMl } : {}),
-        ...(args.foodDesc ? { foodDesc: args.foodDesc } : {}),
-      };
-    }
-    case "sleep": {
-      return {
-        ...(args.location ? { location: args.location } : {}),
-        ...(args.quality ? { quality: args.quality } : {}),
-      };
-    }
-    case "diaper": {
-      return {
-        ...(args.wet === undefined ? {} : { wet: args.wet }),
-        ...(args.soiled === undefined ? {} : { soiled: args.soiled }),
-        ...(args.color ? { color: args.color } : {}),
-        ...(args.notes ? { notes: args.notes } : {}),
-      };
-    }
-    case "note": {
-      return args.text ? { text: args.text } : {};
-    }
-    default: {
-      return {};
-    }
-  }
+const eventFields =
+  "id version babyId type startedAt endedAt metadata loggedById";
+const eventType = z.enum(["feed", "sleep", "diaper", "note", "pump"]);
+const babyId = z.uuid().describe("Child ID returned by list_babies");
+const filter = { babyId, type: eventType.optional() };
+const instant = z.iso.datetime({ offset: true });
+const operationId = z
+  .uuid()
+  .describe(
+    "New UUID for this action. Reuse it and the same fields on retries."
+  );
+const text = z.string().trim().min(1).max(4000);
+const metadata = {
+  amountMl: z.int().positive().optional().describe("Whole milliliters"),
+  color: z.enum(["yellow", "green", "brown", "black", "red"]).optional(),
+  foodDesc: text.optional(),
+  location: z.enum(["crib", "bassinet", "held", "carrier", "other"]).optional(),
+  method: z.enum(["breast", "bottle", "formula", "solid"]).optional(),
+  notes: text.optional(),
+  quality: z.enum(["good", "restless", "poor"]).optional(),
+  side: z.enum(["left", "right", "both"]).optional(),
+  soiled: z.boolean().optional(),
+  text: text.optional(),
+  wet: z.boolean().optional(),
 };
 
-export const registerEventTools = (
-  server: McpServer,
-  getToken: () => string
-) => {
-  server.tool(
-    "log_event",
-    "Log a baby event (feed, sleep, diaper, or note). Provide type-specific metadata fields alongside the event.",
-    {
-      amountMl: z.number().optional().describe("Amount in milliliters"),
-      babyId: z.string().describe("UUID of the baby"),
-      color: z.enum(["yellow", "green", "brown", "black", "red"]).optional(),
-      endedAt: z.string().optional().describe("ISO timestamp when event ended"),
-      foodDesc: z.string().optional(),
-      location: z
-        .enum(["crib", "bassinet", "held", "carrier", "other"])
-        .optional(),
-      method: z
-        .enum(["breast", "bottle", "solid"])
-        .optional()
-        .describe("Feed method (required for feed events)"),
-      notes: z.string().optional(),
-      quality: z.enum(["good", "restless", "poor"]).optional(),
-      side: z.enum(["left", "right", "both"]).optional(),
-      soiled: z.boolean().optional(),
-      startedAt: z
-        .string()
-        .optional()
-        .describe("ISO timestamp, defaults to now"),
-      text: z
-        .string()
-        .optional()
-        .describe("Note text (required for note events)"),
-      type: z.enum(["feed", "sleep", "diaper", "note"]),
-      wet: z.boolean().optional(),
-    },
-    async (args) => {
-      const metaKey = `${args.type}Meta`;
-      const meta = buildMeta(args.type, args);
-      const variables: Record<string, unknown> = {
-        babyId: args.babyId,
-        endedAt: args.endedAt,
-        startedAt: args.startedAt,
-        type: args.type,
-        [metaKey]: Object.keys(meta).length > 0 ? meta : undefined,
-      };
+const metaArgs = `$feedMeta: FeedMetadataInput, $diaperMeta: DiaperMetadataInput,
+  $noteMeta: NoteMetadataInput, $sleepMeta: SleepMetadataInput, $pumpMeta: PumpMetadataInput`;
+const metaFields = `feedMeta: $feedMeta, diaperMeta: $diaperMeta, noteMeta: $noteMeta,
+  sleepMeta: $sleepMeta, pumpMeta: $pumpMeta`;
 
-      const data = await gqlRequest<{ logEvent: unknown }>(
-        getToken(),
-        LOG_EVENT,
-        variables
-      );
-      return {
-        content: [
-          { text: JSON.stringify(data.logEvent), type: "text" as const },
-        ],
-      };
-    }
-  );
-
-  server.tool(
+export const readEvents = [
+  defineTool(
     "get_recent_events",
-    "Get recent events for a baby. Returns newest first.",
-    {
-      babyId: z.string().describe("UUID of the baby"),
-      limit: z.number().optional().describe("Max events to return, default 20"),
-      type: z
-        .enum(["feed", "sleep", "diaper", "note"])
-        .optional()
-        .describe("Filter by event type"),
-    },
-    async (args) => {
-      const data = await gqlRequest<{ recentEvents: unknown }>(
-        getToken(),
-        GET_RECENT_EVENTS,
+    "Read recent care entries, newest first. Use get_active_timers for running timers outside this page.",
+    z.strictObject({ ...filter, limit: z.int().min(1).max(100).default(20) }),
+    "mcp",
+    "recentEvents",
+    async (args, { request }) => {
+      const data = await request<{ recentEvents: unknown[] }>(
+        `
+        query RecentEvents($babyId: String!, $type: String, $limit: Int) {
+          recentEvents(babyId: $babyId, type: $type, limit: $limit) { ${eventFields} }
+        }`,
         args
       );
-      return {
-        content: [
-          {
-            text: JSON.stringify(data.recentEvents),
-            type: "text" as const,
-          },
-        ],
-      };
+      return data.recentEvents;
     }
-  );
-
-  server.tool(
+  ),
+  defineTool(
     "get_last_event",
-    "Get the most recent event for a baby. Useful for 'when was the last feed?' questions.",
-    {
-      babyId: z.string().describe("UUID of the baby"),
-      type: z
-        .enum(["feed", "sleep", "diaper", "note"])
-        .optional()
-        .describe("Filter by event type"),
-    },
-    async (args) => {
-      const data = await gqlRequest<{ lastEvent: unknown }>(
-        getToken(),
-        GET_LAST_EVENT,
+    "Read the last entry, optionally for one type of care.",
+    z.strictObject(filter),
+    "mcp",
+    "lastEvent",
+    async (args, { request }) => {
+      const data = await request<{ lastEvent: unknown }>(
+        `
+        query LastEvent($babyId: String!, $type: String) {
+          lastEvent(babyId: $babyId, type: $type) { ${eventFields} }
+        }`,
         args
       );
-      return {
-        content: [
-          {
-            text: JSON.stringify(data.lastEvent),
-            type: "text" as const,
-          },
-        ],
-      };
+      return data.lastEvent;
     }
-  );
-
-  server.tool(
-    "update_event",
-    "Update an existing event. Only provide fields that need changing.",
-    {
-      amountMl: z.number().optional(),
-      color: z.enum(["yellow", "green", "brown", "black", "red"]).optional(),
-      endedAt: z.string().optional(),
-      foodDesc: z.string().optional(),
-      id: z.string().describe("UUID of the event to update"),
-      location: z
-        .enum(["crib", "bassinet", "held", "carrier", "other"])
-        .optional(),
-      method: z.enum(["breast", "bottle", "solid"]).optional(),
-      notes: z.string().optional(),
-      quality: z.enum(["good", "restless", "poor"]).optional(),
-      side: z.enum(["left", "right", "both"]).optional(),
-      soiled: z.boolean().optional(),
-      startedAt: z.string().optional(),
-      text: z.string().optional(),
-      type: z
-        .enum(["feed", "sleep", "diaper", "note"])
-        .optional()
-        .describe("Event type (needed to know which metadata to update)"),
-      wet: z.boolean().optional(),
-    },
-    async (args) => {
-      const variables: Record<string, unknown> = {
-        endedAt: args.endedAt,
-        id: args.id,
-        startedAt: args.startedAt,
-      };
-
-      if (args.type) {
-        const metaKey = `${args.type}Meta`;
-        const meta = buildMeta(args.type, args);
-        if (Object.keys(meta).length > 0) {
-          variables[metaKey] = meta;
-        }
-      }
-
-      const data = await gqlRequest<{ updateEvent: unknown }>(
-        getToken(),
-        UPDATE_EVENT,
-        variables
+  ),
+  defineTool(
+    "get_active_timers",
+    "Read all running sleep, feed and pump timers for this child.",
+    z.strictObject({ babyId }),
+    "mcp",
+    "recentEvents",
+    async (args, { request }) => {
+      const data = await request<{ recentEvents: unknown[] }>(
+        `
+        query Timers($babyId: String!) {
+          recentEvents(babyId: $babyId, limit: 0, includeRunning: true) { ${eventFields} }
+        }`,
+        args
       );
-      return {
-        content: [
-          { text: JSON.stringify(data.updateEvent), type: "text" as const },
-        ],
-      };
+      return data.recentEvents;
     }
-  );
+  ),
+];
 
-  server.tool(
-    "delete_event",
-    "Delete an event by ID.",
-    {
-      id: z.string().describe("UUID of the event to delete"),
-    },
-    async (args) => {
-      await gqlRequest(getToken(), DELETE_EVENT, { id: args.id });
-      return {
-        content: [
-          { text: JSON.stringify({ success: true }), type: "text" as const },
-        ],
-      };
-    }
+const times = { startedAt: instant.optional(), endedAt: instant.optional() };
+const logInput = z.strictObject({
+  ...metadata,
+  ...times,
+  babyId,
+  operationId,
+  type: eventType,
+  startTimer: z
+    .boolean()
+    .optional()
+    .describe("Set true only to start a running sleep, feed or pump timer."),
+});
+type Entry = z.infer<typeof logInput>;
+
+const permittedFields = {
+  diaper: ["wet", "soiled", "color", "notes"],
+  feed: ["method", "side", "amountMl", "foodDesc", "notes"],
+  note: ["text"],
+  pump: ["side", "amountMl", "notes"],
+  sleep: ["location", "quality", "notes"],
+};
+
+const eventMetadata = (
+  type: Entry["type"],
+  values: Record<string, unknown>
+) => {
+  if (Object.keys(values).some((key) => !permittedFields[type].includes(key)))
+    throw new Error("Provide only the fields for this type of entry.");
+  if (type === "feed" && !values.method)
+    throw new Error("Specify the feeding method.");
+  if (type === "note" && !values.text) throw new Error("Enter the note text.");
+  if (type === "pump" && !values.side)
+    throw new Error("Specify the pump side.");
+  if (type === "diaper") {
+    if (!values.wet && !values.soiled)
+      throw new Error("Specify wet, soiled or both.");
+    return { wet: false, soiled: false, ...values };
+  }
+  return values;
+};
+
+const endTime = (entry: Omit<Entry, "operationId">, remote: boolean) => {
+  const { type, startedAt, endedAt, startTimer, method } = entry;
+  if (endedAt && (!startedAt || Date.parse(endedAt) < Date.parse(startedAt)))
+    throw new Error("Supply a start time at or before the end time.");
+  const single = type === "diaper" || type === "note" || method === "solid";
+  if (startTimer && (endedAt || single))
+    throw new Error("This entry cannot start a timer.");
+  if (single && endedAt && endedAt !== startedAt)
+    throw new Error("A single event cannot have a duration.");
+  if (!remote || endedAt || startTimer) return endedAt;
+  if (single && type !== "feed") return startedAt;
+  if (method && method !== "breast") {
+    if (!startedAt) throw new Error("Specify the feeding time.");
+    return startedAt;
+  }
+  throw new Error(
+    "Supply both timestamps or explicitly set startTimer to true."
   );
 };
+
+export const logEvent = (remote: boolean) =>
+  defineTool(
+    "log_event",
+    "Log one confirmed entry. Use method for feeds, side for pumps, wet or soiled for diapers and text for notes. Supply ISO timestamps with a zone. Use a fresh operationId per entry and keep it on retries. Timers need explicit startTimer or both timestamps.",
+    remote
+      ? logInput
+      : logInput.extend({ operationId: operationId.optional() }),
+    "mcp:write",
+    "logEvent",
+    async (args, { request }) => {
+      const {
+        babyId: child,
+        startedAt,
+        endedAt,
+        startTimer,
+        type,
+        operationId: operation,
+        ...values
+      } = args;
+      const data = await request<{ logEvent: unknown }>(
+        `
+      mutation LogEvent($babyId: String!, $type: EventType!, $operationId: ID,
+        $startedAt: String, $endedAt: String, ${metaArgs}) {
+        logEvent(babyId: $babyId, type: $type, operationId: $operationId,
+          startedAt: $startedAt, endedAt: $endedAt, ${metaFields}) { ${eventFields} }
+      }`,
+        {
+          babyId: child,
+          startedAt,
+          endedAt: endTime({ ...args, endedAt, startTimer }, remote),
+          operationId: operation,
+          type,
+          [`${type}Meta`]: eventMetadata(type, values),
+        }
+      );
+      return data.logEvent;
+    }
+  );
+
+const edit = {
+  id: z.uuid(),
+  expectedVersion: z.int().positive().optional(),
+  operationId: operationId.optional(),
+};
+
+export const editEvents = [
+  defineTool(
+    "update_event",
+    "Edit an event. Include its current version as expectedVersion. Metadata replaces the whole previous value.",
+    z.strictObject({
+      ...edit,
+      ...metadata,
+      ...times,
+      type: eventType.optional(),
+    }),
+    "mcp:write",
+    "updateEvent",
+    async (args, { request }) => {
+      const {
+        id,
+        expectedVersion,
+        operationId: operation,
+        startedAt,
+        endedAt,
+        type,
+        ...values
+      } = args;
+      if (!type && Object.keys(values).length)
+        throw new Error("Specify the event type to edit metadata.");
+      const result = await request<{ updateEvent: unknown }>(
+        `
+        mutation Update($id: String!, $operationId: ID, $expectedVersion: Int,
+          $startedAt: String, $endedAt: String, ${metaArgs}) {
+          updateEvent(id: $id, operationId: $operationId, expectedVersion: $expectedVersion,
+            startedAt: $startedAt, endedAt: $endedAt, ${metaFields}) { ${eventFields} }
+        }`,
+        {
+          id,
+          expectedVersion,
+          operationId: operation,
+          startedAt,
+          endedAt,
+          ...(type && Object.keys(values).length
+            ? { [`${type}Meta`]: eventMetadata(type, values) }
+            : {}),
+        }
+      );
+      return result.updateEvent;
+    }
+  ),
+  defineTool(
+    "delete_event",
+    "Delete an event by ID. Include its current version as expectedVersion.",
+    z.strictObject(edit),
+    "mcp:write",
+    "deleteEvent",
+    async (args, { request }) => {
+      const data = await request<{ deleteEvent: boolean }>(
+        `
+        mutation Delete($id: String!, $operationId: ID, $expectedVersion: Int) {
+          deleteEvent(id: $id, operationId: $operationId, expectedVersion: $expectedVersion)
+        }`,
+        args
+      );
+      return { success: data.deleteEvent };
+    }
+  ),
+];

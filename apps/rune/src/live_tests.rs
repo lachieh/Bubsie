@@ -12,7 +12,7 @@ use crate::{
     storage::{Local, Owner, Vault},
 };
 
-fn run(api: &mut Api, request: Request) -> Reply {
+pub(crate) fn run(api: &mut Api, request: Request) -> Reply {
     pollster::block_on(api.run(&request)).unwrap()
 }
 
@@ -37,7 +37,7 @@ fn local_web(name: &str) -> Url {
     web
 }
 
-fn client(temp: &TempDir, name: &str) -> (Api, Vault) {
+pub(crate) fn client(temp: &TempDir, name: &str) -> (Api, Vault) {
     let vault = Vault::isolated(temp.path().join(name));
     let mut api = Api::new(vault.clone());
     run(&mut api, Request::SaveServer(local_web("BUBSIE_TEST_WEB")));
@@ -69,7 +69,7 @@ fn mail_text(email: &str, deletion: bool) -> String {
     panic!("No email was received by Mailpit")
 }
 
-fn verify(api: &mut Api, email: &str) -> Option<String> {
+pub(crate) fn verify(api: &mut Api, email: &str) -> Option<String> {
     let link = mail_text(email, false)
         .split_whitespace()
         .filter(|s| s.starts_with("http"))
@@ -230,6 +230,7 @@ fn deletion_ends_other_sessions_and_clears_only_the_deleted_caregivers_journal()
     };
     let draft = |text: &str| {
         Change::Create(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,
@@ -345,6 +346,110 @@ fn widget_actions_sync_to_a_second_client_without_replays() {
 }
 
 #[test]
+#[cfg(feature = "android-voice")]
+fn voice_pause_replay_and_history_on_both_server_generations() {
+    use crate::{assistant::history::Source, journal::Journal};
+    let temp = TempDir::new().unwrap();
+    let (mut phone, _) = client(&temp, "voice");
+    let email = format!("{}@example.test", Id::new_v4());
+    run(&mut phone, Request::SendLink(email.clone()));
+    verify(&mut phone, &email);
+    run(&mut phone, Request::CreateHousehold);
+    let Reply::Baby(baby) = run(
+        &mut phone,
+        Request::SaveBaby {
+            id: None,
+            fields: json!({"name":"Robin","birthDate":"2026-01-17"}),
+        },
+    ) else {
+        panic!()
+    };
+    let account = profile(&mut phone);
+    let household = account.my_household.unwrap().id;
+    let now = Utc::now();
+    let sleep = write(
+        &mut phone,
+        Change::Create(Event {
+            paused: false,
+            version: None,
+            logged_by_id: None,
+            created_at: None,
+            id: Id::new_v4(),
+            baby_id: baby.id,
+            started_at: now - TimeDelta::minutes(25),
+            ended_at: None,
+            details: Details::inferred(Kind::Sleep, &[]),
+        }),
+    )
+    .unwrap();
+    let mut paused = sleep.clone();
+    paused.ended_at = Some(now - TimeDelta::minutes(5));
+    paused.paused = true;
+    let mut finished = paused.clone();
+    finished.paused = false;
+    let mut journal = Journal::default();
+    journal.queue(
+        Change::Edit {
+            before: sleep,
+            after: paused.clone(),
+        },
+        now,
+    );
+    journal.queue(
+        Change::Edit {
+            before: paused,
+            after: finished.clone(),
+        },
+        now,
+    );
+    let pause = Request::Write(Box::new(journal.outbox[0].clone()), now);
+    let clear = Request::Write(Box::new(journal.outbox[1].clone()), now);
+    let legacy = std::env::var_os("BUBSIE_TEST_LEGACY_PAUSE").is_some();
+    for _ in 0..2 {
+        let row = match run(&mut phone, pause.clone()) {
+            Reply::LocalPause(row) if legacy => row,
+            Reply::Written(Some(row)) if !legacy => row,
+            _ => panic!("unexpected pause receipt"),
+        };
+        assert_eq!(row.paused, !legacy);
+        assert_eq!(row.version, Some(2));
+        assert_eq!(
+            row.ended_at.unwrap().timestamp_millis(),
+            finished.ended_at.unwrap().timestamp_millis()
+        );
+    }
+    for _ in 0..2 {
+        let Reply::Written(Some(row)) = run(&mut phone, clear.clone()) else {
+            panic!("missing resume receipt")
+        };
+        assert!(!row.active_timer());
+        assert_eq!(row.version, Some(3));
+    }
+    for source in [
+        Source::Latest(Kind::Sleep, 64),
+        Source::Period(now - TimeDelta::hours(1), now),
+    ] {
+        let lookup = |baby| Request::VoiceHistory {
+            ticket: 1,
+            baby,
+            user: account.me.id,
+            household,
+            source,
+        };
+        let Reply::Events(rows) = run(&mut phone, lookup(baby.id)) else {
+            panic!("missing history")
+        };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, finished.id);
+        assert_eq!(rows[0].version, Some(3));
+        assert!(matches!(
+            pollster::block_on(phone.run(&lookup(Id::new_v4()))),
+            Err(Error::Unauthorized)
+        ));
+    }
+}
+
+#[test]
 fn two_caregivers_pair_a_station_log_and_sync() {
     let temp = TempDir::new().unwrap();
     let (mut first, vault) = client(&temp, "first");
@@ -420,6 +525,7 @@ fn two_caregivers_pair_a_station_log_and_sync() {
             _ => Details::inferred(kind, &[]),
         };
         let e = Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,
@@ -642,6 +748,7 @@ fn android_controls_sync_segments_and_tiles_to_the_selected_server() {
     let pump = write(
         &mut api,
         Change::Create(Event {
+            paused: false,
             version: None,
             logged_by_id: None,
             created_at: None,

@@ -130,6 +130,94 @@ fn stop_copy(server: &Event, now: crate::model::Instant) -> Event {
     }
 }
 
+fn legacy_pause(s: &mut State, pause: Pending, row: Event) {
+    s.respond(
+        Request::Write(Box::new(pause), s.now),
+        Reply::LocalPause(row),
+        &mut Tx::default(),
+    );
+}
+
+#[test]
+fn an_older_server_can_close_a_queued_pause_and_keep_resume_local_across_restart() {
+    for resume in [false, true] {
+        let (mut s, mut feed) = feeding();
+        control(&mut s, Kind::Feed, "toggle");
+        let pause = next(&s);
+        feed.ended_at = Some(s.now);
+        feed.version = Some(2);
+        s.failed(
+            Request::Write(Box::new(pause.clone()), s.now),
+            Error::ServerOutdated,
+        );
+        reload(&mut s, true);
+        s.now += TimeDelta::hours(1);
+        assert_eq!(next(&s).id, pause.id);
+        legacy_pause(&mut s, pause, feed.clone());
+        reload(&mut s, true);
+        assert!(s.journal.outbox.is_empty());
+        assert!(s.events()[0].paused);
+        assert_eq!(s.events()[0].ended_at, feed.ended_at);
+        if resume {
+            control(&mut s, Kind::Feed, "toggle");
+            assert_eq!(s.journal.outbox.len(), 1);
+            let start = next(&s);
+            assert!(matches!(start.change, Change::Create(_)));
+            assert!(start.change.event().running());
+            assert_ne!(start.change.event().id, feed.id);
+        } else {
+            s.stop(feed.id);
+            assert!(s.journal.outbox.is_empty());
+            assert!(!s.events()[0].active_timer());
+        }
+        assert!(s.journal.paused.is_empty());
+    }
+}
+
+#[test]
+fn a_resume_already_queued_behind_a_legacy_pause_keeps_its_revision_chain() {
+    let (mut s, mut feed) = feeding();
+    control(&mut s, Kind::Feed, "toggle");
+    let pause = next(&s);
+    feed.ended_at = Some(s.now);
+    feed.version = Some(2);
+    s.now += TimeDelta::minutes(3);
+    control(&mut s, Kind::Feed, "toggle");
+    reload(&mut s, true);
+    legacy_pause(&mut s, pause.clone(), feed.clone());
+    assert!(s.journal.paused.is_empty());
+    let clear = next(&s);
+    assert_eq!(clear.predecessor, Some(pause.id));
+    assert_eq!(clear.base, Some(2));
+    assert_eq!(clear.change.variables()["paused"], false);
+    feed.version = Some(3);
+    written(&mut s, clear, Some(feed));
+    reload(&mut s, true);
+    assert!(matches!(next(&s).change, Change::Create(_)));
+    assert_eq!(s.events().iter().filter(|e| e.active_timer()).count(), 1);
+}
+
+#[test]
+fn a_stale_or_mismatched_pause_receipt_cannot_reopen_a_timer() {
+    for newer in [false, true] {
+        let (mut s, mut feed) = feeding();
+        control(&mut s, Kind::Feed, "toggle");
+        let pause = next(&s);
+        feed.version = Some(2);
+        feed.ended_at = Some(s.now);
+        if newer {
+            let mut finished = feed.clone();
+            finished.version = Some(3);
+            s.journal.recent.insert(feed.baby_id, vec![finished]);
+        } else {
+            feed.ended_at = Some(s.now - TimeDelta::seconds(1));
+        }
+        legacy_pause(&mut s, pause, feed);
+        assert!(s.journal.paused.is_empty());
+        assert!(!s.events()[0].active_timer());
+    }
+}
+
 #[test]
 fn restored_child_shows_only_the_server_sleep_and_keeps_the_rejected_start_for_review() {
     for native in [true, false] {
@@ -355,7 +443,11 @@ fn browser_stop_restart_and_resumed_pause_wait_across_reload() {
         } else {
             s.quick(Kind::Feed);
         }
-        assert_eq!(s.journal.outbox.len(), 2);
+        assert_eq!(s.journal.outbox.len(), if pause { 3 } else { 2 });
+        if pause {
+            assert_eq!(s.journal.outbox[1].predecessor, Some(stop.id));
+            assert_eq!(s.journal.outbox[1].change.variables()["paused"], false);
+        }
         let id = stop.id;
         let server = conflict(&mut s, stop, feed);
         reload(&mut s, pause);

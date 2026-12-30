@@ -1,4 +1,5 @@
 import {
+  boolean,
   integer,
   jsonb,
   pgTable,
@@ -23,6 +24,7 @@ export const events = pgTable("events", {
     .notNull()
     .references(() => users.id),
   metadata: jsonb("metadata").notNull().default({}),
+  paused: boolean("paused").notNull().default(false),
   startedAt: timestamp("started_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

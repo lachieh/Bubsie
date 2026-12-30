@@ -9,9 +9,9 @@ export async function runeServer(baseURL: string) {
   const config = await fetch(new URL("/.well-known/config", baseURL));
   if (!config.ok) throw new Error("Cannot read Bubsie web configuration");
   const { apiUrl } = (await config.json()) as { apiUrl: string };
-  const network = { connected: true };
+  let connected = true;
   const server = createServer(async (request, response) => {
-    if (!network.connected) {
+    if (!connected) {
       response.destroy();
       return;
     }
@@ -29,6 +29,10 @@ export async function runeServer(baseURL: string) {
         headers.set("Authorization", request.headers.authorization);
       }
     }
+    const controller = new AbortController();
+    response.once("close", () => {
+      if (!response.writableFinished) controller.abort();
+    });
     try {
       const web = new URL(baseURL);
       web.pathname = pathname;
@@ -37,6 +41,7 @@ export async function runeServer(baseURL: string) {
         body: graphql ? await text(request) : undefined,
         headers,
         method: graphql ? "POST" : "GET",
+        signal: controller.signal,
       });
       response.writeHead(upstream.status, {
         "cache-control": "no-store",
@@ -55,8 +60,20 @@ export async function runeServer(baseURL: string) {
     throw new Error("Missing test address");
   const origin = `http://localhost:${address.port}`;
   return {
-    network,
+    network: {
+      get connected() {
+        return connected;
+      },
+      set connected(value: boolean) {
+        connected = value;
+        if (!connected) server.closeAllConnections();
+      },
+    },
     origin,
-    [Symbol.asyncDispose]: () => server[Symbol.asyncDispose](),
+    [Symbol.asyncDispose]() {
+      const closing = server[Symbol.asyncDispose]();
+      server.closeAllConnections();
+      return closing;
+    },
   };
 }

@@ -7,6 +7,8 @@ mod android;
 pub use android::{
     clear_widget, connect_controls, exchange_widget, open_settings, passkey, publish_controls,
 };
+#[cfg(all(target_os = "android", feature = "android-voice"))]
+pub use android::{current_host, open_ask, open_nano_settings, stop_voice, voice_reply};
 #[cfg(target_os = "ios")]
 #[allow(unsafe_code)]
 mod ios;
@@ -43,6 +45,21 @@ impl Os {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 static TIMERS_ALLOWED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
+static REMINDERS_ALLOWED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn set_reminders_allowed(allowed: bool) {
+    if let Ok(mut slot) = REMINDERS_ALLOWED.lock() {
+        *slot = Some(allowed);
+    }
+}
+
+#[cfg(all(any(target_os = "ios", target_os = "android"), not(test)))]
+pub fn reminders_allowed() -> Option<bool> {
+    REMINDERS_ALLOWED.lock().ok().and_then(|slot| *slot)
+}
+
 // The host can answer before Rune is ready for a notice, so Rune reads it.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn set_timers_allowed(allowed: bool) {
@@ -58,6 +75,16 @@ pub fn timers_allowed() -> Option<bool> {
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn open_settings() -> Option<()> {
+    None
+}
+
+#[cfg(not(all(target_os = "android", feature = "android-voice")))]
+pub fn open_ask() -> Option<()> {
+    None
+}
+
+#[cfg(not(all(target_os = "android", feature = "android-voice")))]
+pub fn open_nano_settings() -> Option<()> {
     None
 }
 

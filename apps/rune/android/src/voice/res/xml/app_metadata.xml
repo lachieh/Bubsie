@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/res-auto"
+    appfn:displayDescription="Ask about recent care or prepare a log for review in Bubsie."
+    appfn:instructions="Only for the baby the caregiver selected in Bubsie. For a named child ask the caregiver to check the selection first. Never infer a side, amount or unit. A prepared change is never a saved record. Direct the caregiver to Ask Bubsie to review it." />

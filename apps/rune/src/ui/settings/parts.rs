@@ -69,6 +69,17 @@ pub(super) fn outline(p: Paint, key: &str, name: &str) -> El {
 }
 
 pub(super) fn switch(p: Paint, key: &str, title: &str, detail: Option<&str>, checked: bool) -> El {
+    switch_row(p, key, None, title, detail, checked)
+}
+
+pub(super) fn switch_row(
+    p: Paint,
+    key: &str,
+    icon: Option<&str>,
+    title: &str,
+    detail: Option<&str>,
+    checked: bool,
+) -> El {
     let mut words = col()
         .w(0.)
         .grow(1.)
@@ -88,6 +99,9 @@ pub(super) fn switch(p: Paint, key: &str, title: &str, detail: Option<&str>, che
     if let Some(detail) = detail {
         words = words.child(hint(p, detail));
         control = control.description(detail);
+    }
+    if let Some(icon) = icon {
+        control = control.child(glyph_icon(icon, 20., p.accent));
     }
     control.child(words).child(
         el().size(48., 28.)

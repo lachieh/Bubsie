@@ -16,6 +16,11 @@
       "minLength": 16,
       "description": "Secret key for signing JWTs"
     },
+    "mcpOrigin": {
+      "description": "Trusted MCP service origin for caregiver sign-in links",
+      "type": "string",
+      "format": "uri"
+    },
     "port": {
       "default": 4000,
       "description": "HTTP server port",

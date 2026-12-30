@@ -1,4 +1,4 @@
-//! All HTTP and token rotation run on one worker. An operation can retry once
+//! All writes and token rotation run on one worker. An operation can retry once
 //! after a refresh, and an outage never implicitly signs the family out.
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
@@ -52,6 +52,8 @@ impl Error {
 }
 
 type Result<T> = std::result::Result<T, Error>;
+pub(crate) const REQUEST_MS: u32 = 12_000;
+pub(crate) const WATCH_MS: u32 = 26_000;
 const BAD_REPLY: Error = Error::Invalid("Bubsie returned an unreadable response. Try again.");
 const BAD_SERVER: Error = Error::Invalid("Enter the web address of your Bubsie server.");
 const BAD_CODE: Error =
@@ -112,6 +114,14 @@ pub enum Request {
         fields: Value,
     },
     Recent(Id),
+    #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+    VoiceHistory {
+        ticket: u64,
+        baby: Id,
+        user: Id,
+        household: Id,
+        source: crate::assistant::history::Source,
+    },
     Range {
         baby: Id,
         start: Instant,
@@ -143,8 +153,24 @@ pub enum Reply {
     Baby(Baby),
     Events(Vec<Event>),
     Written(Option<Event>),
+    LocalPause(Event),
+    Superseded,
     Growth(Vec<Measurement>),
     Measurement(Measurement),
+}
+
+pub enum Observe {
+    Wait(Option<Id>),
+    Read(Option<Id>),
+}
+
+pub enum Observation {
+    Revision(Option<Id>),
+    Snapshot(Profile, Vec<(Id, Vec<Event>)>),
+}
+
+fn recent_variables(baby: Id) -> Value {
+    json!({"babyId":baby,"limit":crate::journal::RECENT_LIMIT})
 }
 
 pub fn origin(value: &str) -> Result<Url> {
@@ -253,7 +279,7 @@ pub(crate) fn decode(status: u16, mut envelope: Value) -> Result<Value> {
 #[cfg(not(target_arch = "wasm32"))]
 fn http() -> Agent {
     let config = Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(12)))
+        .timeout_global(Some(Duration::from_millis(REQUEST_MS.into())))
         .max_redirects(0)
         .http_status_as_error(false);
     #[cfg(target_vendor = "apple")]
@@ -310,7 +336,7 @@ impl Api {
     async fn discover(&self, web: &Url) -> Result<Server> {
         let url = web.join("/.well-known/config").map_err(|_| BAD_SERVER)?;
         #[cfg(target_arch = "wasm32")]
-        let config = crate::browser::fetch(&url, None, None).await?;
+        let config = crate::browser::fetch(&url, None, None, false).await?;
         #[cfg(not(target_arch = "wasm32"))]
         let config: Value = {
             let mut reply = self
@@ -355,6 +381,7 @@ impl Api {
             api,
             token,
             Some(json!({"query":query, "variables":variables})),
+            query == CHANGES,
         )
         .await
     }
@@ -368,6 +395,12 @@ impl Api {
         variables: &Value,
     ) -> Result<Value> {
         let mut request = self.agent.post(api.as_str());
+        if query == CHANGES {
+            request = request
+                .config()
+                .timeout_global(Some(Duration::from_millis(WATCH_MS.into())))
+                .build();
+        }
         if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
@@ -402,13 +435,53 @@ impl Api {
         self.post(&api, None, query, &vars).await
     }
 
-    #[cfg(target_arch = "wasm32")]
     fn current_session(&self, previous: &Session) -> Result<Session> {
         self.vault
             .read_session()
             .map_err(Error::Invalid)?
             .filter(|s| s.id == previous.id && s.owner() == previous.owner())
             .ok_or(Error::Expired)
+    }
+
+    pub async fn observe(&self, owner: &Owner, request: Observe) -> Result<Observation> {
+        let session = self
+            .vault
+            .read_session()
+            .map_err(Error::Invalid)?
+            .filter(|s| s.owner() == *owner)
+            .ok_or(Error::Expired)?;
+        let result = match request {
+            Observe::Wait(after) => {
+                let mut data = self
+                    .send(&session, CHANGES, &json!({"after":after}))
+                    .await?;
+                let revision = data.get_mut("householdChanges").ok_or(BAD_REPLY)?.take();
+                Observation::Revision(parse(revision)?)
+            }
+            Observe::Read(selected) => {
+                let profile: Profile = parse(self.send(&session, PROFILE, &json!({})).await?)?;
+                if profile.me.id != owner.user {
+                    return Err(Error::Expired);
+                }
+                let mut ids: Vec<_> = profile.my_babies.iter().map(|b| b.id).collect();
+                ids.sort_by_key(|id| Some(*id) != selected);
+                let mut recent = Vec::new();
+                for id in ids {
+                    let current = self.current_session(&session)?;
+                    let mut data = self
+                        .send(&current, SHARED_RECENT, &recent_variables(id))
+                        .await?;
+                    let rows = events(data["recentEvents"].take())?;
+                    if rows.iter().any(|row| row.baby_id != id) {
+                        return Err(BAD_REPLY);
+                    }
+                    recent.push((id, rows));
+                }
+                Observation::Snapshot(profile, recent)
+            }
+        };
+        self.current_session(&session)?;
+        Ok(result)
     }
 
     async fn send(&self, session: &Session, query: &str, vars: &Value) -> Result<Value> {
@@ -436,6 +509,20 @@ impl Api {
         let next = self.rotate(session).await?;
         self.session = Some(next.clone());
         self.send(&next, query, &vars).await
+    }
+
+    async fn compatible(&mut self, query: &str, vars: Value) -> Result<Value> {
+        let fallback = match query {
+            SHARED_RECENT => RECENT,
+            SHARED_RANGE => RANGE,
+            SHARED_CREATE => CREATE,
+            SHARED_EDIT if vars.get("paused").is_none() => EDIT,
+            _ => return self.authorized(query, vars).await,
+        };
+        match self.authorized(query, vars.clone()).await {
+            Err(Error::ServerOutdated) => self.authorized(fallback, vars).await,
+            result => result,
+        }
     }
 
     async fn rotate(&self, session: &Session) -> Result<Session> {
@@ -617,7 +704,19 @@ impl Api {
             None => (SEND_DELETION_CODE, json!({"email": email})),
             Some(code) => (DELETE_ACCOUNT, json!({"email": email, "code": code})),
         };
-        let data = match self.authorized(query, variables).await {
+        let response = if cfg!(target_arch = "wasm32") && code.is_some() {
+            let current = self.current_session(session)?;
+            self.post(
+                &current.server.api,
+                Some(&current.tokens.token),
+                query,
+                &variables,
+            )
+            .await
+        } else {
+            self.authorized(query, variables).await
+        };
+        let data = match response {
             Err(Error::ServerOutdated) => {
                 return Err(Error::Invalid(
                     "This server doesn’t support account deletion yet. Ask the server operator to update Bubsie.",
@@ -841,22 +940,48 @@ impl Api {
                 )?))
             }
             Recent(id) => Ok(Reply::Events(events(
-                self.authorized(
-                    RECENT,
-                    json!({"babyId":id,"limit":crate::journal::RECENT_LIMIT}),
-                )
-                .await?["recentEvents"]
+                self.compatible(SHARED_RECENT, recent_variables(*id))
+                    .await?["recentEvents"]
                     .take(),
             )?)),
+            #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
+            VoiceHistory {
+                baby,
+                user,
+                household,
+                source,
+                ..
+            } => {
+                use crate::assistant::history::Source;
+                let (query, vars) = match source {
+                    Source::Latest(kind, limit) => (
+                        VOICE_LATEST,
+                        json!({"baby":baby, "type":kind.key(), "limit":limit}),
+                    ),
+                    Source::Period(start, end) => {
+                        (VOICE_PERIOD, json!({"baby":baby, "start":start, "end":end}))
+                    }
+                };
+                let mut data = self.authorized(query, vars).await?;
+                if data["me"]["id"] != json!(user)
+                    || data["myHousehold"]["id"] != json!(household)
+                    || !data["myBabies"]
+                        .as_array()
+                        .is_some_and(|list| list.iter().any(|b| b["id"] == json!(baby)))
+                {
+                    return Err(Error::Unauthorized);
+                }
+                Ok(Reply::Events(events(data["matches"].take())?))
+            }
             Range { baby, start, end } => Ok(Reply::Events(events(
-                self.authorized(RANGE, json!({"babyId":baby,"start":start,"end":end}))
+                self.compatible(SHARED_RANGE, json!({"babyId":baby,"start":start,"end":end}))
                     .await?["eventsOverlappingRange"]
                     .take(),
             )?)),
             Write(pending, sent_at) => {
                 let (query, key) = match pending.change {
-                    Change::Create(_) => (CREATE, "logEvent"),
-                    Change::Edit { .. } => (EDIT, "updateEvent"),
+                    Change::Create(_) => (SHARED_CREATE, "logEvent"),
+                    Change::Edit { .. } => (SHARED_EDIT, "updateEvent"),
                     Change::Delete(_) => (DELETE, "deleteEvent"),
                 };
                 let mut variables = pending.change.sync_variables(*sent_at);
@@ -872,7 +997,27 @@ impl Api {
                     variables["expectedVersion"] = json!(version);
                     variables["predecessorId"] = json!(pending.predecessor);
                 }
-                let mut value = self.authorized(query, variables).await?;
+                let mut local_pause = false;
+                let mut value = if cfg!(any(
+                    test,
+                    all(target_os = "android", feature = "android-voice")
+                )) && query == SHARED_EDIT
+                    && !pending.unversioned
+                    && variables["paused"].is_boolean()
+                {
+                    match self.authorized(query, variables.clone()).await {
+                        Err(Error::ServerOutdated) => {
+                            // Keep the exact operation, predecessor, revision and end time.
+                            // API 0.6.0 consumes a revision even for an empty resume edit.
+                            local_pause = variables["paused"] == true;
+                            variables.as_object_mut().ok_or(BAD_REPLY)?.remove("paused");
+                            self.authorized(EDIT, variables).await?
+                        }
+                        result => result?,
+                    }
+                } else {
+                    self.compatible(query, variables).await?
+                };
                 let value = value[key].take();
                 if key == "deleteEvent" {
                     if value != true {
@@ -880,10 +1025,17 @@ impl Api {
                     }
                     return Ok(Reply::Written(None));
                 }
+                let superseded = value["superseded"] == true;
                 let saved = event(value)?;
                 let sent = pending.change.event();
                 if saved.id != sent.id || (saved.baby_id != sent.baby_id && !pending.unversioned) {
                     return Err(BAD_REPLY);
+                }
+                if superseded {
+                    return Ok(Reply::Superseded);
+                }
+                if local_pause {
+                    return Ok(Reply::LocalPause(saved));
                 }
                 Ok(Reply::Written(Some(saved)))
             }
@@ -911,7 +1063,11 @@ impl Api {
                 Ok(Reply::Ok)
             }
             SendDeletionCode => self.account_deletion(None).await,
-            DeleteAccount(code) => self.account_deletion(Some(code)).await,
+            DeleteAccount(code) => {
+                #[cfg(target_arch = "wasm32")]
+                let _lock = crate::browser::SessionLock::deletion().await?;
+                self.account_deletion(Some(code)).await
+            }
             SignOut => {
                 #[cfg(target_arch = "wasm32")]
                 let _lock = crate::browser::SessionLock::acquire().await?;

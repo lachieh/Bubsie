@@ -1,59 +1,47 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { gqlRequest } from "../graphql";
+import { defineTool } from "./tool.js";
 
-const MY_BABIES = `
-  query { myBabies { id name birthDate birthWeightG } }
-`;
-
-const ADD_BABY = `
-  mutation AddBaby($name: String!, $birthDate: String!, $birthWeightG: Int) {
-    addBaby(name: $name, birthDate: $birthDate, birthWeightG: $birthWeightG) {
-      id name birthDate birthWeightG
+export const listBabies = defineTool(
+  "list_babies",
+  "List the active children this connection can access. Use the exact ID and confirm the child before logging.",
+  z.strictObject({}),
+  "mcp",
+  "myBabies",
+  async (_, { request, babyId }) => {
+    if (babyId) {
+      const { myBabies } = await request<{
+        myBabies: { id: string; name: string }[];
+      }>("query { myBabies { id name } }");
+      return myBabies.filter((baby) => baby.id === babyId);
     }
+    const { myBabies } = await request<{ myBabies: unknown[] }>(
+      "query { myBabies { id name birthDate birthWeightG } }"
+    );
+    return myBabies;
   }
-`;
+);
 
-export const registerBabyTools = (
-  server: McpServer,
-  getToken: () => string
-) => {
-  server.tool(
-    "list_babies",
-    "List all babies in your household.",
-    {},
-    async () => {
-      const data = await gqlRequest<{
-        myBabies: unknown[];
-      }>(getToken(), MY_BABIES);
-      return {
-        content: [
-          { text: JSON.stringify(data.myBabies), type: "text" as const },
-        ],
-      };
-    }
-  );
-
-  server.tool(
-    "add_baby",
-    "Add a baby to your household.",
-    {
-      birthDate: z.string().describe("Birth date (YYYY-MM-DD)"),
-      birthWeightG: z.number().optional().describe("Birth weight in grams"),
-      name: z.string().describe("Baby's name"),
-    },
-    async (args) => {
-      const data = await gqlRequest<{ addBaby: unknown }>(
-        getToken(),
-        ADD_BABY,
-        args
-      );
-      return {
-        content: [
-          { text: JSON.stringify(data.addBaby), type: "text" as const },
-        ],
-      };
-    }
-  );
-};
+export const addBaby = defineTool(
+  "add_baby",
+  "Add a baby to your household.",
+  z.strictObject({
+    birthDate: z.iso.date(),
+    birthWeightG: z.int().positive().optional(),
+    name: z.string().trim().min(1),
+  }),
+  "mcp:write",
+  "addBaby",
+  async (args, { request }) => {
+    const data = await request<{ addBaby: unknown }>(
+      `
+      mutation AddBaby($name: String!, $birthDate: String!, $birthWeightG: Int) {
+        addBaby(name: $name, birthDate: $birthDate, birthWeightG: $birthWeightG) {
+          id name birthDate birthWeightG
+        }
+      }`,
+      args
+    );
+    return data.addBaby;
+  }
+);

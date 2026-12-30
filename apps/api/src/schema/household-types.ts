@@ -80,7 +80,9 @@ export const BabyEventType = builder.objectRef<{
   id: string;
   loggedById: string;
   metadata: unknown;
+  paused: boolean;
   startedAt: Date;
+  superseded?: boolean;
   type: string;
   version: number;
 }>("BabyEvent");
@@ -103,6 +105,15 @@ BabyEventType.implement({
     metadata: t.field({
       resolve: (parent) => JSON.stringify(parent.metadata),
       type: "String",
+    }),
+    paused: t.boolean({
+      nullable: false,
+      resolve: (event) => event.paused ?? false,
+    }),
+    superseded: t.boolean({
+      description: "This operation receipt predates a later edit or deletion.",
+      nullable: false,
+      resolve: (event) => event.superseded ?? false,
     }),
     startedAt: t.field({
       resolve: (parent) => parent.startedAt.toISOString(),

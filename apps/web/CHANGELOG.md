@@ -1,5 +1,16 @@
 # @bubsie/web
 
+## 0.10.0
+
+### Minor Changes
+
+- 0d1290e: Sign in with a link or a six-digit code from the same email. On a phone,
+  the link opens Bubsie where verified links are configured. If it opens a
+  browser, you can still enter the code in the app. Operators can configure
+  multiple Play app signing fingerprints for Android links and passkeys.
+- c788e58: App store reviewers can sign in to a separate demo server with a reusable
+  password and a fictional family. Other servers are unchanged.
+
 ## 0.9.1
 
 ### Patch Changes

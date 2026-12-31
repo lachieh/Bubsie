@@ -262,9 +262,10 @@ addresses offline. `src/app/links.rs` decides which screen an address opens.
 committed.
 
 Hand over an Android test build as a download link the human's phone can open
-over Wi-Fi or Tailscale, served from the machine that built it. Open the link
-from another device before sending it. A file path on the Mac is not a
-handoff.
+over Wi-Fi or Tailscale, served from the machine that built it. Fetch it from
+the LAN or Tailscale address, not localhost, before sending it, and keep the
+server running until the human has installed it. A file path on the Mac is not
+a handoff.
 
 ## Public Site (`apps/web`)
 

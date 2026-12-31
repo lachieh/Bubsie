@@ -56,6 +56,7 @@ pub enum Confirm {
     ArchiveName(Id),
     Passkey(Id),
     SignOut,
+    Certificate,
 }
 
 /// A page below Settings. `ui::settings` draws the shared ones. The rest belong
@@ -136,6 +137,30 @@ impl Page {
                 | Self::Passkeys
                 | Self::Licenses
         )
+    }
+}
+
+/// A server certificate waiting for the caregiver's decision.
+pub struct AskTrust {
+    pub server: crate::api::Untrusted,
+    /// What they were doing, to finish once they agree.
+    pub(super) retry: Option<Request>,
+}
+
+#[cfg(any(test, feature = "scenes"))]
+impl AskTrust {
+    pub fn sample() -> Self {
+        Self {
+            server: crate::api::Untrusted {
+                address: "bubsie.home.arpa:443".into(),
+                fingerprint: (0..32_u8)
+                    .map(|n| format!("{:02X}", n.wrapping_mul(37).wrapping_add(74)))
+                    .collect::<Vec<_>>()
+                    .join(":"),
+                changed: false,
+            },
+            retry: None,
+        }
     }
 }
 
@@ -238,6 +263,8 @@ pub struct State {
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     autofill: Option<crate::platform::Autofill>,
     last_link: Option<SignInEmail>,
+    pub untrusted: Option<AskTrust>,
+    declined_certificate: Option<String>,
     app_link_token: Option<Id>,
     deletion_resend_at: Option<Instant>,
     pub range: Option<Period>,
@@ -334,6 +361,8 @@ impl Default for State {
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
             autofill: None,
             last_link: None,
+            untrusted: None,
+            declined_certificate: None,
             app_link_token: None,
             deletion_resend_at: None,
             range: None,
@@ -502,6 +531,11 @@ impl State {
     pub fn back(&mut self) -> bool {
         if self.busy() {
             return true;
+        }
+        if self.page == Page::Confirm(Confirm::Certificate)
+            && let Some(ask) = self.untrusted.take()
+        {
+            self.declined_certificate = Some(ask.server.fingerprint);
         }
         if self.page == Page::Login && self.advanced {
             self.toggle_advanced();
@@ -863,9 +897,16 @@ impl State {
     }
 
     pub fn connect(&mut self) {
-        let Ok(web) = origin(self.fields.get("server")) else {
-            self.warn("Enter a server URL like https://family.example.com without a password or sign-in code.");
-            return;
+        let web = match origin(self.fields.get("server")) {
+            Ok(web) => web,
+            Err(error @ crate::api::Error::Insecure) => {
+                self.warn(error.message());
+                return;
+            }
+            Err(_) => {
+                self.warn("Enter a server URL like https://family.example.com without a password or sign-in code.");
+                return;
+            }
         };
         if self.page == Page::Redirect {
             let Some(code) = self.code() else { return };
@@ -961,6 +1002,11 @@ impl State {
                     self.refresh();
                 }
                 self.back();
+            }
+            Confirm::Certificate => {
+                if let Some(ask) = &self.untrusted {
+                    self.submit(Request::TrustServer(ask.server.clone()));
+                }
             }
             Confirm::Passkey(id) => self.submit(Request::Revoke(id)),
             Confirm::SignOut if self.recovering() => self.discard_recovery(),

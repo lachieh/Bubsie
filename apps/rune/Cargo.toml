@@ -20,6 +20,7 @@ url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sha2 = "0.10"
 rune = { git = "https://github.com/anomalyco/rune", rev = "b3fd839287f9a5e2141c4048d9b5df4fbbfc9940", default-features = false, features = [
   "accessibility",
   "cpu-boot",
@@ -58,11 +59,17 @@ ureq = { version = "3", default-features = false, features = [
   "json",
   "native-tls",
 ] }
+native-tls = "0.2"
 
 [target.'cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))'.dependencies]
 ureq = { version = "3", default-features = false, features = [
   "json",
   "rustls",
+] }
+rustls = { version = "0.23", default-features = false, features = [
+  "aws_lc_rs",
+  "std",
+  "tls12",
 ] }
 
 [target.'cfg(target_os = "android")'.dependencies]

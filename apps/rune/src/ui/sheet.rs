@@ -32,6 +32,12 @@ pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
         Page::Confirm(Confirm::SignOut) => "Sign out?",
         Page::Confirm(Confirm::Archive(_) | Confirm::ArchiveName(_)) => "Remove child?",
         Page::Confirm(Confirm::Passkey(_)) => "Remove this passkey?",
+        Page::Confirm(Confirm::Certificate)
+            if s.untrusted.as_ref().is_some_and(|ask| ask.server.changed) =>
+        {
+            "Certificate changed"
+        }
+        Page::Confirm(Confirm::Certificate) => "Trust this server?",
         Page::StationSettings => "Station settings",
         Page::Passkeys => "Passkeys",
         Page::Licenses => "Open source licenses",

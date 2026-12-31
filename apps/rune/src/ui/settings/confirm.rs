@@ -1,7 +1,8 @@
-use rune::El;
+use rune::{El, Family, TextStyle, text};
 
 use crate::{
     State,
+    api::Untrusted,
     app::Confirm,
     model::{Id, clock, local_day},
     ui::kit::*,
@@ -43,6 +44,51 @@ fn conflict_detail(s: &State, id: Id) -> String {
         }
     }
     detail
+}
+
+fn certificate(s: &State, p: Paint, server: &Untrusted) -> El {
+    let reason = if server.changed {
+        format!(
+            "{} is using a different certificate from the one you trusted. Continue only if you replaced it.",
+            server.address
+        )
+    } else {
+        format!(
+            "Bubsie can’t verify the certificate at {}. That’s normal if you made it yourself.",
+            server.address
+        )
+    };
+    let pairs: Vec<_> = server.fingerprint.split(':').collect();
+    let lines: Vec<_> = pairs.chunks(8).map(|line| line.join(" ")).collect();
+    let size = (15. * p.scale).min(p.width / 15.);
+    stack()
+        .child(p.body(reason).wrap_anywhere())
+        .child(p.body(
+            "Compare this SHA-256 fingerprint with the one on your server. If they differ, someone could be intercepting your connection.",
+        ))
+        .child(
+            text(lines.join("\n"))
+                .font(TextStyle::new(size, 500.).lh(size * 1.6).family(Family::Mono))
+            .color(p.fg)
+            .key("fingerprint")
+            .label(format!("Fingerprint {}", pairs.join(" "))),
+        )
+        .child(
+            if server.changed {
+                p.remove("trust", "Trust the new certificate")
+            } else {
+                p.primary("trust", "Trust this certificate")
+            }
+                .disable_if(s.busy())
+                .on_press(|s: &mut State| s.confirm(Confirm::Certificate)),
+        )
+        .child(
+            p.secondary("cancel", "Cancel")
+                .disable_if(s.busy())
+                .on_press(|s: &mut State| {
+                    s.back();
+                }),
+        )
 }
 
 pub(super) fn page(s: &State, p: Paint, action: Confirm) -> El {
@@ -116,6 +162,12 @@ pub(super) fn page(s: &State, p: Paint, action: Confirm) -> El {
                 account_detail.as_str(),
                 "Discard local changes",
             )
+        }
+        Confirm::Certificate => {
+            let Some(ask) = &s.untrusted else {
+                return p.help("This server doesn’t need your approval any more.");
+            };
+            return certificate(s, p, &ask.server);
         }
         Confirm::Passkey(_) => (
             "Remove this passkey?",

@@ -31,9 +31,28 @@ pub fn is_demo(web: &Url) -> bool {
     origin(DEMO_HOST).is_ok_and(|demo| demo == *web)
 }
 
+/// A server whose certificate no public authority vouches for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Untrusted {
+    pub address: String,
+    pub fingerprint: String,
+    /// Another certificate was trusted here before.
+    pub changed: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
     Unavailable,
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "browsers check certificates")
+    )]
+    Insecure,
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "browsers check certificates")
+    )]
+    Untrusted(Untrusted),
     Unauthorized,
     Expired,
     Refused(String),
@@ -44,12 +63,19 @@ pub enum Error {
 
 impl Error {
     pub fn is_outage(&self) -> bool {
-        matches!(self, Self::Unavailable | Self::ServerOutdated)
+        matches!(
+            self,
+            Self::Unavailable | Self::Insecure | Self::Untrusted(_) | Self::ServerOutdated
+        )
     }
 
     pub fn message(&self) -> &str {
         match self {
             Self::Unavailable => "Couldn’t reach Bubsie. Check your connection and try again.",
+            Self::Insecure => {
+                "Your server’s address needs to start with https:// to keep your family’s log private."
+            }
+            Self::Untrusted(_) => "Bubsie can’t verify this server’s certificate.",
             Self::Unauthorized => "Couldn’t verify your session. Please try again.",
             Self::Expired => "Your session has ended. Sign in again to continue.",
             Self::ServerOutdated => {
@@ -80,6 +106,11 @@ pub struct DeviceCode {
 pub enum Request {
     Restore,
     SaveServer(Url),
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "browsers check certificates")
+    )]
+    TrustServer(Untrusted),
     SendLink(String),
     Demo {
         email: String,
@@ -157,9 +188,16 @@ pub enum Request {
 
 pub enum Reply {
     SignedOut(Url),
-    AccountDeleted { cleanup_failed: bool },
+    AccountDeleted {
+        cleanup_failed: bool,
+    },
     SignedIn(Owner, Box<Local>),
     ServerSaved(Url),
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "browsers check certificates")
+    )]
+    ServerTrusted,
     SignInEmail(SignInEmail),
     Ok,
     Passkey(String),
@@ -225,7 +263,22 @@ fn validate_address(url: &Url) -> Result<()> {
     {
         return Err(BAD_SERVER);
     }
+    secure(url)
+}
+
+// Browsers already decide this for themselves.
+#[cfg(target_arch = "wasm32")]
+fn secure(_: &Url) -> Result<()> {
     Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn secure(url: &Url) -> Result<()> {
+    if url.scheme() == "https" || crate::trust::is_loopback(url) {
+        Ok(())
+    } else {
+        Err(Error::Insecure)
+    }
 }
 
 fn validate_relying_party(web: &Url, options: &str, register: bool) -> Result<()> {
@@ -296,7 +349,7 @@ pub(crate) fn decode(status: u16, mut envelope: Value) -> Result<Value> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn http() -> Agent {
+fn http() -> ureq::config::Config {
     let config = Agent::config_builder()
         .timeout_global(Some(Duration::from_millis(REQUEST_MS.into())))
         .max_redirects(0)
@@ -308,12 +361,38 @@ fn http() -> Agent {
             .root_certs(ureq::tls::RootCerts::PlatformVerifier)
             .build(),
     );
-    config.build().new_agent()
+    config.build()
+}
+
+// Offline phones and stopped servers are common. Only a server that answered
+// can have a certificate problem worth a second connection.
+#[cfg(not(target_arch = "wasm32"))]
+fn answered(error: &ureq::Error) -> bool {
+    use std::io::ErrorKind::{
+        AddrNotAvailable, ConnectionRefused, HostUnreachable, NetworkDown, NetworkUnreachable,
+        TimedOut, WouldBlock,
+    };
+    match error {
+        ureq::Error::Timeout(_) | ureq::Error::HostNotFound => false,
+        ureq::Error::Io(error) => !matches!(
+            error.kind(),
+            AddrNotAvailable
+                | ConnectionRefused
+                | HostUnreachable
+                | NetworkDown
+                | NetworkUnreachable
+                | TimedOut
+                | WouldBlock
+        ),
+        _ => true,
+    }
 }
 
 pub struct Api {
     #[cfg(not(target_arch = "wasm32"))]
-    agent: Agent,
+    agent: std::cell::RefCell<Agent>,
+    #[cfg(not(target_arch = "wasm32"))]
+    trusted: std::cell::RefCell<crate::trust::Trusted>,
     #[cfg(not(target_arch = "wasm32"))]
     pub clock_offset: std::cell::Cell<Option<i64>>,
     web: Url,
@@ -324,9 +403,13 @@ pub struct Api {
 
 impl Api {
     pub fn new(vault: Vault) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        let trusted = vault.trusted_servers();
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            agent: http(),
+            agent: trusted.agent(http()).into(),
+            #[cfg(not(target_arch = "wasm32"))]
+            trusted: trusted.into(),
             #[cfg(not(target_arch = "wasm32"))]
             clock_offset: Default::default(),
             web: default_web(),
@@ -352,17 +435,27 @@ impl Api {
         Some(options)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn unreachable(&self, url: &Url, error: &ureq::Error) -> Error {
+        if !answered(error) {
+            return Error::Unavailable;
+        }
+        let mut trusted = self.trusted.borrow_mut();
+        let found = trusted.explain(url, &http().new_agent(), Duration::from_secs(5));
+        // A server that now has a public certificate lost its exception.
+        self.agent.replace(trusted.agent(http()));
+        found.map_or(Error::Unavailable, Error::Untrusted)
+    }
+
     async fn discover(&self, web: &Url) -> Result<Server> {
+        secure(web)?;
         let url = web.join("/.well-known/config").map_err(|_| BAD_SERVER)?;
         #[cfg(target_arch = "wasm32")]
         let config = crate::browser::fetch(&url, None, None, false).await?;
         #[cfg(not(target_arch = "wasm32"))]
         let config: Value = {
-            let mut reply = self
-                .agent
-                .get(url.as_str())
-                .call()
-                .map_err(|_| Error::Unavailable)?;
+            let reply = self.agent.borrow().get(url.as_str()).call();
+            let mut reply = reply.map_err(|error| self.unreachable(&url, &error))?;
             if !reply.status().is_success() {
                 return Err(BAD_SERVER);
             }
@@ -413,7 +506,8 @@ impl Api {
         query: &str,
         variables: &Value,
     ) -> Result<Value> {
-        let mut request = self.agent.post(api.as_str());
+        secure(api)?;
+        let mut request = self.agent.borrow().post(api.as_str());
         if query == CHANGES {
             request = request
                 .config()
@@ -426,7 +520,7 @@ impl Api {
         let sent = chrono::Utc::now();
         let mut response = request
             .send_json(json!({"query":query, "variables":variables}))
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|error| self.unreachable(api, &error))?;
         let elapsed = (chrono::Utc::now() - sent).num_milliseconds();
         if token.is_some()
             && response.status().is_success()
@@ -803,6 +897,19 @@ impl Api {
                 crate::browser::save_login_server(&web.origin().ascii_serialization())
                     .map_err(|_| failed)?;
                 Ok(Reply::ServerSaved(web.clone()))
+            }
+            #[cfg(target_arch = "wasm32")]
+            TrustServer(_) => Err(BAD_SERVER),
+            #[cfg(not(target_arch = "wasm32"))]
+            TrustServer(server) => {
+                let mut trusted = self.trusted.borrow_mut();
+                trusted.add(server).map_err(|_| {
+                    Error::Invalid(
+                        "Couldn’t save this on your device. Check your storage and try again.",
+                    )
+                })?;
+                self.agent.replace(trusted.agent(http()));
+                Ok(Reply::ServerTrusted)
             }
             SendLink(email) => {
                 let sent_at = chrono::Utc::now();

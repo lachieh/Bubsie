@@ -14,6 +14,8 @@ mod platform;
 mod previous_web;
 mod reports;
 mod storage;
+#[cfg(not(target_arch = "wasm32"))]
+mod trust;
 mod ui;
 use app::State;
 

@@ -128,8 +128,28 @@ On iOS and Android, the saved address applies to email, passkeys and station
 setup. The default is `https://bubsie.app`. To change the build default,
 set `BUBSIE_MOBILE_WEB_URL` to the origin of your web app. The device
 discovers the GraphQL URL from `/.well-known/config` when it connects.
-Both services must be reachable from the device. Use HTTPS for real family
-data.
+Both services must be reachable from the device.
+
+The phone apps only connect over HTTPS, so your family's log is encrypted on
+your home network too. The one exception is a server on the device itself, such
+as `http://localhost:3000`, for development.
+
+### Home servers without a public certificate
+
+You can use a certificate you made yourself. The first time the app meets it,
+**Trust this server?** shows its SHA-256 fingerprint. Compare that with the one
+on your server, then choose **Trust this certificate**.
+
+```sh
+openssl x509 -noout -fingerprint -sha256 -in server.crt
+```
+
+The app remembers the certificate for that address and port. If the web app and
+the API have different addresses, it asks once for each. If the certificate
+changes, the app sends nothing and asks again. A certificate from a public
+authority never needs this, and `bubsie.app` never offers it. Passkeys and links
+that open the app need a public certificate, so sign in with the emailed code.
+Browsers show their own certificate warning.
 
 In a browser, select **Open server** to sign in on the chosen site. The
 original site remembers this choice. Returning to it lets you open the saved

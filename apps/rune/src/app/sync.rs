@@ -944,6 +944,15 @@ impl State {
                     self.open_link(&link);
                 }
             }
+            Reply::ServerTrusted => {
+                let retry = self.untrusted.take().and_then(|ask| ask.retry);
+                self.declined_certificate = None;
+                self.back();
+                match retry {
+                    Some(request) => self.submit(request),
+                    None => self.refresh(),
+                }
+            }
             Reply::ServerSaved(web) => {
                 if web != self.web {
                     self.last_link = None;
@@ -1326,6 +1335,32 @@ impl State {
     }
 
     fn failed(&mut self, request: Request, error: Error) {
+        let ask = match &error {
+            Error::Untrusted(server) => Some((
+                server.clone(),
+                request.foreground().then(|| request.clone()),
+            )),
+            _ => None,
+        };
+        self.handle_failure(request, error);
+        if let Some((server, retry)) = ask {
+            self.ask_to_trust(server, retry);
+        }
+    }
+
+    // Background requests ask once per certificate. Anything the caregiver
+    // starts asks again, because it can't finish without an answer.
+    fn ask_to_trust(&mut self, server: crate::api::Untrusted, retry: Option<Request>) {
+        if matches!(self.page, Page::Loading | Page::Confirm(_))
+            || (retry.is_none() && self.declined_certificate.as_ref() == Some(&server.fingerprint))
+        {
+            return;
+        }
+        self.open(Page::Confirm(super::Confirm::Certificate));
+        self.untrusted = Some(super::AskTrust { server, retry });
+    }
+
+    fn handle_failure(&mut self, request: Request, error: Error) {
         #[cfg(any(
             test,
             target_os = "ios",
@@ -1350,7 +1385,10 @@ impl State {
         if matches!(request, Request::VoiceHistory { .. }) {
             return;
         }
-        self.offline = error == Error::Unavailable;
+        self.offline = matches!(
+            error,
+            Error::Unavailable | Error::Insecure | Error::Untrusted(_)
+        );
         self.server_outdated = error == Error::ServerOutdated;
         if let Request::Write(op, _) = request {
             if error.is_outage() || error == Error::Unauthorized {

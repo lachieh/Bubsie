@@ -194,6 +194,10 @@ impl Vault {
         None
     }
 
+    pub fn trusted_servers(&self) -> crate::trust::Trusted {
+        crate::trust::Trusted::read(&self.directory)
+    }
+
     pub fn save_session(&self, session: &Session) -> Result<(), &'static str> {
         let bytes = serde_json::to_vec(session).map_err(|_| "Could not prepare your sign-in.")?;
         self.credentials

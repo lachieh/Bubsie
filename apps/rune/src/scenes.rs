@@ -40,6 +40,20 @@ pub const SCENES: &[Scene] = &[
         s.journal.prefs.theme = Theme::Light;
         s.web = url::Url::parse("https://review.bubsie.app/").unwrap();
     }),
+    ("certificate-changed", |s| {
+        s.page = Page::Login;
+        s.journal.prefs.theme = Theme::Light;
+        s.open(Page::Confirm(Confirm::Certificate));
+        let mut ask = crate::app::AskTrust::sample();
+        ask.server.changed = true;
+        s.untrusted = Some(ask);
+    }),
+    ("certificate", |s| {
+        s.page = Page::Login;
+        s.journal.prefs.theme = Theme::Light;
+        s.open(Page::Confirm(Confirm::Certificate));
+        s.untrusted = Some(crate::app::AskTrust::sample());
+    }),
     ("advanced", |s| {
         s.page = Page::Login;
         s.journal.prefs.theme = Theme::Light;

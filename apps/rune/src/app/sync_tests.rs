@@ -112,12 +112,12 @@ fn a_server_change_waits_for_a_successful_save_and_drops_old_sign_in_links() {
         );
     }
     s.fields
-        .set("server", "  http://Family.Local:3456/dashboard  ");
+        .set("server", "  https://Family.Local:3456/dashboard  ");
     s.send_link();
     assert!(s.requests.is_empty());
     s.connect();
     let request = s.requests.pop_front().unwrap();
-    let web = url::Url::parse("http://family.local:3456").unwrap();
+    let web = url::Url::parse("https://family.local:3456").unwrap();
     assert!(matches!(&request, Request::SaveServer(url) if *url == web));
     s.failed(request, Error::Invalid("Storage unavailable"));
     assert_eq!(s.web, initial);
@@ -134,7 +134,7 @@ fn a_server_change_waits_for_a_successful_save_and_drops_old_sign_in_links() {
     assert!(s.sign_in_request().is_none());
     assert!(s.fields.get("sign-in-code").is_empty());
     s.toggle_advanced();
-    assert_eq!(s.fields.get("server"), "http://family.local:3456");
+    assert_eq!(s.fields.get("server"), "https://family.local:3456");
     s.back();
     assert!(!s.advanced);
     assert_eq!(s.web, web);
@@ -331,6 +331,73 @@ fn changing_address_does_not_inherit_the_previous_resend_timer() {
     assert!(
         matches!(s.requests.pop_front(), Some(Request::SendLink(email)) if email == "second@example.test")
     );
+}
+
+#[test]
+fn a_home_certificate_asks_first_and_then_finishes_what_was_started() {
+    let mut s = State {
+        page: Page::Login,
+        ..Default::default()
+    };
+    let server = crate::app::AskTrust::sample().server;
+    let asking = Page::Confirm(super::super::Confirm::Certificate);
+    s.fields.set("email", "parent@example.test");
+    s.send_link();
+    let request = s.requests.pop_front().unwrap();
+    s.failed(request, Error::Untrusted(server.clone()));
+    assert_eq!(s.page, asking);
+    assert!(s.requests.is_empty(), "nothing continues without an answer");
+
+    s.confirm(super::super::Confirm::Certificate);
+    let trust = s.requests.pop_front().unwrap();
+    assert!(matches!(&trust, Request::TrustServer(found) if *found == server));
+    reply(&mut s, trust, Reply::ServerTrusted);
+    assert_eq!(s.page, Page::Login);
+    assert!(matches!(s.requests.pop_front(), Some(Request::SendLink(_))));
+}
+
+#[test]
+fn declining_a_certificate_stops_background_requests_from_asking_again() {
+    let mut s = signed_in();
+    let server = crate::app::AskTrust::sample().server;
+    let asking = Page::Confirm(super::super::Confirm::Certificate);
+    let page = s.page;
+    s.failed(Request::Profile, Error::Untrusted(server.clone()));
+    assert_eq!(s.page, asking);
+    assert!(s.offline, "entries wait on the device");
+    assert!(s.back());
+    s.failed(Request::Profile, Error::Untrusted(server.clone()));
+    assert_eq!(s.page, page);
+    let other = crate::api::Untrusted {
+        fingerprint: "another".into(),
+        changed: true,
+        ..server
+    };
+    s.failed(Request::Profile, Error::Untrusted(other));
+    assert_eq!(s.page, asking);
+}
+
+#[test]
+fn phones_only_save_https_servers_or_one_on_the_phone_itself() {
+    for (address, saved) in [
+        ("https://family.example.com", true),
+        ("https://192.168.1.5:3000", true),
+        ("http://localhost:3000", true),
+        ("http://127.0.0.1:3000", true),
+        ("http://192.168.1.5:3000", false),
+        ("http://bubsie.local", false),
+        ("http://localhost.example.com", false),
+    ] {
+        let mut s = State {
+            page: Page::Login,
+            ..Default::default()
+        };
+        s.toggle_advanced();
+        s.fields.set("server", address);
+        s.connect();
+        assert_eq!(!s.requests.is_empty(), saved, "{address}");
+        assert_eq!(s.error.is_none(), saved, "{address}");
+    }
 }
 
 #[test]
@@ -2337,7 +2404,7 @@ fn android_forgets_waiting_taps_only_when_the_account_goes() {
     assert_eq!(account(&expired), None);
     server(
         &mut expired,
-        &url::Url::parse("http://family.local:3456").unwrap(),
+        &url::Url::parse("https://family.local:3456").unwrap(),
     );
     assert_eq!(account(&expired), gone);
 
@@ -2345,6 +2412,7 @@ fn android_forgets_waiting_taps_only_when_the_account_goes() {
     other.owner.as_mut().unwrap().user = Id::new_v4();
     assert_ne!(account(&other), mine);
     let mut moved = signed_in();
-    moved.owner.as_mut().unwrap().server.web = url::Url::parse("http://family.local:3456").unwrap();
+    moved.owner.as_mut().unwrap().server.web =
+        url::Url::parse("https://family.local:3456").unwrap();
     assert_ne!(account(&moved), mine);
 }

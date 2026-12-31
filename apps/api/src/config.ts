@@ -4,6 +4,10 @@ import { z } from "zod";
 const fingerprint = "(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}";
 const fingerprints = new RegExp(`^${fingerprint}(?:, *${fingerprint})*$`, "u");
 
+// Reviewers type these, and nothing limits guesses, so they must be long.
+const demoLogin = "[^\\s:,]+@[^\\s:,]+:[^\\s:,]{16,}";
+const demoLogins = new RegExp(`^${demoLogin}(,${demoLogin})*$`, "u");
+
 export default defineConfig({
   prefix: "bubsie_api",
   schema: z.object({
@@ -15,6 +19,13 @@ export default defineConfig({
         "Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates"
       ),
     databaseUrl: z.string().describe("PostgreSQL connection string"),
+    demoLogins: z
+      .string()
+      .regex(demoLogins, "Use email:password pairs separated by commas")
+      .optional()
+      .describe(
+        "Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families"
+      ),
     jwtSecret: z.string().min(16).describe("Secret key for signing JWTs"),
     mcpOrigin: z
       .url()

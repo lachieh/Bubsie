@@ -197,6 +197,9 @@ fn sign_in(s: &State, p: Paint) -> El {
             )
             .mb(16.);
     }
+    if crate::api::is_demo(&s.web) {
+        return demo(s, p, disabled);
+    }
     let mut intro = col()
         .w_full()
         .gap(4.)
@@ -247,21 +250,63 @@ fn sign_in(s: &State, p: Paint) -> El {
                 .disable_if(disabled)
                 .on_press(|s: &mut State| s.passkey(false)),
         );
-    col().w_full().child(intro).child(form.mt(40.)).child(
-        line()
-            .center()
-            .flex_wrap()
-            .child(
-                p.link("device", "Set up a station")
-                    .disable_if(disabled)
-                    .on_press(|s: &mut State| s.open(Page::Device)),
-            )
-            .child(
-                p.link("paste", "Use a link")
-                    .disable_if(disabled)
-                    .on_press(|s: &mut State| s.open(Page::PasteLink)),
-            ),
-    )
+    col()
+        .w_full()
+        .child(intro)
+        .child(form.mt(40.))
+        .child(other_ways(p, disabled))
+}
+
+fn other_ways(p: Paint, disabled: bool) -> El {
+    line()
+        .center()
+        .flex_wrap()
+        .child(
+            p.link("device", "Set up a station")
+                .disable_if(disabled)
+                .on_press(|s: &mut State| s.open(Page::Device)),
+        )
+        .child(
+            p.link("paste", "Use a link")
+                .disable_if(disabled)
+                .on_press(|s: &mut State| s.open(Page::PasteLink)),
+        )
+}
+
+// Store reviewers get a fictional family, so there is no email to wait for.
+fn demo(s: &State, p: Paint, disabled: bool) -> El {
+    col()
+        .w_full()
+        .child(
+            col()
+                .w_full()
+                .gap(4.)
+                .child(p.centered_title("Sign in to demo", 24.))
+                .child(p.centered_text(
+                    "This server has sample families for app reviewers.",
+                    14.,
+                    20.,
+                    p.weak,
+                ))
+                .child(
+                    p.centered_text(s.web.origin().ascii_serialization(), 14., 20., p.muted)
+                        .wrap_anywhere(),
+                ),
+        )
+        .child(
+            stack()
+                .gap(12.)
+                .mt(40.)
+                .child(p.form_input(s, "email", "Demo email", "you@example.com"))
+                .child(p.form_input(s, "password", "Demo password", "Password"))
+                .child(
+                    p.primary("send-link", "Sign in to demo")
+                        .min_h(48.)
+                        .disable_if(disabled)
+                        .on_press(State::send_link),
+                ),
+        )
+        .child(other_ways(p, disabled))
 }
 
 fn app_link(s: &State, p: Paint) -> El {

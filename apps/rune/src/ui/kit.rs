@@ -329,6 +329,10 @@ impl Paint {
             "email" => field
                 .autofill(Autofill::Username)
                 .enter_key_hint(EnterKeyHint::Send),
+            "password" => field
+                .secure()
+                .autofill(Autofill::CurrentPassword)
+                .enter_key_hint(EnterKeyHint::Go),
             "deletion" | "sign-in-code" => field
                 .autofill(Autofill::OneTimeCode)
                 .enter_key_hint(EnterKeyHint::Go),
@@ -358,7 +362,7 @@ impl Paint {
                 move |s: &mut State, tx: &mut Tx| {
                     tx.blur();
                     match key {
-                        "email" => s.send_link(),
+                        "email" | "password" => s.send_link(),
                         "link" => s.verify_link(),
                         "sign-in-code" => s.verify_code(),
                         "invite" => s.invite(),

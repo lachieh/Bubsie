@@ -7,6 +7,8 @@ export interface Config {
   androidCertificateSha256?: string;
   /** PostgreSQL connection string */
   databaseUrl: string;
+  /** Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families */
+  demoLogins?: string;
   /** Secret key for signing JWTs */
   jwtSecret: string;
   /** Trusted MCP service origin for caregiver sign-in links */

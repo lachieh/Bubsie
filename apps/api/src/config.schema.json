@@ -11,6 +11,11 @@
       "type": "string",
       "description": "PostgreSQL connection string"
     },
+    "demoLogins": {
+      "description": "Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families",
+      "type": "string",
+      "pattern": "^[^\\s:,]+@[^\\s:,]+:[^\\s:,]{16,}(,[^\\s:,]+@[^\\s:,]+:[^\\s:,]{16,})*$"
+    },
     "jwtSecret": {
       "type": "string",
       "minLength": 16,

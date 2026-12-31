@@ -16,3 +16,6 @@ smtpFrom: noreply@localhost
 # androidCertificateSha256: "32 colon-separated hex bytes per fingerprint, separated by commas"
 # Optional. Only set this when running the trusted Bubsie MCP service.
 # mcpOrigin: http://127.0.0.1:8262
+# Optional. Reusable logins for app store reviewers. Never set this on a server
+# with real families.
+# demoLogins: "play@review.example.com:a-long-password,apple@review.example.com:another-long-password"

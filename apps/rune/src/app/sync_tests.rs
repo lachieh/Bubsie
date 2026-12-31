@@ -334,6 +334,37 @@ fn changing_address_does_not_inherit_the_previous_resend_timer() {
 }
 
 #[test]
+fn only_the_review_server_takes_a_demo_password() {
+    for (web, demo) in [
+        ("https://review.bubsie.app/", true),
+        ("https://bubsie.app/", false),
+        ("http://review.bubsie.app/", false),
+        ("https://review.bubsie.app:8443/", false),
+        ("https://review.bubsie.app.example.test/", false),
+    ] {
+        let mut s = State {
+            web: url::Url::parse(web).unwrap(),
+            ..Default::default()
+        };
+        s.fields.set("email", "Play@review.bubsie.app");
+        s.send_link();
+        if demo {
+            assert!(s.error.is_some() && s.requests.is_empty());
+            s.fields.set("password", "long-demo-password");
+            s.send_link();
+        }
+        let request = s.requests.pop_front().unwrap();
+        assert_eq!(
+            matches!(&request, Request::Demo { email, password }
+            if email == "play@review.bubsie.app" && password == "long-demo-password"),
+            demo,
+            "{web}"
+        );
+        assert_eq!(matches!(request, Request::SendLink(_)), !demo, "{web}");
+    }
+}
+
+#[test]
 fn reopening_an_email_keeps_the_resend_delay_and_accepts_a_leading_zero() {
     let mut s = State::default();
     let id = Id::new_v4();

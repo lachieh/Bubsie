@@ -758,6 +758,14 @@ impl State {
             self.warn("Enter a valid email address.");
             return;
         }
+        if crate::api::is_demo(&self.web) {
+            let Some(password) = self.fields.optional("password") else {
+                self.warn("Enter the demo password.");
+                return;
+            };
+            self.submit(Request::Demo { email, password });
+            return;
+        }
         if self.resend_delay().is_some_and(|seconds| seconds > 0) {
             if self.page != Page::Mail {
                 #[cfg(not(target_arch = "wasm32"))]

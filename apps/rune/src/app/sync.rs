@@ -27,6 +27,7 @@ impl Request {
                 | Self::SaveServer(_)
                 | Self::Verify(_)
                 | Self::VerifyCode { .. }
+                | Self::Demo { .. }
                 | Self::FinishPairing(_)
                 | Self::FinishPasskey {
                     register: false,
@@ -948,6 +949,7 @@ impl State {
                     self.last_link = None;
                     self.app_link_token = None;
                     self.fields.set("sign-in-code", "");
+                    self.fields.set("password", "");
                     self.join = None;
                     self.approve = None;
                     self.destination = None;

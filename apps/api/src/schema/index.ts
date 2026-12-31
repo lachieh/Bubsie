@@ -4,6 +4,7 @@ import "./queries.js";
 import "./mutations.js";
 import "./mcp-sign-in.js";
 import "./account-deletion.js";
+import "./demo-sign-in.js";
 import "./household-types.js";
 import "./household-queries.js";
 import "./household-changes.js";

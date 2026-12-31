@@ -80,23 +80,38 @@ public Team ID and app signing fingerprints go into link configuration.
 
 ## Review access
 
-**Arrange review access before submission.** A saved email link or code
-expires in 15 minutes. Apple asks for an active demo account or a fully
-featured demo mode. [Google requires reusable, location-independent access](https://support.google.com/googleplay/android-developer/answer/15748846?hl=en)
-without a one-time code or help from the team.
+Reviewers can't receive our emails, and [Google wants a login that works
+again and again](https://support.google.com/googleplay/android-developer/answer/15748846?hl=en)
+without a one-time code. They use a separate server,
+[review.bubsie.app](https://review.bubsie.app), with its own database, signing
+key and fictional families. Real servers keep passwordless sign-in.
 
-A practical option is an isolated, fully functional review installation
-with a fictional family and reusable reviewer credentials. Reviewers can
-select it from **Advanced → Server URL → Save server**. The installation
-still needs a reusable sign-in method. The regular Bubsie server only
-offers passwordless sign-in. Keep production authentication unchanged.
-Keep the review installation available, isolate its database, disable
-outbound mail to real recipients and make the sample data resettable.
-Test the instructions from a clean phone, including account deletion and
-a second sign-in. Provide instructions in English. Put credentials only
-in each store’s private review fields, **App Review Information** on Apple
-and **App access** on Google Play. Include a working review contact and a
-short walkthrough of the log, charts, sharing and optional station mode.
+- `BUBSIE_API_DEMO_LOGINS` turns on demo sign-in there. It lists one
+  `email:password` pair per store. Servers without it don't have the mutation.
+  Never set it on a server with real families.
+- The app shows **Sign in to demo** only when its server is exactly
+  `https://review.bubsie.app`. For a local test, build with
+  `BUBSIE_DEMO_WEB_URL` set to your web origin.
+- Each sign-in fills in care up to today. After a reviewer deletes the
+  account, the next sign-in starts a new family.
+- All mail stays in a private [Mailpit](https://mailpit.axllent.org) inbox at
+  `review-mail.bubsie.app`. It never delivers anywhere else.
+
+The logins and the inbox password are in the `project-bubsie` vault as
+`review-login-play`, `review-login-apple` and `review-mailpit`. Paste them only
+into **App access** in Play Console and **App Review Information** in App Store
+Connect, with these instructions.
+
+> 1. On the sign-in screen, tap **Advanced**. In **Server URL**, enter
+>    `https://review.bubsie.app` and tap **Save server**.
+> 2. Enter the demo email and password and tap **Sign in to demo**. No code is
+>    needed, and the login can be used any number of times.
+> 3. You are now in a sample family. Tap **Diaper** to add an entry, start and
+>    finish a **Sleep** timer, then open **History → Week** and **Growth**.
+> 4. Account deletion emails a code. To test it, open
+>    `https://review-mail.bubsie.app` in a browser with the inbox login. In
+>    Bubsie, open **Settings → Account → Delete account**. Signing in to the demo
+>    again starts a new sample family.
 
 ## 4. Complete the listings and privacy forms
 

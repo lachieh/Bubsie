@@ -1478,3 +1478,32 @@ fn editing_from_history_preserves_the_scroll_position_and_handles_escape_and_bac
         assert_eq!(rt.find(&key).unwrap(), pos);
     }
 }
+
+#[test]
+fn partner_delivery_is_optional_and_separate_from_visible_timers_on_both_phones() {
+    use scenes::{PartnerSetup, partner_timers};
+    for os in [Os::Android, Os::Ios] {
+        let mut rt = screen(390., 844., scenes::today);
+        rt.update(|s, _| partner_timers(s, os, PartnerSetup::Ask));
+        rt.frame(0.5);
+        assert!(!rt.state.uses_server_push());
+        rt.click_by_role("button", "Keep off");
+        rt.frame(0.5);
+        assert_eq!(
+            rt.state.journal.prefs.push_choice,
+            crate::model::PushChoice::Off
+        );
+        assert_eq!(rt.state.journal.prefs.timers, Kind::TIMED);
+        assert!(rt.state.journal.prefs.timer_status_bar);
+        rt.click_by_role("switch", "Background updates");
+        rt.frame(0.5);
+        assert!(rt.state.uses_server_push());
+        rt.click_by_role("switch", "Background updates");
+        rt.frame(0.5);
+        assert!(!rt.state.uses_server_push());
+        rt.update(|s, _| partner_timers(s, os, PartnerSetup::Disabled));
+        rt.frame(0.5);
+        assert!(rt.find_by_role("switch", "Background updates").is_err());
+        rt.find_by_role("switch", "Sleep").unwrap();
+    }
+}

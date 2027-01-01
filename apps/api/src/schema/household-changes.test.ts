@@ -1,11 +1,17 @@
 /// <reference types="vitest/globals" />
 
-import { createECDH, randomBytes, randomUUID } from "node:crypto";
+import {
+  createECDH,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+} from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { babies, db, events, households, timerPush, users } from "@bubsie/db";
 import { eq, inArray } from "drizzle-orm";
 
+import { grantActivity } from "../timers/activity-return.js";
 import { drain, queueTimerPush } from "../timers/push.js";
 import type { createApiYoga as Yoga } from "../yoga.js";
 
@@ -37,6 +43,16 @@ describe.skipIf(!url)("shared caregiver updates", () => {
     process.env.BUBSIE_API_WEB_URL = "http://localhost:3000";
     process.env.BUBSIE_API_SMTP_HOST = "localhost";
     process.env.BUBSIE_API_SMTP_FROM = "test@bubsie.test";
+    process.env.BUBSIE_API_APNS_RELAY_TOKEN = randomBytes(32).toString("hex");
+    process.env.BUBSIE_API_FCM_APP_ID = "1:123456789:android:0123456789abcdef";
+    process.env.BUBSIE_API_FCM_API_KEY = `AIza${"a".repeat(35)}`;
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    process.env.BUBSIE_API_FCM_SERVICE_ACCOUNT = JSON.stringify({
+      type: "service_account",
+      client_email: "test@example.test",
+      project_id: "demo-bubsie",
+      private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
+    });
     const { createApiYoga } = await import("../yoga.js");
     const { createContext } = await import("../context.js");
     const { signToken } = await import("../auth/jwt.js");
@@ -295,6 +311,162 @@ describe.skipIf(!url)("shared caregiver updates", () => {
       )
     ).resolves.toStrictEqual({ recentEvents: [] });
   });
+
+  const registerPush = `mutation($installation:String!,$household:String,$topic:String,$apple:String,$appId:String,$fid:String){
+      setTimerPush(installation:$installation,household:$household,topic:$topic,apple:$apple,appId:$appId,fid:$fid)
+    }`;
+
+  it("authenticates capability discovery and confines registration to the server project and family", async () => {
+    const { messaging } = await import("../env.js");
+    if (!messaging) throw new Error("Missing test project");
+    const delivery =
+      "query {timerDelivery {ntfy apple fcm {appId apiKey projectId relay}}}";
+    await expect(request("invalid", delivery)).rejects.toThrow(
+      "Not authenticated"
+    );
+    await expect(request(second, delivery)).resolves.toMatchObject({
+      timerDelivery: { apple: "relay", fcm: messaging.project },
+    });
+    const phone = {
+      installation: randomUUID(),
+      household: homes[0],
+      appId: messaging.project.appId,
+      fid: randomBytes(16).toString("base64url"),
+      topic: randomUUID(),
+    };
+    const send = vi.spyOn(messaging, "send").mockResolvedValue("sent");
+    const id = randomUUID();
+    try {
+      await expect(
+        request(second, registerPush, { ...phone, appId: "other" })
+      ).rejects.toThrow("project unavailable");
+      await expect(request(neighbour, registerPush, phone)).rejects.toThrow(
+        "Household changed"
+      );
+      await request(second, registerPush, phone);
+      await request(first, start, { baby, id, op: randomUUID() });
+      await expect(drain()).resolves.toBe(1);
+      expect(send).toHaveBeenCalledWith(phone.fid, phone.topic);
+      send.mockResolvedValue("expired");
+      await request(first, update, {
+        id,
+        op: randomUUID(),
+        version: 1,
+        end: new Date().toISOString(),
+      });
+      await expect(drain()).resolves.toBe(1);
+      expect(send).toHaveBeenCalledTimes(2);
+      await expect(
+        db.select().from(timerPush).where(eq(timerPush.id, phone.installation))
+      ).resolves.toHaveLength(0);
+    } finally {
+      send.mockRestore();
+      await request(second, registerPush, { installation: phone.installation });
+      await discard(id);
+    }
+  });
+
+  const returnActivityToken = async (
+    phone: { topic: string; installation: string },
+    id: string,
+    token: string
+  ) => {
+    const mutation = `mutation($installation:String!,$id:String!,$token:String!,$proof:String!,$until:Int!) {
+          returnTimerActivityToken(installation:$installation,id:$id,token:$token,proof:$proof,until:$until)
+        }`;
+    const variables = {
+      ...grantActivity(phone.topic, id),
+      installation: phone.installation,
+      id,
+      token,
+    };
+    for (const wrong of [
+      { id: randomUUID() },
+      { until: 1 },
+      { installation: randomUUID() },
+      { proof: "a".repeat(43) },
+    ]) {
+      await expect(
+        request("invalid", mutation, { ...variables, ...wrong })
+      ).resolves.toStrictEqual({ returnTimerActivityToken: false });
+    }
+    await expect(
+      request("invalid", mutation, variables)
+    ).resolves.toStrictEqual({ returnTimerActivityToken: true });
+  };
+
+  it.each(["locked", "unlocked"])(
+    "ends the right activity when a %s phone returns its token after a stop",
+    async (screen) => {
+      const { apple } = await import("../env.js");
+      if (!apple) throw new Error("Missing test provider");
+      const send = vi.spyOn(apple, "send").mockResolvedValue("sent");
+      const phone = {
+        installation: randomUUID(),
+        topic: randomUUID(),
+        household: homes[0],
+      };
+      const settings = {
+        key: randomBytes(32).toString("base64"),
+        kinds: ["sleep"],
+        mode: "relay",
+        startToken: randomBytes(64).toString("hex"),
+        tokens: [],
+      };
+      const id = randomUUID();
+      try {
+        await request(second, registerPush, {
+          ...phone,
+          apple: JSON.stringify(settings),
+        });
+        await request(first, start, { baby, id, op: randomUUID() });
+        await expect(drain()).resolves.toBe(1);
+        expect(send).toHaveBeenCalledWith({
+          event: "start",
+          token: settings.startToken,
+          sealed: expect.any(String),
+        });
+        await request(first, update, {
+          id,
+          op: randomUUID(),
+          version: 1,
+          end: new Date().toISOString(),
+        });
+        await drain();
+        expect(send.mock.calls).toHaveLength(1);
+        const token = randomBytes(64).toString("hex");
+        await (screen === "locked"
+          ? returnActivityToken(phone, id, token)
+          : request(second, registerPush, {
+              ...phone,
+              apple: JSON.stringify({ ...settings, tokens: [{ id, token }] }),
+            }));
+        await expect(drain()).resolves.toBe(1);
+        expect(send).toHaveBeenLastCalledWith({
+          event: "end",
+          token,
+          sealed: expect.any(String),
+        });
+        expect(JSON.stringify(send.mock.calls)).not.toContain(id);
+        const [after] = await db
+          .select({ apple: timerPush.apple })
+          .from(timerPush)
+          .where(eq(timerPush.id, phone.installation));
+        expect(after.apple?.tokens).toStrictEqual([]);
+        await db.transaction((tx) =>
+          queueTimerPush(tx, homes[0], randomUUID(), id)
+        );
+        await drain();
+        expect(send.mock.calls).toHaveLength(2);
+      } finally {
+        send.mockRestore();
+        await request(second, registerPush, {
+          installation: phone.installation,
+        });
+        await discard(id);
+      }
+    }
+  );
 
   it("coalesces partner wakes and keeps a stop committed during delivery", async () => {
     vi.stubEnv("BUBSIE_TIMER_RELAY", "1");

@@ -21,15 +21,21 @@ internal object TimerPush {
         instance.isNotEmpty() && prefs(context).getString("instance", null) == instance
 
     fun sync(context: Context, state: JSONObject, first: Boolean) {
+        if (state.optBoolean("deliveryPending")) {
+            TimerMessaging.sync(context, state, first)
+            return
+        }
         val saved = prefs(context)
         val previous = saved.getString("instance", null)
-        val scope = state.string("pushScope")
+        val firebase = state.optJSONObject("firebase")
+        val scope = state.string("pushScope")?.takeIf { firebase == null }
         val same = scope != null && scope == saved.getString("scope", null)
         if (!same && previous != null) {
             saved.edit { clear() }
             UnifiedPush.unregister(context, previous)
             if (state.string("account") != null) Controls.push("off")
         }
+        TimerMessaging.sync(context, state, first)
         if (scope == null || (same && !first)) return
         if (NTFY !in UnifiedPush.getDistributors(context)) {
             Controls.push("missing")

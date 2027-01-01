@@ -299,3 +299,108 @@ fn timer_push_only_refreshes_the_registered_family_and_never_edits_the_log() {
         matches!(s.requests.pop_back(),Some(Request::TimerPush(_,body)) if body["topic"].is_null())
     );
 }
+
+#[test]
+fn self_hosted_push_requires_consent_for_this_project_and_permission() {
+    use crate::platform::Os;
+    let mut s = State::default();
+    scenes::partner_timers(&mut s, Os::Android, scenes::PartnerSetup::Ask);
+    assert!(s.needs_push_choice());
+    assert!(s.shown_controls()["firebase"].is_null());
+    assert_eq!(s.shown_controls()["askNotifications"], false);
+    s.choose_push(true);
+    let snapshot = s.shown_controls();
+    assert!(snapshot["firebase"]["appId"].is_string());
+    let registration=serde_json::json!({"scope":snapshot["pushScope"],"topic":Id::new_v4(),"appId":snapshot["firebase"]["appId"],"fid":"sample"}).to_string();
+    s.register_push(&registration);
+    assert!(
+        matches!(s.requests.pop_back(),Some(Request::TimerPush(_,body)) if body["fid"]=="sample" && body["auth"].is_null())
+    );
+    s.timers_allowed = Some(false);
+    assert!(s.shown_controls()["pushScope"].is_null());
+    s.timers_allowed = Some(true);
+    s.delivery
+        .as_mut()
+        .unwrap()
+        .fcm
+        .as_mut()
+        .unwrap()
+        .app_id
+        .push('a');
+    s.register_push(&registration);
+    assert!(s.needs_push_choice() && s.shown_controls()["firebase"].is_null());
+    assert!(
+        !s.requests
+            .iter()
+            .any(|r| matches!(r, Request::TimerPush(..)))
+    );
+    s.choose_push(false);
+    assert!(!s.needs_push_choice());
+    assert!(!s.control("timer-wake"));
+}
+
+#[test]
+fn only_the_official_server_can_default_to_push_and_a_disabled_server_cannot_register() {
+    use crate::platform::Os;
+    for os in [Os::Android, Os::Ios] {
+        let mut s = State::default();
+        scenes::partner_timers(&mut s, os, scenes::PartnerSetup::Hosted);
+        assert!(s.uses_server_push() && !s.needs_push_choice());
+        assert!(s.push_scope().is_some());
+        s.owner.as_mut().unwrap().server.api = "https://api.bubsie.app.example.test/graphql"
+            .parse()
+            .unwrap();
+        assert!(s.needs_push_choice() && s.push_scope().is_none());
+        s.choose_push(true);
+        s.journal.prefs.station = true;
+        assert!(s.push_scope().is_none());
+        s.journal.prefs.station = false;
+        s.delivery.as_mut().unwrap().apple = None;
+        s.delivery.as_mut().unwrap().fcm = None;
+        assert!(s.push_scope().is_none());
+    }
+}
+
+#[test]
+fn live_activity_registration_follows_consent_and_cannot_switch_to_a_relay_silently() {
+    use crate::platform::Os;
+    let mut s = State::default();
+    scenes::partner_timers(&mut s, Os::Ios, scenes::PartnerSetup::Ask);
+    s.apple_push_supported = false;
+    assert!(!s.needs_push_choice());
+    s.apple_push_supported = true;
+    s.delivery.as_mut().unwrap().apple = Some(crate::api::AppleDelivery::Direct);
+    s.choose_push(true);
+    s.toggle_timer(Kind::Pump);
+    let raw = crate::app::shortcuts::bridge::activity_snapshot(&s);
+    let owner = s.owner.as_ref().unwrap();
+    let household = s
+        .journal
+        .profile
+        .as_ref()
+        .unwrap()
+        .my_household
+        .as_ref()
+        .unwrap();
+    assert!(!raw.contains(owner.server.web.as_str()));
+    assert!(!raw.contains(owner.server.api.as_str()));
+    assert!(!raw.contains(&owner.user.to_string()));
+    assert!(!raw.contains(&household.id.to_string()));
+    let snapshot: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let payload=serde_json::json!({"scope":snapshot["pushScope"],"topic":Id::new_v4(),"apple":{"startToken":"sample"}}).to_string();
+    s.register_push(&payload);
+    let Some(Request::TimerPush(_, body)) = s.requests.pop_back() else {
+        panic!("missing activity registration")
+    };
+    let data: serde_json::Value = serde_json::from_str(body["apple"].as_str().unwrap()).unwrap();
+    assert_eq!(data["mode"], "direct");
+    assert_eq!(data["kinds"], serde_json::json!(["sleep", "feed"]));
+    s.delivery.as_mut().unwrap().apple = Some(crate::api::AppleDelivery::Relay);
+    assert!(s.needs_push_choice());
+    s.register_push(&payload);
+    assert!(
+        !s.requests
+            .iter()
+            .any(|r| matches!(r, Request::TimerPush(..)))
+    );
+}

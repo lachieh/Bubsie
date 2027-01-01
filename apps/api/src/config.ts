@@ -18,6 +18,22 @@ export default defineConfig({
       .describe(
         "Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates"
       ),
+    apnsCredentials: z
+      .string()
+      .optional()
+      .describe("Private Apple Live Activity provider settings as JSON"),
+    apnsRelayClients: z
+      .string()
+      .optional()
+      .describe(
+        "Comma-separated relay keys accepted by the App Store provider"
+      ),
+    apnsRelayToken: z
+      .string()
+      .optional()
+      .describe(
+        "Opt in to the Bubsie Live Activity relay with this server's key"
+      ),
     databaseUrl: z.string().describe("PostgreSQL connection string"),
     demoLogins: z
       .string()
@@ -25,6 +41,30 @@ export default defineConfig({
       .optional()
       .describe(
         "Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families"
+      ),
+    fcmApiKey: z
+      .string()
+      .optional()
+      .describe("Firebase Android client API key"),
+    fcmAppId: z
+      .string()
+      .optional()
+      .describe("Firebase Android app ID for app.bubsie.mobile"),
+    fcmRelayClients: z
+      .string()
+      .optional()
+      .describe(
+        "Comma-separated relay keys accepted by the Google Play provider"
+      ),
+    fcmRelayToken: z
+      .string()
+      .optional()
+      .describe("Opt in to the Bubsie Android relay with this server's key"),
+    fcmServiceAccount: z
+      .string()
+      .optional()
+      .describe(
+        "Private JSON service account for this server's Firebase project"
       ),
     jwtSecret: z.string().min(16).describe("Secret key for signing JWTs"),
     mcpOrigin: z
@@ -60,6 +100,10 @@ export default defineConfig({
       .string()
       .default("")
       .describe("SMTP username ('resend' for smtp.resend.com)"),
+    timerPushEnabled: z
+      .boolean()
+      .default(true)
+      .describe("Allow background partner timer delivery on Android and iOS"),
     webUrl: z
       .url()
       .describe(

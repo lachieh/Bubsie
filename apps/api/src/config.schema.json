@@ -7,6 +7,18 @@
       "type": "string",
       "pattern": "^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}(?:, *(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2})*$"
     },
+    "apnsCredentials": {
+      "description": "Private Apple Live Activity provider settings as JSON",
+      "type": "string"
+    },
+    "apnsRelayClients": {
+      "description": "Comma-separated relay keys accepted by the App Store provider",
+      "type": "string"
+    },
+    "apnsRelayToken": {
+      "description": "Opt in to the Bubsie Live Activity relay with this server's key",
+      "type": "string"
+    },
     "databaseUrl": {
       "type": "string",
       "description": "PostgreSQL connection string"
@@ -15,6 +27,26 @@
       "description": "Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families",
       "type": "string",
       "pattern": "^[^\\s:,]+@[^\\s:,]+:[^\\s:,]{16,}(,[^\\s:,]+@[^\\s:,]+:[^\\s:,]{16,})*$"
+    },
+    "fcmApiKey": {
+      "description": "Firebase Android client API key",
+      "type": "string"
+    },
+    "fcmAppId": {
+      "description": "Firebase Android app ID for app.bubsie.mobile",
+      "type": "string"
+    },
+    "fcmRelayClients": {
+      "description": "Comma-separated relay keys accepted by the Google Play provider",
+      "type": "string"
+    },
+    "fcmRelayToken": {
+      "description": "Opt in to the Bubsie Android relay with this server's key",
+      "type": "string"
+    },
+    "fcmServiceAccount": {
+      "description": "Private JSON service account for this server's Firebase project",
+      "type": "string"
     },
     "jwtSecret": {
       "type": "string",
@@ -60,6 +92,11 @@
       "default": "",
       "description": "SMTP username ('resend' for smtp.resend.com)",
       "type": "string"
+    },
+    "timerPushEnabled": {
+      "default": true,
+      "description": "Allow background partner timer delivery on Android and iOS",
+      "type": "boolean"
     },
     "webUrl": {
       "type": "string",

@@ -14,10 +14,13 @@ pub(super) fn rows(s: &State, p: Paint) -> Vec<El> {
 }
 
 pub(in crate::ui::settings) fn live_activities(s: &State, p: Paint) -> El {
-    let mut page = stack().gap(20.).child(
-        p.help("Stop a running timer or switch sides from the Lock Screen and Dynamic Island."),
-    );
-    if timers::blocked(s) {
+    let mut page = stack().gap(20.).child(p.help(
+        "Follow timers on the Lock Screen and Dynamic Island. iOS shows a silent alert when a partner starts a timer.",
+    ));
+    if !s.journal.prefs.station {
+        page = page.child(timers::partner(s, p));
+    }
+    if timers::blocked(s) && !s.needs_push_choice() {
         page = page.child(timers::blocked_card(
             p,
             "Live Activities are off for Bubsie",

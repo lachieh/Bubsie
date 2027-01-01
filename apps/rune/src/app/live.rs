@@ -73,7 +73,7 @@ impl State {
             })
     }
 
-    // ntfy owns the background connection when registered. Otherwise keep
+    // Registered phones rely on push in the background. Otherwise keep
     // the same server wait while Android lets the app run off screen.
     pub(super) fn observation_enabled(&self, tx: &Tx) -> bool {
         let prefs = &self.journal.prefs;
@@ -81,7 +81,7 @@ impl State {
             && (tx.window_visible()
                 || (self.os == crate::platform::Os::Android
                     && self.timers_allowed == Some(true)
-                    && (!prefs.partner_push || self.push_status != "ready")
+                    && self.push_status != "ready"
                     && !prefs.station
                     && !prefs.timers.is_empty()))
     }

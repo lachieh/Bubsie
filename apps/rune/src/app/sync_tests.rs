@@ -1821,6 +1821,7 @@ mod ios_bridge {
             match request {
                 Request::Profile => s.failed(request, profile_error.clone()),
                 Request::Recent(_) => s.failed(request, recent_error.clone()),
+                Request::TimerDelivery(_) => s.failed(request, Error::Unavailable),
                 _ => panic!("unexpected request"),
             }
         }
@@ -1981,6 +1982,7 @@ mod ios_bridge {
             let scope = original.control_scope(baby).unwrap();
             let mut s = State {
                 now: original.now,
+                os: crate::platform::Os::Ios,
                 current: Some(Request::Restore),
                 ..Default::default()
             };
@@ -2252,6 +2254,7 @@ mod ios_bridge {
             submit(2, "liveStop", &format!("{scope}/{}", timer.id));
         };
         let mut s = State {
+            os: crate::platform::Os::Ios,
             current: Some(Request::Restore),
             ..Default::default()
         };

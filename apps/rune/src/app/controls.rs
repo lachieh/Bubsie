@@ -146,9 +146,29 @@ impl State {
             });
         }
         data["statusBar"] = json!(prefs.timer_status_bar);
+        data["deliveryRevision"] = json!(self.delivery_revision);
+        if self.delivery.is_none()
+            && self.owner.is_some()
+            && !prefs.station
+            && !prefs.timers.is_empty()
+            && prefs.push_choice != crate::model::PushChoice::Off
+        {
+            data["deliveryPending"] = json!(true);
+        }
         if let Some(scope) = self.push_scope() {
             data["pushScope"] = json!(scope);
+            if let Some(project) = self.active_fcm() {
+                data["firebase"] = json!(project);
+            }
         }
+        data["askNotifications"] = json!(
+            self.delivery.is_some()
+                && !prefs.timers.is_empty()
+                && self.baby().is_some()
+                && !prefs.station
+                && !self.needs_push_choice()
+                && prefs.push_choice != crate::model::PushChoice::Off
+        );
         data["lockScreenDetails"] = json!(prefs.lock_screen_details);
         data
     }
@@ -170,10 +190,9 @@ impl State {
         data
     }
 
-    #[cfg(any(test, target_os = "android"))]
-    fn push_scope(&self) -> Option<String> {
+    pub(super) fn push_scope(&self) -> Option<String> {
         let prefs = &self.journal.prefs;
-        if !prefs.partner_push
+        if !(self.ntfy_selected() || self.uses_server_push())
             || prefs.station
             || prefs.timers.is_empty()
             || self.timers_allowed != Some(true)
@@ -186,15 +205,32 @@ impl State {
         if owner.server.web != self.web || owner.user != profile.me.id {
             return None;
         }
+        if self.os == crate::platform::Os::Ios {
+            let relay = self.delivery.as_ref()?.apple? == crate::api::AppleDelivery::Relay;
+            let mut hash = DefaultHasher::new();
+            (
+                owner.user,
+                household,
+                &owner.server.web,
+                &owner.server.api,
+                relay,
+            )
+                .hash(&mut hash);
+            return Some(format!("{:x}", hash.finish()));
+        }
+        let route = self
+            .active_fcm()
+            .map_or_else(|| String::from("ntfy"), |p| p.route());
         Some(format!(
-            "{} {} {}",
+            "{} {} {} {} {}",
             owner.user,
             household,
+            owner.server.web,
+            route,
             owner.server.api.origin().ascii_serialization()
         ))
     }
 
-    #[cfg(any(test, target_os = "android"))]
     pub(super) fn register_push(&mut self, value: &str) {
         use crate::api::Request;
         let Some(owner) = self.owner.clone() else {
@@ -235,15 +271,35 @@ impl State {
                 else {
                     return;
                 };
-                self.push_status = "connecting";
-                json!({
-                    "household":household.id,
-                    "topic":body["topic"],
-                    "publicKey":body["publicKey"],
-                    "auth":body["auth"],
-                })
+                if self.os == crate::platform::Os::Ios {
+                    let Some(mode) = self.delivery.as_ref().and_then(|d| d.apple) else {
+                        return;
+                    };
+                    let mut apple = body["apple"].clone();
+                    if !apple.is_object() {
+                        return;
+                    }
+                    apple["mode"] = json!(mode);
+                    apple["kinds"] = json!(self.journal.prefs.timers);
+                    json!({"household":household.id,"topic":body["topic"],"apple":apple.to_string()})
+                } else if let Some(project) = self.active_fcm() {
+                    if body["appId"] != project.app_id || !body["fid"].is_string() {
+                        return;
+                    }
+                    json!({"household":household.id,"topic":body["topic"],"appId":project.route(),"fid":body["fid"]})
+                } else {
+                    json!({
+                        "household":household.id,
+                        "topic":body["topic"],
+                        "publicKey":body["publicKey"],
+                        "auth":body["auth"],
+                    })
+                }
             }
         };
+        if registration["topic"].is_string() {
+            self.push_status = "connecting";
+        }
         self.requests
             .retain(|r| !matches!(r, Request::TimerPush(..)));
         self.enqueue(Request::TimerPush(Box::new(owner), registration));
@@ -252,7 +308,20 @@ impl State {
     pub(crate) fn control(&mut self, command: &str) -> bool {
         #[cfg(any(test, target_os = "android"))]
         if command == "timer-wake" {
-            if self.push_scope().is_none() {
+            if self.push_scope().is_none()
+                && !(self.delivery.is_none()
+                    && self.owner.is_some()
+                    && self.timers_allowed == Some(true)
+                    && !self.journal.prefs.station
+                    && !self.journal.prefs.timers.is_empty()
+                    && ((self.hosted_push()
+                        && self.journal.prefs.push_choice
+                            == crate::model::PushChoice::ServerDefault)
+                        || matches!(
+                            self.journal.prefs.push_choice,
+                            crate::model::PushChoice::Firebase(_)
+                        )))
+            {
                 return false;
             }
             // An in-flight read may predate this wake. Ensure at least one

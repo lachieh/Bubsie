@@ -191,6 +191,11 @@ one for the API), and an SMTP account for sign-in emails.
 
 4. Point your proxy at the web app on port `3000` and the API on port `4000`.
 
+[Partner timer delivery](apps/rune/README.md#background-updates-for-partner-timers)
+is optional. Configure it on the API or set `BUBSIE_API_TIMER_PUSH_ENABLED=false`
+to turn off all background push, including the bundled ntfy receiver. Timers
+still sync when you open Bubsie. Starts and stops may arrive late while it is closed.
+
 The API runs database migrations when it starts. Both servers refuse to start
 if a required URL or setting is missing, and print which one.
 

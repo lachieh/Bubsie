@@ -53,8 +53,8 @@ const prepare = (req: IncomingMessage, ws: boolean) => {
   return true;
 };
 
-export const timerServer = (api: RequestListener) => {
-  if (!enabled()) return createServer(api);
+export const timerServer = (api: RequestListener, allow = true) => {
+  if (!allow || !enabled()) return createServer(api);
   const proxy = createProxyServer({ target: relay, changeOrigin: true });
   proxy.on("error", (_error, _request, connection) => connection.destroy());
   const server = createServer((req, res) => {

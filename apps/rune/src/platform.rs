@@ -16,6 +16,9 @@ mod ios;
 #[cfg(target_os = "ios")]
 pub use ios::{exclude_journal_from_backup, open_settings, passkey};
 
+#[cfg(target_os = "ios")]
+pub static APPLE_PUSH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 const CANCELLED: &str = "Passkey cancelled or unavailable. Try again or use an email link.";
 
 #[cfg(target_arch = "wasm32")]

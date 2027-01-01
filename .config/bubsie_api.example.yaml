@@ -19,3 +19,14 @@ smtpFrom: noreply@localhost
 # Optional. Reusable logins for app store reviewers. Never set this on a server
 # with real families.
 # demoLogins: "play@review.example.com:a-long-password,apple@review.example.com:another-long-password"
+# Set false to turn off partner push entirely, including ntfy.
+# timerPushEnabled: false
+# Optional Android push. Set all three on the API only.
+# fcmAppId: "1:123456789:android:0123456789abcdef"
+# fcmApiKey: "Android client API key from google-services.json"
+# fcmServiceAccount: 'JSON contents of a service account key for this project'
+# For an iOS build signed by your team, set the private provider JSON.
+# apnsCredentials: 'JSON with teamId, keyId, bundleId, privateKey and sandbox'
+# For relayed delivery use issued keys instead of direct credentials.
+# fcmRelayToken: "issued Android relay key"
+# apnsRelayToken: "issued iPhone relay key"

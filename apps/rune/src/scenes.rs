@@ -254,6 +254,44 @@ pub const SCENES: &[Scene] = &[
     }),
     ("stations", |s| on(s, Os::Desktop, Some(Setting::Stations))),
     ("about", |s| on(s, Os::Desktop, Some(Setting::About))),
+    ("android-partner-ask", |s| {
+        partner_timers(s, Os::Android, PartnerSetup::Ask)
+    }),
+    ("android-partner-relay", |s| {
+        partner_timers(s, Os::Android, PartnerSetup::Ask);
+        s.delivery.as_mut().unwrap().fcm.as_mut().unwrap().relay = true;
+    }),
+    ("ios-partner-direct", |s| {
+        partner_timers(s, Os::Ios, PartnerSetup::Ask);
+        s.delivery.as_mut().unwrap().apple = Some(crate::api::AppleDelivery::Direct);
+    }),
+    ("android-partner-hosted", |s| {
+        partner_timers(s, Os::Android, PartnerSetup::Hosted)
+    }),
+    ("android-partner-on", |s| {
+        partner_timers(s, Os::Android, PartnerSetup::On)
+    }),
+    ("android-partner-off", |s| {
+        partner_timers(s, Os::Android, PartnerSetup::Off)
+    }),
+    ("android-partner-disabled", |s| {
+        partner_timers(s, Os::Android, PartnerSetup::Disabled)
+    }),
+    ("ios-partner-ask", |s| {
+        partner_timers(s, Os::Ios, PartnerSetup::Ask)
+    }),
+    ("ios-partner-hosted", |s| {
+        partner_timers(s, Os::Ios, PartnerSetup::Hosted)
+    }),
+    ("ios-partner-on", |s| {
+        partner_timers(s, Os::Ios, PartnerSetup::On)
+    }),
+    ("ios-partner-off", |s| {
+        partner_timers(s, Os::Ios, PartnerSetup::Off)
+    }),
+    ("ios-partner-disabled", |s| {
+        partner_timers(s, Os::Ios, PartnerSetup::Disabled)
+    }),
     ("timer-notifications", |s| {
         on(s, Os::Android, Some(Setting::TimerNotifications));
     }),
@@ -330,10 +368,84 @@ pub fn on(s: &mut State, os: Os, page: Option<Setting>) {
     today(s);
     s.os = os;
     s.timers_allowed = Some(true);
+    s.apple_push_supported = os == Os::Ios;
     s.open(Page::Settings);
     if let Some(page) = page {
         s.open(Page::Setting(page));
     }
+}
+
+#[derive(Clone, Copy)]
+pub enum PartnerSetup {
+    Ask,
+    Hosted,
+    Off,
+    Disabled,
+    On,
+}
+
+pub fn partner_timers(s: &mut State, os: Os, setup: PartnerSetup) {
+    use crate::{
+        api::{AndroidProject, AppleDelivery, TimerDelivery},
+        model::PushChoice,
+        storage::{Owner, Server},
+    };
+    let ios = os == Os::Ios;
+    on(
+        s,
+        os,
+        Some(if ios {
+            Setting::LiveActivities
+        } else {
+            Setting::TimerNotifications
+        }),
+    );
+    let hosted = matches!(setup, PartnerSetup::Hosted);
+    let enabled = !matches!(setup, PartnerSetup::Disabled);
+    let web = if hosted {
+        "https://bubsie.app/"
+    } else {
+        "https://home.example.test/"
+    };
+    let api = if hosted {
+        "https://api.bubsie.app/graphql"
+    } else {
+        "https://home.example.test/graphql"
+    };
+    s.web = web.parse().unwrap();
+    s.owner = Some(Owner {
+        user: s.journal.profile.as_ref().unwrap().me.id,
+        server: Server {
+            web: s.web.clone(),
+            api: api.parse().unwrap(),
+        },
+    });
+    let app_id = "1:123456789:android:0123456789abcdef";
+    s.delivery = Some(TimerDelivery {
+        apple: enabled.then_some(if hosted {
+            AppleDelivery::Direct
+        } else {
+            AppleDelivery::Relay
+        }),
+        ntfy: false,
+        fcm: enabled.then(|| AndroidProject {
+            app_id: app_id.into(),
+            api_key: "example".into(),
+            project_id: "family-demo".into(),
+            relay: false,
+        }),
+    });
+    s.journal.prefs.push_choice = match setup {
+        PartnerSetup::Off => PushChoice::Off,
+        PartnerSetup::On if ios => PushChoice::Apple { relay: true },
+        PartnerSetup::On => PushChoice::Firebase(app_id.into()),
+        _ => PushChoice::ServerDefault,
+    };
+    if s.uses_server_push() {
+        s.push_status = "ready";
+    }
+    s.live_updates_allowed = true;
+    s.journal.prefs.timer_status_bar = !matches!(setup, PartnerSetup::On);
 }
 
 fn setup(s: &mut State) {

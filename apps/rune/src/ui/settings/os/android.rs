@@ -44,41 +44,18 @@ pub(in crate::ui::settings) fn timer_notifications(s: &State, p: Paint) -> El {
     let bar_help = if !bar {
         "Timers appear only in the notification area."
     } else if s.live_updates_allowed {
-        "See elapsed time for timers you start. Expand a partner’s timer and tap Pin to follow it here."
+        "To see elapsed time for a partner’s timer, expand the notification and tap Pin."
     } else {
         "Android can show a timer icon. Elapsed time in the bar needs Live Updates, which are off or unavailable."
     };
-    let push = prefs.partner_push;
-    let origin = s
-        .owner
-        .as_ref()
-        .map(|o| o.server.api.origin().ascii_serialization())
-        .unwrap_or_default();
-    let help = match (push, s.push_status) {
-        (false, _) => format!(
-            "To get updates while Bubsie sleeps, install ntfy and set its default server to {origin}."
-        ),
-        (true, "ready") => {
-            "Registered. Open ntfy once to start delivery. You can hide its service notification in Android settings."
-                .into()
-        }
-        (true, "server") => {
-            format!("Set ntfy’s default server to {origin}, then turn this off and on again.")
-        }
-        (true, "missing") => {
-            format!("Install ntfy, enable UnifiedPush and set its default server to {origin}.")
-        }
-        (true, "failed") => {
-            "Couldn’t connect. Check ntfy and your server, then turn this off and on again.".into()
-        }
-        _ if prefs.timers.is_empty() => "Select a timer type to receive updates.".into(),
-        _ => "Connecting to ntfy…".into(),
-    };
     let blocked = timers::blocked(s);
-    let mut page = stack().gap(20.).child(p.help(
-        "Timers are silent and stay visible until they finish. Expand a timer to pause or finish it.",
-    ));
-    if blocked {
+    let mut page = stack()
+        .gap(20.)
+        .child(p.help("Timers appear silently and stay visible until they stop."));
+    if !prefs.station {
+        page = page.child(timers::partner(s, p));
+    }
+    if blocked && !s.needs_push_choice() {
         page = page.child(timers::blocked_card(
             p,
             "Android is blocking these notifications",
@@ -88,16 +65,6 @@ pub(in crate::ui::settings) fn timer_notifications(s: &State, p: Paint) -> El {
     }
     page = page
         .child(section(p, "Show running timers", timers::switches(s, p)))
-        .child(section(
-            p,
-            "Partner timers",
-            switch(p, "partner-push", "Receive with ntfy", Some(&help), push)
-                .disable_if(!push && (blocked || prefs.timers.is_empty() || prefs.station))
-                .on_press(move |s: &mut State| {
-                    s.push_status = "";
-                    s.preferences(|p| p.partner_push = !push);
-                }),
-        ))
         .child(section(
             p,
             "Status bar",
@@ -138,4 +105,44 @@ pub(in crate::ui::settings) fn timer_notifications(s: &State, p: Paint) -> El {
             .on_press(State::open_os_settings),
         ],
     ))
+}
+
+pub(super) fn ntfy(s: &State, p: Paint) -> El {
+    let prefs = &s.journal.prefs;
+    let disabled = prefs.timers.is_empty();
+    let push = s.ntfy_selected();
+    let origin = s
+        .owner
+        .as_ref()
+        .map(|o| o.server.api.origin().ascii_serialization())
+        .unwrap_or_default();
+    let help = match (push, s.push_status) {
+        (false, _) => format!(
+            "To get updates while Bubsie sleeps, install ntfy and set its default server to {origin}."
+        ),
+        (true, "ready") => {
+            "Registered. Open ntfy once to start delivery. You can hide its service notification in Android settings."
+                .into()
+        }
+        (true, "server") => {
+            format!("Set ntfy’s default server to {origin}, then turn this off and on again.")
+        }
+        (true, "missing") => {
+            format!("Install ntfy, enable UnifiedPush and set its default server to {origin}.")
+        }
+        (true, "failed") => {
+            "Couldn’t connect. Check ntfy and your server, then turn this off and on again.".into()
+        }
+        _ if prefs.timers.is_empty() => "Select a timer type to receive updates.".into(),
+        _ => "Connecting to ntfy…".into(),
+    };
+
+    let help = if push {
+        help
+    } else {
+        format!("{} {help}", timers::DELAY)
+    };
+    switch(p, "partner-push", "Receive with ntfy", Some(&help), push)
+        .disable_if(!push && disabled)
+        .on_press(move |s: &mut State| s.choose_push(!push))
 }

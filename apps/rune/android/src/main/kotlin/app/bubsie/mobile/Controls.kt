@@ -98,7 +98,7 @@ internal object Controls {
 
     fun push(value: String): Boolean {
         if (snapshot == null) return false
-        send("ntfy:$value")
+        send("timer-push:$value")
         return true
     }
 
@@ -168,7 +168,9 @@ internal object Controls {
     }
 
     fun setResumed(host: BubsieActivity, value: Boolean) {
-        if (activity.get() === host) resumed = value
+        if (activity.get() !== host) return
+        resumed = value
+        if (value && snapshot != null && state.optBoolean("askNotifications")) host.requestNotifications()
     }
 
     // Both hosts publish. Only a resumed Activity can consume a widget action.
@@ -202,9 +204,12 @@ internal object Controls {
             next.optJSONObject("reminders")?.let { Reminders(app).update(it, first) }
             snapshot = value
             val settingsChanged = state.optBoolean("statusBar", true) != next.optBoolean("statusBar", true)
+            val renew = first || state.optBoolean("deliveryPending") ||
+                state.optLong("deliveryRevision") != next.optLong("deliveryRevision")
             state = next
             if (settingsChanged) reportPermission()
-            TimerPush.sync(app, next, first)
+            if (resumed && next.optBoolean("askNotifications")) activity.get()?.requestNotifications()
+            TimerPush.sync(app, next, renew)
             (app as? VoiceHost)?.update(next.optJSONObject("voice"), on = next.opt("voice") != false)
             // A cold push must not briefly repost a cached, already stopped timer.
             if (TimerPush.WAKE !in pending) render()

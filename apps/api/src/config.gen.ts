@@ -5,10 +5,26 @@
 export interface Config {
   /** Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates */
   androidCertificateSha256?: string;
+  /** Private Apple Live Activity provider settings as JSON */
+  apnsCredentials?: string;
+  /** Comma-separated relay keys accepted by the App Store provider */
+  apnsRelayClients?: string;
+  /** Opt in to the Bubsie Live Activity relay with this server's key */
+  apnsRelayToken?: string;
   /** PostgreSQL connection string */
   databaseUrl: string;
   /** Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families */
   demoLogins?: string;
+  /** Firebase Android client API key */
+  fcmApiKey?: string;
+  /** Firebase Android app ID for app.bubsie.mobile */
+  fcmAppId?: string;
+  /** Comma-separated relay keys accepted by the Google Play provider */
+  fcmRelayClients?: string;
+  /** Opt in to the Bubsie Android relay with this server's key */
+  fcmRelayToken?: string;
+  /** Private JSON service account for this server's Firebase project */
+  fcmServiceAccount?: string;
   /** Secret key for signing JWTs */
   jwtSecret: string;
   /** Trusted MCP service origin for caregiver sign-in links */
@@ -27,6 +43,8 @@ export interface Config {
   smtpPort?: number;
   /** SMTP username ('resend' for smtp.resend.com) */
   smtpUser?: string;
+  /** Allow background partner timer delivery on Android and iOS */
+  timerPushEnabled?: boolean;
   /** Public URL of the web app, used for CORS, passkeys, and email links */
   webUrl: string;
 }

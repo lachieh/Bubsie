@@ -330,7 +330,7 @@ export const writeEvent = async (
       : await guard(tx, args, write, userId, id, existing, Boolean(tombstone));
     const event = error ? undefined : await applyWrite(tx, write, id, existing);
     if (!error && (activeTimer(existing) || activeTimer(event))) {
-      await queueTimerPush(tx, householdId, userId);
+      await queueTimerPush(tx, householdId, userId, id);
     }
     if (operationId) {
       await tx.insert(eventReceipts).values({

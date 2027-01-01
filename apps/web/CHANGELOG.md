@@ -1,5 +1,11 @@
 # @bubsie/web
 
+## 0.13.0
+
+### Minor Changes
+
+- 3120125: Configure partner timer updates on the server. Android can receive silent refresh signals through Firebase and iPhone can start and end Live Activities through Apple. Self-hosted users can opt in on each phone or keep background updates off.
+
 ## 0.12.0
 
 ### Minor Changes

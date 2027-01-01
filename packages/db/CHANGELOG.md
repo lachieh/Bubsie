@@ -1,5 +1,14 @@
 # @bubsie/db
 
+## 0.2.3
+
+### Patch Changes
+
+- f9b2090: Android timers stay silent while running and disappear when finished.
+  Use ntfy with your own Bubsie server for partner updates while the app sleeps.
+  Show a sleep icon and elapsed time on supported phones, or keep timers in the
+  notification area.
+
 ## 0.2.2
 
 ### Patch Changes

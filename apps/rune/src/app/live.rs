@@ -73,8 +73,21 @@ impl State {
             })
     }
 
+    // ntfy owns the background connection when registered. Otherwise keep
+    // the same server wait while Android lets the app run off screen.
+    pub(super) fn observation_enabled(&self, tx: &Tx) -> bool {
+        let prefs = &self.journal.prefs;
+        self.can_observe()
+            && (tx.window_visible()
+                || (self.os == crate::platform::Os::Android
+                    && self.timers_allowed == Some(true)
+                    && (!prefs.partner_push || self.push_status != "ready")
+                    && !prefs.station
+                    && !prefs.timers.is_empty()))
+    }
+
     pub(super) fn observe_household(&mut self, tx: &mut Tx) {
-        if !tx.window_visible() || !self.can_observe() {
+        if !self.observation_enabled(tx) {
             self.live = Live::default();
             return;
         }

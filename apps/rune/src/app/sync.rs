@@ -37,6 +37,10 @@ impl Request {
     }
 
     fn foreground(&self) -> bool {
+        #[cfg(any(test, target_os = "android"))]
+        if matches!(self, Self::TimerPush(..)) {
+            return false;
+        }
         #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
         if matches!(self, Self::VoiceHistory { .. }) {
             return false;
@@ -188,10 +192,23 @@ impl State {
         #[cfg(all(target_os = "ios", not(test)))]
         let previous_home = self.home_read();
         self.now = self.journal.corrected(Utc::now());
-        if !tx.window_visible() {
+        let mut changed = false;
+        #[cfg(all(target_os = "android", not(test)))]
+        {
+            let allowed = crate::platform::live_updates_allowed();
+            changed |= self.live_updates_allowed != allowed;
+            self.live_updates_allowed = allowed;
+        }
+        #[cfg(all(any(target_os = "ios", target_os = "android"), not(test)))]
+        {
+            let allowed = crate::platform::timers_allowed();
+            changed |= self.timers_allowed != allowed;
+            self.timers_allowed = allowed;
+        }
+        // Discard late replies before draining the inbox on a hidden phone.
+        if !self.observation_enabled(tx) {
             self.live = Default::default();
         }
-        let mut changed = false;
         while let Some(notice) = self.engine.as_ref().and_then(Engine::take) {
             match notice {
                 Notice::Picked(id, value) => {
@@ -200,6 +217,11 @@ impl State {
                 }
                 #[cfg(target_os = "android")]
                 Notice::Control(command) => {
+                    if let Some(config) = command.strip_prefix("ntfy:") {
+                        self.register_push(config);
+                        changed = true;
+                        continue;
+                    }
                     let done = self.control(&command);
                     changed |= done;
                     self.control_receipts.push((command, done));
@@ -332,9 +354,6 @@ impl State {
         }
         #[cfg(all(any(target_os = "ios", target_os = "android"), not(test)))]
         {
-            let allowed = crate::platform::timers_allowed();
-            changed |= self.timers_allowed != allowed;
-            self.timers_allowed = allowed;
             let allowed = crate::platform::reminders_allowed();
             changed |= self.reminders_allowed != allowed;
             self.reminders_allowed = allowed;
@@ -435,10 +454,24 @@ impl State {
             && !self.saving
             && !self.unsaved
         {
-            let receipts = std::mem::take(&mut self.control_receipts);
+            // Keep Android's expedited job until all the current household
+            // reads finish and the refreshed journal has been persisted.
+            let mut receipts = std::mem::take(&mut self.control_receipts);
+            if self.current.is_some() || !self.requests.is_empty() {
+                let (waiting, done) = receipts
+                    .into_iter()
+                    .partition(|(command, _)| command == "timer-wake");
+                self.control_receipts = waiting;
+                receipts = done;
+            }
             crate::platform::publish_controls(&self.control_update(&receipts).to_string());
         }
-        let clock = self.visible_clock(previous);
+        // Android ticks the notification chronometer without waking the app.
+        let clock = if !tx.window_visible() && self.os == crate::platform::Os::Android {
+            None
+        } else {
+            self.visible_clock(previous)
+        };
         let live = clock == Some(1)
             || self.waiting_for_recent.is_some()
             || self.redirect_deadline.is_some()
@@ -1266,6 +1299,12 @@ impl State {
     fn completed(&mut self, request: Request) {
         use Request::*;
         match request {
+            #[cfg(any(test, target_os = "android"))]
+            TimerPush(_, body) => {
+                if body["topic"].is_string() && self.push_status == "connecting" {
+                    self.push_status = "ready";
+                }
+            }
             SendDeletionCode => {
                 self.fields.set("deletion", "");
                 self.deletion_resend_at = Some(self.now + TimeDelta::minutes(1));
@@ -1375,6 +1414,11 @@ impl State {
         if let Request::Poll(code) = &request
             && !self.waiting_for_station(code)
         {
+            return;
+        }
+        #[cfg(any(test, target_os = "android"))]
+        if matches!(request, Request::TimerPush(..)) && error != Error::Expired {
+            self.push_status = "failed";
             return;
         }
         if error == Error::Expired {

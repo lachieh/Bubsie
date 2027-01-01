@@ -183,6 +183,8 @@ pub enum Request {
         fields: Value,
     },
     DeleteMeasurement(Id),
+    #[cfg(any(test, target_os = "android"))]
+    TimerPush(Box<Owner>, Value),
     SignOut,
 }
 
@@ -1241,7 +1243,38 @@ impl Api {
                 let _lock = crate::browser::SessionLock::deletion().await?;
                 self.account_deletion(Some(code)).await
             }
+            #[cfg(any(test, target_os = "android"))]
+            TimerPush(owner, registration) => {
+                let session = self
+                    .session
+                    .as_ref()
+                    .filter(|s| s.owner() == **owner)
+                    .ok_or(Error::Invalid("Timer account changed"))?;
+                let mut vars = registration.clone();
+                vars["installation"] = json!(session.id);
+                let response = self.authorized(SET_TIMER_PUSH, vars).await?;
+                if response["setTimerPush"] != true {
+                    return Err(BAD_REPLY);
+                }
+                Ok(Reply::Ok)
+            }
             SignOut => {
+                #[cfg(target_os = "android")]
+                if let Some(session) = self.session.clone()
+                    && self
+                        .read_local()
+                        .is_ok_and(|local| local.journal.prefs.partner_push)
+                {
+                    // Sign-out remains local and immediate if the server is offline.
+                    let api = Self::new(self.vault.clone());
+                    let _ = std::thread::Builder::new().spawn(move || {
+                        let _ = pollster::block_on(api.send(
+                            &session,
+                            SET_TIMER_PUSH,
+                            &json!({"installation":session.id}),
+                        ));
+                    });
+                }
                 #[cfg(target_arch = "wasm32")]
                 let _lock = crate::browser::SessionLock::acquire().await?;
                 #[cfg(target_arch = "wasm32")]
@@ -1253,6 +1286,9 @@ impl Api {
         }
     }
 }
+
+#[cfg(any(test, target_os = "android"))]
+const SET_TIMER_PUSH: &str = "mutation($installation:String!,$household:String,$topic:String,$publicKey:String,$auth:String){setTimerPush(installation:$installation,household:$household,topic:$topic,publicKey:$publicKey,auth:$auth)}";
 
 include!("operations.rs");
 

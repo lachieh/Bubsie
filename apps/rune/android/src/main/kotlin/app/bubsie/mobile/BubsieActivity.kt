@@ -93,6 +93,7 @@ class BubsieActivity : RuneActivity() {
         Controls.setResumed(this, true)
         super.onResume()
         Controls.reportPermission()
+        if (Controls.state.has("pushScope")) TimerPush.sync(this, Controls.state, true)
         Controls.render()
         CareWidget.refresh(this)
         HomeWidgets.refreshSoon(this)

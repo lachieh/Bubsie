@@ -90,10 +90,11 @@ class TimerNotificationsTest {
         assertFalse(NotificationCompat.isRequestPromotedOngoing(n))
     }
 
-    @Test fun aPrivateChipNeverFallsBackToTimeEvenBeforeTheLockBroadcast() {
+    @Test fun unlockedChipUsesTheChronometerAndLockedNotificationsAreRedacted() {
         val live = render()
         assertEquals(Notification.VISIBILITY_PRIVATE, live.visibility)
-        assertEquals("Timer", NotificationCompat.getShortCriticalText(live))
+        assertNull(NotificationCompat.getShortCriticalText(live))
+        assertTrue(live.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
         assertRedacted(live.publicVersion)
         assertRedacted(render(locked = true))
         state.put("multiple", true)
@@ -113,7 +114,7 @@ class TimerNotificationsTest {
     @Test fun promotionSettingsAndCaregiverChangesLeaveTheOrdinaryTimerUsable() {
         allowed = false
         val ordinary = render()
-        assertTrue(notifications.enabled)
+        assertTrue(notifications.enabled(state))
         assertFalse(NotificationCompat.isRequestPromotedOngoing(ordinary))
         assertEquals(start, ordinary.`when`)
         allowed = true
@@ -132,7 +133,7 @@ class TimerNotificationsTest {
         importance(NotificationManager.IMPORTANCE_MIN)
         assertFalse(NotificationCompat.isRequestPromotedOngoing(render()))
         importance(NotificationManager.IMPORTANCE_NONE)
-        assertFalse(notifications.enabled)
+        assertFalse(notifications.enabled(state))
         notifications.render(state, false)
         assertTrue(manager.activeNotifications.isEmpty())
     }
@@ -140,19 +141,93 @@ class TimerNotificationsTest {
     @Test fun disablingAllNotificationsRemovesActiveTimers() {
         render()
         shadowOf(manager).setNotificationsEnabled(false)
-        assertFalse(notifications.enabled)
+        assertFalse(notifications.enabled(state))
         notifications.render(state, false)
         assertTrue(manager.activeNotifications.isEmpty())
     }
 
-    @Test fun nightModeSilencesTimersOnBothSidesOfTheLockScreen() {
+    @Test fun timersStaySilentEvenWhenNightModeIsOff() {
         state.put("reminders", JSONObject().put("silent", true))
         val live = render()
         assertEquals(Notification.GROUP_ALERT_SUMMARY, live.groupAlertBehavior)
         assertTrue(NotificationCompat.isRequestPromotedOngoing(live))
         assertEquals(Notification.GROUP_ALERT_SUMMARY, render(locked = true).groupAlertBehavior)
         state.getJSONObject("reminders").put("silent", false)
-        assertEquals(Notification.GROUP_ALERT_ALL, render().groupAlertBehavior)
+        assertEquals(Notification.GROUP_ALERT_SUMMARY, render().groupAlertBehavior)
+    }
+
+    @Test fun sleepingShowsSleepIconAndTheAreaSettingMovesOneSilentTimerWithoutStoppingIt() {
+        timers.getJSONObject(tag).put("kind", "sleep")
+        val live = render()
+        assertEquals(R.drawable.ic_sleep, live.smallIcon.resId)
+        assertEquals(R.drawable.ic_timer, live.publicVersion.smallIcon.resId)
+        assertNull(NotificationCompat.getShortCriticalText(live))
+        state.put("statusBar", false)
+        val area = render()
+        assertNotEquals(live.channelId, area.channelId)
+        assertEquals(NotificationManager.IMPORTANCE_MIN, manager.getNotificationChannel(area.channelId).importance)
+        assertEquals(Notification.GROUP_ALERT_SUMMARY, area.groupAlertBehavior)
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(area))
+        assertTrue(area.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(start, area.`when`)
+        assertEquals(commands(live), commands(area))
+        assertEquals(1, manager.activeNotifications.size)
+        state.put("statusBar", true)
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(render()))
+    }
+
+    @Test fun partnerTimerNeedsAnExplicitPinAndItExpiresWithTheInterval() {
+        fun remote(id: String) = timer(tag, id).put("liveUpdate", false).put("canPin", true)
+        fun tap(label: String) {
+            val action = render().actions.single { it.title == label }
+            val intent = shadowOf(action.actionIntent).savedIntent
+            assertTrue(action.actionIntent.isImmutable)
+            assertEquals(TimerPin::class.java.name, intent.component!!.className)
+            TimerPin().onReceive(app, intent)
+        }
+        timers.put(tag, remote("a"))
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(render()))
+        tap("Pin")
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(render()))
+        assertRedacted(render(locked = true))
+        tap("Unpin")
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(render()))
+        tap("Pin")
+        timers.put(tag, remote("b"))
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(render()))
+        state.put("statusBar", false)
+        assertFalse(render().actions.any { it.title == "Pin" })
+    }
+
+    @Test fun stoppingAPartnerTimerClearsOnlyItsNotificationAndPinInEitherMode() {
+        val sleep = "two/sleep"
+        val remote = timer(sleep).put("kind", "sleep").put("title", "Sleep")
+            .put("liveUpdate", false).put("canPin", true)
+        for (bar in listOf(true, false)) {
+            state.put("statusBar", bar)
+            timers.put(sleep, remote)
+            render()
+            fun posted() = manager.activeNotifications.single { it.tag == sleep }.notification
+            assertTrue(posted().flags and Notification.FLAG_ONGOING_EVENT != 0)
+            if (bar) {
+                val pin = posted().actions.single { it.title == "Pin" }
+                TimerPin().onReceive(app, shadowOf(pin.actionIntent).savedIntent)
+                render()
+                assertTrue(NotificationCompat.isRequestPromotedOngoing(posted()))
+            }
+            timers.remove(sleep)
+            render(locked = true)
+            render()
+            assertEquals(tag, manager.activeNotifications.single().tag)
+            timers.put(sleep, remote)
+            render()
+            assertFalse(NotificationCompat.isRequestPromotedOngoing(posted()))
+            timers.remove(sleep)
+            timers.remove(tag)
+            notifications.render(state, false)
+            assertTrue(manager.activeNotifications.isEmpty())
+            timers.put(tag, timer(tag))
+        }
     }
 
     @Test fun dismissalSurvivesRedrawAndOnlyAppliesToOneBabysCurrentSegment() {

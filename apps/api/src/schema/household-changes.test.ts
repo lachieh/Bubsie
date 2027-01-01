@@ -1,11 +1,12 @@
 /// <reference types="vitest/globals" />
 
-import { randomUUID } from "node:crypto";
+import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { babies, db, events, households, users } from "@bubsie/db";
+import { babies, db, events, households, timerPush, users } from "@bubsie/db";
 import { eq, inArray } from "drizzle-orm";
 
+import { drain, queueTimerPush } from "../timers/push.js";
 import type { createApiYoga as Yoga } from "../yoga.js";
 
 const url = process.env.DATABASE_URL;
@@ -293,6 +294,90 @@ describe.skipIf(!url)("shared caregiver updates", () => {
         { baby }
       )
     ).resolves.toStrictEqual({ recentEvents: [] });
+  });
+
+  it("coalesces partner wakes and keeps a stop committed during delivery", async () => {
+    vi.stubEnv("BUBSIE_TIMER_RELAY", "1");
+    const register = `mutation($installation:String!,$household:String,$auth:String,$publicKey:String,$topic:String){
+      setTimerPush(installation:$installation,household:$household,auth:$auth,publicKey:$publicKey,topic:$topic)
+    }`;
+    const device = (household: string) => ({
+      installation: randomUUID(),
+      household,
+      auth: randomBytes(16).toString("base64url"),
+      publicKey: createECDH("prime256v1").generateKeys().toString("base64url"),
+      topic: `up${randomBytes(6).toString("hex")}`,
+    });
+    const phone = device(homes[0]);
+    const sender = device(homes[0]);
+    const otherPhone = device(homes[1]);
+    const pending = async () => {
+      const [row] = await db
+        .select()
+        .from(timerPush)
+        .where(eq(timerPush.id, phone.installation));
+      return row?.pending;
+    };
+    const signOff = (token: string, installation: string) =>
+      request(token, register, { installation });
+    try {
+      await expect(request("invalid", register, phone)).rejects.toThrow(
+        "Not authenticated"
+      );
+      await expect(request(neighbour, register, phone)).rejects.toThrow(
+        "Household changed"
+      );
+      await expect(
+        request(second, register, {
+          ...phone,
+          topic: "https://other.example/upAbcd12345678",
+        })
+      ).rejects.toThrow("Invalid timer subscription");
+      await request(second, register, phone);
+      await request(second, register, phone);
+      await request(first, register, sender);
+      await request(neighbour, register, otherPhone);
+      await signOff(first, phone.installation);
+      await expect(pending()).resolves.toBeNull();
+      await expect(
+        db.transaction(async (tx) => {
+          await queueTimerPush(tx, homes[0], randomUUID());
+          throw new Error("rollback");
+        })
+      ).rejects.toThrow("rollback");
+      await expect(pending()).resolves.toBeNull();
+      const cmd = { id: randomUUID(), baby, op: randomUUID() };
+      await request(first, start, cmd);
+      const wake = await pending();
+      expect(wake).toBeTruthy();
+      await request(first, start, cmd);
+      await expect(pending()).resolves.toBe(wake);
+      const seen: string[] = [];
+      const count = await drain(async (sub) => {
+        seen.push(sub.id);
+        await request(first, update, {
+          id: cmd.id,
+          op: randomUUID(),
+          end: new Date().toISOString(),
+          version: 1,
+        });
+      });
+      expect(count).toBe(1);
+      expect(seen).toStrictEqual([phone.installation]);
+      await expect(pending()).resolves.toBeTruthy();
+      await expect(pending()).resolves.not.toBe(wake);
+      await drain((sub) => {
+        seen.push(sub.id);
+        return Promise.resolve();
+      });
+      expect(seen).toStrictEqual([phone.installation, phone.installation]);
+      await expect(pending()).resolves.toBeNull();
+      await signOff(second, phone.installation);
+      await expect(pending()).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      await db.delete(timerPush).where(inArray(timerPush.householdId, homes));
+    }
   });
 
   it("rechecks membership before delivering a revision and after reconnect", async () => {

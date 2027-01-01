@@ -104,18 +104,18 @@ impl State {
                                 .timestamp_millis()
                                 .saturating_sub(self.journal.clock_offset_ms)
                         );
-                        notification["liveUpdate"] = json!(
-                            !paused
-                                && e.started_at <= self.now
-                                && e.logged_by_id == Some(profile.me.id)
-                                && self
-                                    .journal
-                                    .local_starts
-                                    .get(&baby.id)
-                                    .and_then(|by_kind| by_kind.get(&kind))
-                                    == Some(&e.id)
-                                && !self.journal.blocked(e.id)
-                        );
+                        let eligible =
+                            !paused && e.started_at <= self.now && !self.journal.blocked(e.id);
+                        let local = e.logged_by_id == Some(profile.me.id)
+                            && self
+                                .journal
+                                .local_starts
+                                .get(&baby.id)
+                                .and_then(|by_kind| by_kind.get(&kind))
+                                == Some(&e.id);
+                        notification["liveUpdate"] = json!(eligible && local);
+                        notification["canPin"] = json!(eligible && !local && e.version.is_some());
+                        notification["kind"] = json!(key);
                     }
                 } else if selected && kind != Kind::Pump {
                     let last = events
@@ -145,6 +145,10 @@ impl State {
                     .any(|kind| key.rsplit('/').next() == Some(kind.key()))
             });
         }
+        data["statusBar"] = json!(prefs.timer_status_bar);
+        if let Some(scope) = self.push_scope() {
+            data["pushScope"] = json!(scope);
+        }
         data["lockScreenDetails"] = json!(prefs.lock_screen_details);
         data
     }
@@ -166,7 +170,106 @@ impl State {
         data
     }
 
+    #[cfg(any(test, target_os = "android"))]
+    fn push_scope(&self) -> Option<String> {
+        let prefs = &self.journal.prefs;
+        if !prefs.partner_push
+            || prefs.station
+            || prefs.timers.is_empty()
+            || self.timers_allowed != Some(true)
+        {
+            return None;
+        }
+        let profile = self.journal.profile.as_ref()?;
+        let household = profile.my_household.as_ref()?.id;
+        let owner = self.owner.as_ref()?;
+        if owner.server.web != self.web || owner.user != profile.me.id {
+            return None;
+        }
+        Some(format!(
+            "{} {} {}",
+            owner.user,
+            household,
+            owner.server.api.origin().ascii_serialization()
+        ))
+    }
+
+    #[cfg(any(test, target_os = "android"))]
+    pub(super) fn register_push(&mut self, value: &str) {
+        use crate::api::Request;
+        let Some(owner) = self.owner.clone() else {
+            return;
+        };
+        let registration = match value {
+            "off" | "unregistered" => {
+                self.push_status = if value == "off" { "" } else { "failed" };
+                json!({})
+            }
+            "missing" => {
+                self.push_status = "missing";
+                return;
+            }
+            "failed" => {
+                self.push_status = "failed";
+                return;
+            }
+            "server" => {
+                self.push_status = "server";
+                return;
+            }
+            _ => {
+                let Some(scope) = self.push_scope() else {
+                    return;
+                };
+                let Ok(body) = serde_json::from_str::<Value>(value) else {
+                    return;
+                };
+                if body["scope"] != scope || !body["topic"].is_string() {
+                    return;
+                }
+                let Some(household) = self
+                    .journal
+                    .profile
+                    .as_ref()
+                    .and_then(|p| p.my_household.as_ref())
+                else {
+                    return;
+                };
+                self.push_status = "connecting";
+                json!({
+                    "household":household.id,
+                    "topic":body["topic"],
+                    "publicKey":body["publicKey"],
+                    "auth":body["auth"],
+                })
+            }
+        };
+        self.requests
+            .retain(|r| !matches!(r, Request::TimerPush(..)));
+        self.enqueue(Request::TimerPush(Box::new(owner), registration));
+    }
+
     pub(crate) fn control(&mut self, command: &str) -> bool {
+        #[cfg(any(test, target_os = "android"))]
+        if command == "timer-wake" {
+            if self.push_scope().is_none() {
+                return false;
+            }
+            // An in-flight read may predate this wake. Ensure at least one
+            // read starts after the hint, even when a second hint races it.
+            use crate::api::Request;
+            if let Some(Request::Recent(id)) = self.current
+                && !self
+                    .requests
+                    .iter()
+                    .any(|r| matches!(r, Request::Recent(other) if *other == id))
+            {
+                self.requests.push_back(Request::Recent(id));
+            }
+            self.live = Default::default();
+            self.wake_replay();
+            return true;
+        }
         if matches!(command, "replay" | "refresh") {
             self.wake_replay();
             return true;

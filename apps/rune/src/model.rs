@@ -502,6 +502,8 @@ pub struct Preferences {
     pub timers: Vec<Kind>,
     /// Android only. iOS decides what its Lock Screen shows.
     pub lock_screen_details: bool,
+    pub timer_status_bar: bool,
+    pub partner_push: bool,
 }
 
 pub const ML_PER_OZ: f64 = 29.5735;
@@ -524,6 +526,8 @@ impl Default for Preferences {
             actions: vec![Kind::Feed, Kind::Diaper, Kind::Sleep],
             timers: Kind::TIMED.to_vec(),
             lock_screen_details: false,
+            timer_status_bar: true,
+            partner_push: false,
         }
     }
 }

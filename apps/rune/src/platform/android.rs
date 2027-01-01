@@ -1,6 +1,9 @@
 //! JNI exports are called by BubsieActivity. Only a weak reference survives
 //! onCreate, so a recreated Activity replaces the old one without a leak.
-use std::sync::{Mutex, OnceLock};
+use std::sync::{
+    Mutex, OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 use super::CANCELLED;
 use crate::engine::{Inbox, Notice};
@@ -266,12 +269,20 @@ pub extern "system" fn Java_app_bubsie_mobile_Controls_remindersAllowed(
     }
 }
 
+static LIVE_UPDATES_ALLOWED: AtomicBool = AtomicBool::new(false);
+
+pub fn live_updates_allowed() -> bool {
+    LIVE_UPDATES_ALLOWED.load(Ordering::Relaxed)
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_bubsie_mobile_Controls_timersAllowed(
     _: JNIEnv,
     _: JObject,
     allowed: jboolean,
+    live_updates: jboolean,
 ) {
+    LIVE_UPDATES_ALLOWED.store(live_updates != 0, Ordering::Relaxed);
     super::set_timers_allowed(allowed != 0);
     if let Some(inbox) = CONTROLS.lock().ok().and_then(|slot| slot.clone()) {
         inbox.wake();

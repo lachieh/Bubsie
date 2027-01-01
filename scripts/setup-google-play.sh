@@ -7,7 +7,7 @@
 set -euo pipefail
 
 project="${1:-bubsie-play-hellotimber}"
-repository_id=1182524628 # lachieh/babytalk. The ID survives a rename.
+repository_id=1182524628 # lachieh/Bubsie. The ID survives a rename.
 account="play-publisher@$project.iam.gserviceaccount.com"
 pool=(--project "$project" --location global)
 

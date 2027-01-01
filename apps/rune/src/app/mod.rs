@@ -2,6 +2,7 @@ mod amounts;
 mod care;
 #[cfg(any(target_os = "android", target_os = "ios", test))]
 mod controls;
+mod delivery;
 mod links;
 mod live;
 mod picker;
@@ -259,7 +260,13 @@ pub struct State {
     /// where it has nowhere to show them.
     pub timers_allowed: Option<bool>,
     pub live_updates_allowed: bool,
+    pub apple_push_supported: bool,
     pub push_status: &'static str,
+    pub delivery: Option<crate::api::TimerDelivery>,
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    delivery_prompted: bool,
+    #[cfg(any(test, target_os = "ios", target_os = "android"))]
+    delivery_revision: u32,
     pub reminders_allowed: Option<bool>,
     pub voice_off: bool,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
@@ -359,7 +366,13 @@ impl Default for State {
             os: crate::platform::Os::CURRENT,
             timers_allowed: None,
             live_updates_allowed: false,
+            apple_push_supported: false,
             push_status: "",
+            delivery: None,
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            delivery_prompted: false,
+            #[cfg(any(test, target_os = "ios", target_os = "android"))]
+            delivery_revision: 0,
             reminders_allowed: None,
             voice_off: false,
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
@@ -497,6 +510,13 @@ impl State {
         self.trail.push(self.page);
         self.page = page;
         self.error = None;
+        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        if matches!(
+            page,
+            Page::Setting(Setting::TimerNotifications | Setting::LiveActivities)
+        ) {
+            self.check_delivery();
+        }
         if page == Page::Passkeys {
             self.enqueue(Request::Passkeys);
         }
@@ -643,6 +663,10 @@ impl State {
     pub fn station(&mut self, station: bool) {
         self.cancel_station_note();
         self.journal.prefs.station = station;
+        #[cfg(any(test, target_os = "ios", target_os = "android"))]
+        if !station {
+            self.check_delivery();
+        }
         self.persist();
         self.root(if station { Page::Station } else { Page::Home });
     }

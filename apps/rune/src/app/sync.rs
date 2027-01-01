@@ -37,8 +37,8 @@ impl Request {
     }
 
     fn foreground(&self) -> bool {
-        #[cfg(any(test, target_os = "android"))]
-        if matches!(self, Self::TimerPush(..)) {
+        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        if matches!(self, Self::TimerPush(..) | Self::TimerDelivery(_)) {
             return false;
         }
         #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
@@ -118,6 +118,8 @@ impl State {
 
     pub fn enqueue(&mut self, request: Request) {
         let same = |r: &Request| match (r, &request) {
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            (Request::TimerDelivery(a), Request::TimerDelivery(b)) => a == b,
             (Request::Profile, Request::Profile) | (Request::Passkeys, Request::Passkeys) => true,
             (Request::Recent(a), Request::Recent(b)) | (Request::Growth(a), Request::Growth(b)) => {
                 a == b
@@ -201,6 +203,11 @@ impl State {
         }
         #[cfg(all(any(target_os = "ios", target_os = "android"), not(test)))]
         {
+            #[cfg(target_os = "ios")]
+            {
+                self.apple_push_supported =
+                    crate::platform::APPLE_PUSH.load(std::sync::atomic::Ordering::Relaxed);
+            }
             let allowed = crate::platform::timers_allowed();
             changed |= self.timers_allowed != allowed;
             self.timers_allowed = allowed;
@@ -217,7 +224,7 @@ impl State {
                 }
                 #[cfg(target_os = "android")]
                 Notice::Control(command) => {
-                    if let Some(config) = command.strip_prefix("ntfy:") {
+                    if let Some(config) = command.strip_prefix("timer-push:") {
                         self.register_push(config);
                         changed = true;
                         continue;
@@ -446,6 +453,10 @@ impl State {
                 changed = true;
             }
         }
+        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        if tx.window_visible() && self.offer_delivery() {
+            changed = true;
+        }
         self.dispatch();
         self.observe_household(tx);
         #[cfg(target_os = "android")]
@@ -613,6 +624,8 @@ impl State {
 
     pub fn focused(&mut self, focused: bool) {
         if focused {
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            self.check_delivery();
             self.wake_replay();
             self.next_poll = self.now;
         }
@@ -942,6 +955,12 @@ impl State {
                 }
                 let paired = matches!(request, R::FinishPairing(_));
                 self.advanced = false;
+                self.delivery = None;
+                self.push_status = "";
+                #[cfg(any(test, target_os = "android", target_os = "ios"))]
+                {
+                    self.delivery_prompted = false;
+                }
                 self.web = owner.server.web.clone();
                 self.owner = Some(owner);
                 #[cfg(target_arch = "wasm32")]
@@ -966,6 +985,20 @@ impl State {
                     self.persist();
                 }
                 self.refresh();
+                #[cfg(any(test, target_os = "android", target_os = "ios"))]
+                self.check_delivery();
+            }
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            Reply::TimerDelivery(delivery) => {
+                if let R::TimerDelivery(owner) = request
+                    && self.owner.as_ref() == Some(owner.as_ref())
+                {
+                    self.delivery_revision = self.delivery_revision.wrapping_add(1);
+                    if self.delivery.as_ref() != Some(&delivery) {
+                        self.push_status = "";
+                    }
+                    self.delivery = Some(delivery);
+                }
             }
             Reply::SignInEmail(mail) => {
                 if matches!(request, R::Restore) {
@@ -1299,7 +1332,7 @@ impl State {
     fn completed(&mut self, request: Request) {
         use Request::*;
         match request {
-            #[cfg(any(test, target_os = "android"))]
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
             TimerPush(_, body) => {
                 if body["topic"].is_string() && self.push_status == "connecting" {
                     self.push_status = "ready";
@@ -1416,8 +1449,10 @@ impl State {
         {
             return;
         }
-        #[cfg(any(test, target_os = "android"))]
-        if matches!(request, Request::TimerPush(..)) && error != Error::Expired {
+        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        if matches!(request, Request::TimerPush(..) | Request::TimerDelivery(_))
+            && error != Error::Expired
+        {
             self.push_status = "failed";
             return;
         }

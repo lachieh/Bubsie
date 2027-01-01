@@ -435,8 +435,8 @@ Simulator bundles are ad hoc signed. A release device build also saves
 `Bubsie.xcarchive` and its matching dSYM alongside the app. Without
 signing options the IPA and archive are unsigned. To install directly on
 a phone, use a development or Ad Hoc signing identity and a provisioning
-profile for `app.bubsie.mobile` that includes the device and Associated
-Domains. Use a second profile for `app.bubsie.mobile.timers` on the same team.
+profile for `app.bubsie.mobile` that includes the device, Push Notifications
+and Associated Domains. Use a second profile for `app.bubsie.mobile.timers` on the same team.
 
 ```sh
 pnpm rune:ios --target device --release --ipa --build-number 2 \
@@ -616,9 +616,79 @@ resume commands.
 Offline changes stay in the journal. If two caregivers start the same kind of
 timer for one baby at once, review the conflicting entry before retrying.
 
+### Background updates for partner timers
+
+Each phone asks the signed-in API which services are available. On the official
+service the app uses the hosted provider with the device’s permission. For
+a self-hosted server, choose **Enable background updates** or **Keep off** on
+each receiving phone. Changing the project or switching between direct and
+relayed delivery requires a new choice. An existing ntfy selection stays in
+place while that service is enabled.
+
+**Settings → Timer notifications** on Android and **Settings → Live Activities**
+on iPhone let you turn updates off and select Sleep, Feed or Pump independently.
+A disabled server shows an explanation instead of a switch. Timers still work
+and the log refreshes when you open Bubsie. A partner’s start or stop may
+arrive late while the app is closed. Offline devices, revoked OS permission,
+battery restrictions and push throttling can delay delivery even when enabled.
+
+Configure the API and restart it before testing. The API image applies the
+database migrations at startup. For source deployments run `pnpm db:migrate`.
+Keep signing keys, service accounts and relay tokens on the API only. Do not
+include them in the web config, phone builds, URLs or request logs.
+
+- Set `BUBSIE_API_TIMER_PUSH_ENABLED=false` to disable all timer push.
+  This also disables the bundled ntfy subscription routes. Set
+  `BUBSIE_TIMER_RELAY=0` to disable only ntfy.
+- For direct Android delivery, add `app.bubsie.mobile` to your Firebase project,
+  enable the FCM HTTP v1 API and allow a service account to send messages.
+  From the matching Android client in `google-services.json`, use
+  `mobilesdk_app_id` for `BUBSIE_API_FCM_APP_ID` and the client API key for
+  `BUBSIE_API_FCM_API_KEY`. Restrict the client key to the Android app and
+  its distribution certificate. Set `BUBSIE_API_FCM_SERVICE_ACCOUNT` to the
+  complete service account JSON from the same project. Only the client
+  settings are returned at sign-in. Google gets a random refresh signal
+  and an installation ID. The phone fetches the current timers from your API.
+- For an iOS build signed by your own team, use `BUBSIE_API_APNS_CREDENTIALS`.
+  Supply one JSON object containing `teamId`, `keyId`, `bundleId`, `privateKey`
+  (the PEM contents of the APNs signing key) and `sandbox` (true only for
+  development provisioning). Enable Push Notifications on the main App ID
+  and refresh its profile. A Firebase project alone cannot send ActivityKit
+  updates to the App Store build.
+- To use the Bubsie provider instead, configure an issued
+  `BUBSIE_API_FCM_RELAY_TOKEN` or `BUBSIE_API_APNS_RELAY_TOKEN` for each
+  desired platform. These require a matching key on the hosted provider.
+  Configure one route per platform. An incomplete local project never falls
+  back to the relay. The relay sees server IP, delivery timing and a routing
+  identifier. It also sees the iOS activity action. It receives no names,
+  journal credentials or readable care details.
+- The hosted operator can accept relayed requests by configuring the direct
+  providers and adding per-server random secrets to
+  `BUBSIE_API_FCM_RELAY_CLIENTS` and `BUBSIE_API_APNS_RELAY_CLIENTS`
+  (comma-separated, e.g. one `openssl rand -hex 32` value per deployment).
+  Keep these lists empty to accept only your own users. Relay clients use
+  HTTPS on the official API origin. Android clients discover the relay project
+  at server startup. If discovery fails, check the configuration and restart.
+
+iOS 17.2 and later can start a Live Activity remotely. Apple requires a visible
+start alert. Bubsie requests no sound. iOS decides whether to show the activity
+on the Lock Screen or Dynamic Island and limits its duration. A separate
+activity token lets a stop dismiss it. The device and selected server share
+an encryption key for the activity. A locked iPhone can return a token for
+that event without reading the journal. Earlier iOS versions sync on reopen.
+The server removes expired registrations after 30 days without renewal.
+
+For a smoke test, lock one partner’s phone, start a sleep timer on the other,
+then stop it. Check for one silent timer, elapsed time from the original start
+and removal on stop. Repeat with updates disabled and verify catch-up on open.
+Run `ios/tests/timer-envelope.sh` from `apps/rune` on macOS to check the server
+payload against CryptoKit without using a real account.
+
 ### Android background timer updates
 
-For updates while Bubsie sleeps, set this up on **each receiving phone**.
+With Firebase configured, allow notifications and choose **Background updates**.
+No receiver app is needed. The following steps are for **Receive with ntfy**
+on each receiving phone.
 Use the latest Bubsie from Google Play and allow its notifications.
 
 1. In **Settings → Timer notifications**, choose the timer types to show.
@@ -637,7 +707,7 @@ Use the latest Bubsie from Google Play and allow its notifications.
    and disappears when either caregiver finishes it. If you changed the
    server after registering, turn **Receive with ntfy** off and on again.
 
-Bubsie never posts a listening notification. Without ntfy it follows the
+Bubsie never posts a listening notification. Without push it follows the
 server connection while Android lets the process run. Network loss, force
 stopping either app or battery restrictions can delay a start or stop.
 Reopen Bubsie to fetch the current timers.

@@ -4,13 +4,17 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 
 import { createContext } from "./context";
-import { config } from "./env";
-import { enabled, listenForTimers } from "./timers/push.js";
+import { apple, config, messaging } from "./env";
+import { hostedDelivery } from "./timers/hosted.js";
+import { listenForTimers } from "./timers/push.js";
 import { timerServer } from "./timers/relay.js";
 import { createApiYoga } from "./yoga";
 import { zpages } from "./zpages";
 
 const app = new Hono();
+
+if (apple?.clients.size || messaging?.clients.size)
+  app.route("/timers", hostedDelivery(apple, messaging));
 
 app.use(
   "/graphql",
@@ -37,7 +41,14 @@ app.on(["GET", "POST"], "/graphql", async (c) => {
   });
 });
 
-timerServer(getRequestListener(app.fetch)).listen(config.port, () => {
-  if (enabled() && !process.env.SKIP_MIGRATIONS) void listenForTimers();
-  console.log(`API listening on port ${config.port}`);
-});
+timerServer(getRequestListener(app.fetch), config.timerPushEnabled).listen(
+  config.port,
+  async () => {
+    try {
+      if (!process.env.SKIP_MIGRATIONS) await listenForTimers();
+    } catch {
+      console.warn("Timer delivery unavailable");
+    }
+    console.log(`API listening on port ${config.port}`);
+  }
+);

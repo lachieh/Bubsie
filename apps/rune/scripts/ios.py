@@ -138,6 +138,8 @@ def installed_profile(path, domains=False):
     data = plistlib.loads(
         subprocess.check_output(["security", "cms", "-D", "-i", profile])
     )
+    if domains and "aps-environment" not in data["Entitlements"]:
+        raise SystemExit("Enable Push Notifications in the main app provisioning profile")
     if domains and "com.apple.developer.associated-domains" not in data["Entitlements"]:
         raise SystemExit("Enable Associated Domains in the provisioning profile")
     if "group.app.bubsie.mobile" not in data["Entitlements"].get("com.apple.security.application-groups", []):

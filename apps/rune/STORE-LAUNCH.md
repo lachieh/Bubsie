@@ -28,7 +28,7 @@ self-hosted installations that the stores’ builds cannot claim.
 1. In [Apple Developer](https://developer.apple.com/account/), select the
    publishing team. Copy its ten-character **Team ID** from Membership
    details. Register the explicit App IDs `app.bubsie.mobile` and
-   `app.bubsie.mobile.timers`. Enable Associated Domains on the main app
+   `app.bubsie.mobile.timers`. Enable Associated Domains and Push Notifications on the main app
    and the `group.app.bubsie.mobile` App Group on **both** targets.
 2. In [App Store Connect](https://appstoreconnect.apple.com/), create or
    select the iOS app for the main bundle ID. Choose the primary language,

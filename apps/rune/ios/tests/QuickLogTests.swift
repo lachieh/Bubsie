@@ -18,13 +18,13 @@ enum HomeStore {
 
 struct Activities {
   static let shared = Activities()
-  func receive(_ text: String) {}
+  func receive(_ text: String, api: URL?) {}
 }
 
 func registerPicker() {}
 func bubsie_register_settings(_ open: () -> Void) {}
 func bubsie_reminders_allowed(_ allowed: Bool) {}
-func bubsie_register(_ receive: (UInt64, UnsafePointer<CChar>?) -> Void) {}
+func bubsie_register(_ receive: (UInt64, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Void) {}
 func bubsie_cancel(_ id: UInt64) {}
 
 @MainActor func bubsie_action(_ id: UInt64, _ command: String, _ value: String) {

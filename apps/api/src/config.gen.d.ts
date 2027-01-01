@@ -6,10 +6,26 @@ declare global {
   interface ProcessEnv {
     /** Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates */
     BUBSIE_API_ANDROID_CERTIFICATE_SHA256: string;
+    /** Private Apple Live Activity provider settings as JSON */
+    BUBSIE_API_APNS_CREDENTIALS: string;
+    /** Comma-separated relay keys accepted by the App Store provider */
+    BUBSIE_API_APNS_RELAY_CLIENTS: string;
+    /** Opt in to the Bubsie Live Activity relay with this server's key */
+    BUBSIE_API_APNS_RELAY_TOKEN: string;
     /** PostgreSQL connection string */
     BUBSIE_API_DATABASE_URL: string;
     /** Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families */
     BUBSIE_API_DEMO_LOGINS: string;
+    /** Firebase Android client API key */
+    BUBSIE_API_FCM_API_KEY: string;
+    /** Firebase Android app ID for app.bubsie.mobile */
+    BUBSIE_API_FCM_APP_ID: string;
+    /** Comma-separated relay keys accepted by the Google Play provider */
+    BUBSIE_API_FCM_RELAY_CLIENTS: string;
+    /** Opt in to the Bubsie Android relay with this server's key */
+    BUBSIE_API_FCM_RELAY_TOKEN: string;
+    /** Private JSON service account for this server's Firebase project */
+    BUBSIE_API_FCM_SERVICE_ACCOUNT: string;
     /** Secret key for signing JWTs */
     BUBSIE_API_JWT_SECRET: string;
     /** Trusted MCP service origin for caregiver sign-in links */
@@ -28,6 +44,8 @@ declare global {
     BUBSIE_API_SMTP_PORT: string;
     /** SMTP username ('resend' for smtp.resend.com) */
     BUBSIE_API_SMTP_USER: string;
+    /** Allow background partner timer delivery on Android and iOS */
+    BUBSIE_API_TIMER_PUSH_ENABLED: string;
     /** Public URL of the web app, used for CORS, passkeys, and email links */
     BUBSIE_API_WEB_URL: string;
   }
@@ -35,10 +53,26 @@ declare global {
   interface ImportMetaEnv {
     /** Comma-separated SHA-256 fingerprints of the trusted Bubsie Android app signing certificates */
     readonly BUBSIE_API_ANDROID_CERTIFICATE_SHA256: string;
+    /** Private Apple Live Activity provider settings as JSON */
+    readonly BUBSIE_API_APNS_CREDENTIALS: string;
+    /** Comma-separated relay keys accepted by the App Store provider */
+    readonly BUBSIE_API_APNS_RELAY_CLIENTS: string;
+    /** Opt in to the Bubsie Live Activity relay with this server's key */
+    readonly BUBSIE_API_APNS_RELAY_TOKEN: string;
     /** PostgreSQL connection string */
     readonly BUBSIE_API_DATABASE_URL: string;
     /** Reusable email:password logins for app store reviewers, separated by commas. Only for a server without real families */
     readonly BUBSIE_API_DEMO_LOGINS: string;
+    /** Firebase Android client API key */
+    readonly BUBSIE_API_FCM_API_KEY: string;
+    /** Firebase Android app ID for app.bubsie.mobile */
+    readonly BUBSIE_API_FCM_APP_ID: string;
+    /** Comma-separated relay keys accepted by the Google Play provider */
+    readonly BUBSIE_API_FCM_RELAY_CLIENTS: string;
+    /** Opt in to the Bubsie Android relay with this server's key */
+    readonly BUBSIE_API_FCM_RELAY_TOKEN: string;
+    /** Private JSON service account for this server's Firebase project */
+    readonly BUBSIE_API_FCM_SERVICE_ACCOUNT: string;
     /** Secret key for signing JWTs */
     readonly BUBSIE_API_JWT_SECRET: string;
     /** Trusted MCP service origin for caregiver sign-in links */
@@ -57,6 +91,8 @@ declare global {
     readonly BUBSIE_API_SMTP_PORT: string;
     /** SMTP username ('resend' for smtp.resend.com) */
     readonly BUBSIE_API_SMTP_USER: string;
+    /** Allow background partner timer delivery on Android and iOS */
+    readonly BUBSIE_API_TIMER_PUSH_ENABLED: string;
     /** Public URL of the web app, used for CORS, passkeys, and email links */
     readonly BUBSIE_API_WEB_URL: string;
   }

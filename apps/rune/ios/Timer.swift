@@ -9,6 +9,41 @@ import Foundation
 @available(iOS 17, *)
 struct CareTimer: ActivityAttributes {
   struct ContentState: Codable, Hashable {
+    private enum CodingKeys: String, CodingKey { case sealed }
+    let local: Details?
+    let sealed: String?
+
+    init(local: Details) {
+      self.local = local
+      sealed = nil
+    }
+
+    init(from decoder: Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      sealed = try values.decodeIfPresent(String.self, forKey: .sealed)
+      local = sealed == nil ? try Details(from: decoder) : nil
+    }
+
+    func encode(to encoder: Encoder) throws {
+      if let local {
+        try local.encode(to: encoder)
+      } else {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(sealed, forKey: .sealed)
+      }
+    }
+
+    var details: Details? {
+      if let local { return local }
+      guard let sealed, let key = TimerKey.shared else { return nil }
+      return TimerEnvelope.open(sealed, key: key).map {
+        Details(
+          scope: nil, id: $0.id, baby: "Bubsie", kind: $0.kind.capitalized,
+          side: nil, start: $0.start)
+      }
+    }
+  }
+  struct Details: Codable, Hashable {
     let scope: String?
     let id: String
     let baby: String
@@ -85,7 +120,8 @@ enum SharedControls {
     }
     set {
       guard let file else { return }
-      try? JSONEncoder().encode(newValue).write(to: file, options: [.atomic, .completeFileProtection])
+      try? JSONEncoder().encode(newValue).write(
+        to: file, options: [.atomic, .completeFileProtection])
     }
   }
 }

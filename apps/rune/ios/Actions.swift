@@ -7,6 +7,9 @@ import UIKit
 @_cdecl("install_shortcuts")
 func installShortcuts() {
   Replay.register()
+  #if !targetEnvironment(macCatalyst)
+    if #available(iOS 17.2, *) { Task { @MainActor in Activities.shared.listen() } }
+  #endif
   registerPicker()
   bubsie_register_settings {
     Task { @MainActor in
@@ -14,14 +17,15 @@ func installShortcuts() {
       await UIApplication.shared.open(url)
     }
   }
-  bubsie_register { id, pointer in
+  bubsie_register { id, pointer, endpoint in
     guard let pointer else { return }
     let text = String(cString: pointer)
+    let api = endpoint.flatMap { URL(string: String(cString: $0)) }
     Task { @MainActor in
       if id == 0 {
         Replay.receive(text)
         Reminders.shared.receive(text)
-        if #available(iOS 17, *) { Activities.shared.receive(text) }
+        if #available(iOS 17, *) { Activities.shared.receive(text, api: api) }
       } else {
         Journal.finish(id, text)
       }
@@ -64,7 +68,7 @@ private struct VoiceError: LocalizedError, CustomLocalizedStringResourceConverti
 
   // Rune's engine can wake us from its API worker. Only the main actor may
   // poll or transfer the journal to a connecting window.
-  fileprivate static func pollBackground() {
+  static func pollBackground() {
     bubsie_poll_background {
       Task { @MainActor in Journal.pollBackground() }
     }

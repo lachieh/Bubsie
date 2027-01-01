@@ -389,7 +389,7 @@ pub(super) mod bridge {
         ffi::{CStr, CString, c_char},
         sync::{Mutex, OnceLock},
     };
-    type Callback = extern "C" fn(u64, *const c_char);
+    type Callback = extern "C" fn(u64, *const c_char, *const c_char);
     static CALLBACK: OnceLock<Callback> = OnceLock::new();
     pub(super) static WAKE: OnceLock<rune::Waker> = OnceLock::new();
     #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
@@ -436,7 +436,8 @@ pub(super) mod bridge {
     }
     #[cfg(target_os = "ios")]
     #[unsafe(no_mangle)]
-    extern "C" fn bubsie_timers_allowed(allowed: bool) {
+    extern "C" fn bubsie_timers_allowed(allowed: bool, supports_push: bool) {
+        crate::platform::APPLE_PUSH.store(supports_push, std::sync::atomic::Ordering::Relaxed);
         crate::platform::set_timers_allowed(allowed);
         if let Some(wake) = WAKE.get() {
             wake();
@@ -530,7 +531,7 @@ pub(super) mod bridge {
             .chain(replies.into_iter().map(|r| r.0))
             .filter(|c| c.id != 0)
         {
-            send(command.id, message.as_ptr());
+            send(command.id, message.as_ptr(), std::ptr::null());
         }
     }
     #[cfg(all(target_os = "ios", not(test)))]
@@ -542,14 +543,14 @@ pub(super) mod bridge {
         );
         let snapshot = activity_snapshot(s);
         *LAST.lock().unwrap() = (s.revision, snapshot.clone());
-        send(0, CString::new(snapshot).unwrap().as_ptr());
+        publish_snapshot(send, s, &snapshot);
     }
     pub fn reject_pending() {
         if let Some(&send) = CALLBACK.get() {
             let mut last = LAST.lock().unwrap();
             if last.1 != EMPTY {
                 last.1 = EMPTY.into();
-                send(0, CString::new(EMPTY).unwrap().as_ptr());
+                send(0, CString::new(EMPTY).unwrap().as_ptr(), std::ptr::null());
             }
             drop(last);
             reject_commands(send, c"Open Bubsie and retry startup first.");
@@ -562,7 +563,7 @@ pub(super) mod bridge {
     pub(in crate::app) fn test_bridge() -> std::sync::MutexGuard<'static, ()> {
         static SERIAL: Mutex<()> = Mutex::new(());
         let guard = SERIAL.lock().unwrap_or_else(|err| err.into_inner());
-        extern "C" fn record(id: u64, pointer: *const c_char) {
+        extern "C" fn record(id: u64, pointer: *const c_char, _: *const c_char) {
             let text = unsafe { CStr::from_ptr(pointer) }
                 .to_string_lossy()
                 .into_owned();
@@ -905,14 +906,12 @@ pub(super) mod bridge {
                     command.refresh_started = true;
                     s.refresh();
                 }
-                if timer_reads_pending(s) {
-                    return false;
-                }
+                let ready = !timer_reads_pending(s);
                 #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
-                if command.action == "lookup" && history::waiting(command, s) {
-                    return false;
+                if ready && command.action == "lookup" {
+                    return !history::waiting(command, s);
                 }
-                true
+                ready
             })
             .collect()
     }
@@ -930,6 +929,23 @@ pub(super) mod bridge {
 
     #[cfg(any(test, all(target_os = "android", feature = "android-voice")))]
     pub(in crate::app) use voice::android_snapshot;
+
+    // The API address belongs to the app's token handoff, never to widget data.
+    #[cfg(any(test, target_os = "ios"))]
+    fn publish_snapshot(send: Callback, s: &State, snapshot: &str) {
+        let endpoint = s
+            .owner
+            .as_ref()
+            .filter(|_| s.push_scope().is_some())
+            .map(|owner| CString::new(owner.server.api.as_str()).unwrap());
+        send(
+            0,
+            CString::new(snapshot).unwrap().as_ptr(),
+            endpoint
+                .as_ref()
+                .map_or(std::ptr::null(), |api| api.as_ptr()),
+        );
+    }
 
     #[cfg(any(test, target_os = "ios"))]
     pub(in crate::app) fn activity_snapshot(s: &State) -> String {
@@ -980,6 +996,13 @@ pub(super) mod bridge {
         };
         let kinds: Vec<_> = s.journal.prefs.timers.iter().map(|k| k.label()).collect();
         json!({"timers":timers, "preserve":preserve, "edited":edited, "kinds":kinds,
+               "pushScope":s.push_scope(),
+               "pushRevision":s.delivery_revision,
+               "pendingDelivery":s.owner.is_some() && !s.journal.prefs.station
+                && s.journal.prefs.push_choice != crate::model::PushChoice::Off
+                && !s.journal.prefs.timers.is_empty()
+                && (s.delivery.is_none() || s.timers_allowed.is_none()),
+               "reading":timer_reads_pending(s) || !s.home_profile_verified,
                "home":s.ios_home(),
                "reminders":s.reminder_snapshot(),
                "replayPending":s.replay_pending(),
@@ -1009,13 +1032,21 @@ pub(super) mod bridge {
                 ..
             } = command;
             if id == 0 {
+                #[cfg(any(test, target_os = "ios"))]
+                if action == "timer-push" {
+                    s.register_push(&command.value);
+                }
                 if action == "replay" {
                     s.wake_replay();
                 }
                 continue;
             }
             if queued.elapsed() >= std::time::Duration::from_secs(10) {
-                send(id, c"Bubsie took too long to open. Try again.".as_ptr());
+                send(
+                    id,
+                    c"Bubsie took too long to open. Try again.".as_ptr(),
+                    std::ptr::null(),
+                );
                 continue;
             }
             let revision = s.revision;
@@ -1024,7 +1055,7 @@ pub(super) mod bridge {
                 if action == "quickCare" && s.toast.as_ref().is_none_or(|t| t.undo.is_none()) {
                     s.toast(&result, None);
                 }
-                send(id, CString::new(result).unwrap().as_ptr());
+                send(id, CString::new(result).unwrap().as_ptr(), std::ptr::null());
             } else {
                 REPLIES.lock().unwrap().push((command, result));
             }
@@ -1039,7 +1070,7 @@ pub(super) mod bridge {
                     result
                 })
                 .unwrap();
-                send(command.id, message.as_ptr());
+                send(command.id, message.as_ptr(), std::ptr::null());
             }
         }
         #[cfg(any(test, target_os = "ios"))]
@@ -1050,7 +1081,7 @@ pub(super) mod bridge {
             last.0 = s.revision;
             if replay || last.1 != snapshot {
                 last.1 = snapshot;
-                send(0, CString::new(last.1.as_str()).unwrap().as_ptr());
+                publish_snapshot(*send, s, &last.1);
             }
         }
         handled

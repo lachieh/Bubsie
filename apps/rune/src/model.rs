@@ -487,6 +487,17 @@ pub struct Reminder {
     pub minutes: u16,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PushChoice {
+    #[default]
+    ServerDefault,
+    Off,
+    Firebase(String),
+    Apple {
+        relay: bool,
+    },
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -503,7 +514,9 @@ pub struct Preferences {
     /// Android only. iOS decides what its Lock Screen shows.
     pub lock_screen_details: bool,
     pub timer_status_bar: bool,
+    /// Existing ntfy opt-ins keep their own distributor.
     pub partner_push: bool,
+    pub push_choice: PushChoice,
 }
 
 pub const ML_PER_OZ: f64 = 29.5735;
@@ -528,6 +541,7 @@ impl Default for Preferences {
             lock_screen_details: false,
             timer_status_bar: true,
             partner_push: false,
+            push_choice: PushChoice::default(),
         }
     }
 }

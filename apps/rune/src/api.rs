@@ -102,6 +102,39 @@ pub struct DeviceCode {
     pub expires_at: Instant,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidProject {
+    pub app_id: String,
+    pub api_key: String,
+    pub project_id: String,
+    pub relay: bool,
+}
+
+impl AndroidProject {
+    pub fn route(&self) -> String {
+        if self.relay {
+            format!("relay:{}", self.app_id)
+        } else {
+            self.app_id.clone()
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppleDelivery {
+    Direct,
+    Relay,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct TimerDelivery {
+    pub apple: Option<AppleDelivery>,
+    pub fcm: Option<AndroidProject>,
+    pub ntfy: bool,
+}
+
 #[derive(Clone)]
 pub enum Request {
     Restore,
@@ -183,12 +216,16 @@ pub enum Request {
         fields: Value,
     },
     DeleteMeasurement(Id),
-    #[cfg(any(test, target_os = "android"))]
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    TimerDelivery(Box<Owner>),
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
     TimerPush(Box<Owner>, Value),
     SignOut,
 }
 
 pub enum Reply {
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    TimerDelivery(TimerDelivery),
     SignedOut(Url),
     AccountDeleted {
         cleanup_failed: bool,
@@ -1243,7 +1280,25 @@ impl Api {
                 let _lock = crate::browser::SessionLock::deletion().await?;
                 self.account_deletion(Some(code)).await
             }
-            #[cfg(any(test, target_os = "android"))]
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            TimerDelivery(owner) => {
+                if self.session.as_ref().is_none_or(|s| s.owner() != **owner) {
+                    return Err(Error::Invalid("Timer account changed"));
+                }
+                // Older APIs support ntfy without advertising a Firebase project.
+                const QUERY: &str = "query TimerDelivery { timerDelivery { apple ntfy fcm { apiKey appId projectId relay } } }";
+                let settings = match self.authorized(QUERY, json!({})).await {
+                    Ok(data) => parse(data["timerDelivery"].clone())?,
+                    Err(Error::ServerOutdated) => crate::api::TimerDelivery {
+                        apple: None,
+                        ntfy: true,
+                        fcm: None,
+                    },
+                    Err(error) => return Err(error),
+                };
+                Ok(Reply::TimerDelivery(settings))
+            }
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
             TimerPush(owner, registration) => {
                 let session = self
                     .session
@@ -1252,19 +1307,22 @@ impl Api {
                     .ok_or(Error::Invalid("Timer account changed"))?;
                 let mut vars = registration.clone();
                 vars["installation"] = json!(session.id);
-                let response = self.authorized(SET_TIMER_PUSH, vars).await?;
+                let mutation = if vars["apple"].is_string() {
+                    SET_APPLE_PUSH
+                } else if vars["fid"].is_string() {
+                    SET_FCM_PUSH
+                } else {
+                    SET_TIMER_PUSH
+                };
+                let response = self.authorized(mutation, vars).await?;
                 if response["setTimerPush"] != true {
                     return Err(BAD_REPLY);
                 }
                 Ok(Reply::Ok)
             }
             SignOut => {
-                #[cfg(target_os = "android")]
-                if let Some(session) = self.session.clone()
-                    && self
-                        .read_local()
-                        .is_ok_and(|local| local.journal.prefs.partner_push)
-                {
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                if let Some(session) = self.session.clone() {
                     // Sign-out remains local and immediate if the server is offline.
                     let api = Self::new(self.vault.clone());
                     let _ = std::thread::Builder::new().spawn(move || {
@@ -1287,7 +1345,12 @@ impl Api {
     }
 }
 
-#[cfg(any(test, target_os = "android"))]
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+const SET_APPLE_PUSH: &str = "mutation($installation:String!,$household:String!,$topic:String!,$apple:String!){setTimerPush(installation:$installation,household:$household,topic:$topic,apple:$apple)}";
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+const SET_FCM_PUSH: &str = "mutation($installation:String!,$household:String!,$topic:String!,$appId:String!,$fid:String!){setTimerPush(installation:$installation,household:$household,topic:$topic,appId:$appId,fid:$fid)}";
+
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
 const SET_TIMER_PUSH: &str = "mutation($installation:String!,$household:String,$topic:String,$publicKey:String,$auth:String){setTimerPush(installation:$installation,household:$household,topic:$topic,publicKey:$publicKey,auth:$auth)}";
 
 include!("operations.rs");

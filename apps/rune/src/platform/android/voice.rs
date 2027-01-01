@@ -70,7 +70,7 @@ extern "C" fn allowed(id: u64) -> bool {
     }
 }
 
-pub extern "C" fn voice_reply(id: u64, message: *const c_char) {
+pub extern "C" fn voice_reply(id: u64, message: *const c_char, _: *const c_char) {
     if id == 0 {
         return;
     }

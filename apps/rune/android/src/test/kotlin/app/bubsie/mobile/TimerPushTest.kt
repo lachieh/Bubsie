@@ -46,4 +46,17 @@ class TimerPushTest {
         assertFalse(TimerPush.accepts(app, instance, PushMessage(sync.content, false)))
         assertFalse(TimerPush.accepts(app, instance, PushMessage("finish".toByteArray(), true)))
     }
+
+    @Test fun firebaseOnlyWakesForTheSelectedSenderAndCurrentRandomTopic() {
+        val saved = app.getSharedPreferences("timer-fcm", Context.MODE_PRIVATE)
+        saved.edit().putString("scope", scope).putString("sender", "123").putString("topic", "random").apply()
+        val data = mapOf("sync" to "random")
+        assertTrue(TimerMessaging.accepts(app, "123", data))
+        assertFalse(TimerMessaging.accepts(app, "456", data))
+        assertFalse(TimerMessaging.accepts(app, "123", data + ("action" to "finish")))
+        assertFalse(TimerMessaging.accepts(app, "123", mapOf("sync" to "stale")))
+        TimerMessaging.sync(app, JSONObject(), true)
+        assertFalse(TimerMessaging.accepts(app, "123", data))
+        assertFalse(TimerMessaging.accepts(app, null, emptyMap()))
+    }
 }

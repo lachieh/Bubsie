@@ -54,7 +54,9 @@ class BubsieActivity : RuneActivity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        if (requestCode == MICROPHONE) {
+        if (requestCode == 71) {
+            Controls.reportPermission()
+        } else if (requestCode == MICROPHONE) {
             voice?.microphoneResult(this, grantResults.singleOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         } else {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -79,21 +81,23 @@ class BubsieActivity : RuneActivity() {
         Controls.attach(this)
         super.onCreate(savedInstanceState)
         bindActivity()
-        if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED &&
-            !getPreferences(MODE_PRIVATE).getBoolean("asked", false)
-        ) {
-            getPreferences(MODE_PRIVATE).edit { putBoolean("asked", true) }
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
-        }
+    }
+
+    fun requestNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing || isDestroyed ||
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            getPreferences(MODE_PRIVATE).getBoolean("asked", false)
+        ) return false
+        getPreferences(MODE_PRIVATE).edit { putBoolean("asked", true) }
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
+        return true
     }
 
     override fun onResume() {
         Controls.setResumed(this, true)
         super.onResume()
         Controls.reportPermission()
-        if (Controls.state.has("pushScope")) TimerPush.sync(this, Controls.state, true)
         Controls.render()
         CareWidget.refresh(this)
         HomeWidgets.refreshSoon(this)
@@ -166,6 +170,7 @@ class BubsieActivity : RuneActivity() {
     // refusal, so everyone else goes to the settings screen.
     @Suppress("unused")
     fun openNotificationSettings() = runOnUiThread {
+        if (requestNotifications()) return@runOnUiThread
         if (Build.VERSION.SDK_INT >= 33 &&
             shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
         ) {

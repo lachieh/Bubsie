@@ -3,6 +3,9 @@ import { runMigrations } from "@bubsie/db/migrate";
 import { loadConfig } from "@bubsie/standard-config";
 
 import configDef from "./config";
+import { appleProvider } from "./timers/apple.js";
+import { androidProvider } from "./timers/fcm.js";
+import { configureDelivery } from "./timers/push.js";
 
 const loadOrExit = async () => {
   try {
@@ -17,6 +20,13 @@ const loadOrExit = async () => {
 };
 
 export const config = await loadOrExit();
+export const messaging = await androidProvider(config);
+export const apple = appleProvider(config);
+configureDelivery({
+  apple,
+  messaging,
+  timerPushEnabled: config.timerPushEnabled,
+});
 
 // Run migrations before starting the server (skip with SKIP_MIGRATIONS=1 for smoke tests).
 if (!process.env.SKIP_MIGRATIONS) {

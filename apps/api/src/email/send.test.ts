@@ -6,6 +6,7 @@ vi.mock(import("nodemailer"), () => ({
 }));
 vi.mock(import("../env"), () => ({
   config: {
+    timerPushEnabled: true,
     webUrl: "https://family.example/",
     smtpFrom: "care@example.test",
     smtpPass: "",

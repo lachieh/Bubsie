@@ -24,7 +24,7 @@ smtpFrom: noreply@localhost
 # Optional Android push. Set all three on the API only.
 # fcmAppId: "1:123456789:android:0123456789abcdef"
 # fcmApiKey: "Android client API key from google-services.json"
-# fcmServiceAccount: 'JSON contents of a service account key for this project'
+# fcmServiceAccount: 'JSON service account key or X.509 workload identity'
 # For an iOS build signed by your team, set the private provider JSON.
 # apnsCredentials: 'JSON with teamId, keyId, bundleId, privateKey and sandbox'
 # For relayed delivery use issued keys instead of direct credentials.

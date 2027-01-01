@@ -1,16 +1,7 @@
-import { createPrivateKey } from "node:crypto";
-
-import { JWT } from "google-auth-library";
 import { z } from "zod";
 
 import type { Config } from "../config.gen.js";
-
-const account = z.object({
-  client_email: z.email(),
-  private_key: z.string(),
-  project_id: z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u),
-  type: z.literal("service_account"),
-});
+import { firebaseAuth, firebaseProjectId } from "./firebase-auth.js";
 
 const client = z.object({
   apiKey: z.string().regex(/^AIza[\w-]{35}$/u),
@@ -92,19 +83,12 @@ export const firebase = ({
   )
     return;
   try {
-    const credentials = account.parse(JSON.parse(fcmServiceAccount ?? ""));
+    const { auth, projectId } = firebaseAuth(fcmServiceAccount ?? "");
     const project = {
       ...client.parse({ apiKey: fcmApiKey, appId: fcmAppId }),
-      projectId: credentials.project_id,
+      projectId,
       relay: false,
     };
-    if (createPrivateKey(credentials.private_key).asymmetricKeyType !== "rsa")
-      throw new Error("Invalid key");
-    const auth = new JWT({
-      email: credentials.client_email,
-      key: credentials.private_key,
-      scopes: ["https://www.googleapis.com/auth/firebase.messaging"],
-    });
     return {
       project,
       clients: new Set(
@@ -129,7 +113,7 @@ export const routeId = (project: AndroidProject) =>
   project.relay ? `relay:${project.appId}` : project.appId;
 
 const hostedProject = client.extend({
-  projectId: account.shape.project_id,
+  projectId: firebaseProjectId,
   relay: z.literal(false),
 });
 const address = "https://api.bubsie.app/timers/android";

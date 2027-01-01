@@ -23,7 +23,7 @@ export interface Config {
   fcmRelayClients?: string;
   /** Opt in to the Bubsie Android relay with this server's key */
   fcmRelayToken?: string;
-  /** Private JSON service account for this server's Firebase project */
+  /** Private JSON service account key or X.509 workload identity for Firebase */
   fcmServiceAccount?: string;
   /** Secret key for signing JWTs */
   jwtSecret: string;

@@ -1,5 +1,11 @@
 # @bubsie/api
 
+## 0.10.1
+
+### Patch Changes
+
+- 32f6ad5: Allow the server to send Android timer updates with short-lived Google credentials when an organization blocks service account keys.
+
 ## 0.10.0
 
 ### Minor Changes

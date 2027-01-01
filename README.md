@@ -215,6 +215,28 @@ if a required URL or setting is missing, and print which one.
 Images are published to GHCR: `latest` follows releases and `nightly` follows
 `main`. Set `BUBSIE_IMAGE_TAG` to pin a version.
 
+### Android timer delivery with a workload certificate
+
+If your organization blocks Google service account keys, the API can use
+[X.509 Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation-with-x509-certificates).
+The Android app and the two public Firebase client settings stay the same.
+
+1. Give a dedicated service account `cloudmessaging.messages.create` on the
+   Firebase project. Use a dedicated workload identity pool and an X.509
+   provider that trusts your issuing CA. The client certificate must be
+   signed directly by a trust anchor and valid for client authentication.
+2. Map `google.subject` to the unique workload identity on the certificate,
+   constrain the provider to that identity, and grant only that subject
+   Workload Identity User on the sender account.
+3. Set `BUBSIE_API_FCM_SERVICE_ACCOUNT` to one JSON object with
+   `"type": "x509"`, the Firebase `project_id`, the service account
+   `client_email`, and the provider `audience` in the form
+   `//iam.googleapis.com/projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER`.
+   Include the client PEM `certificate` and its matching PEM `private_key`
+   as JSON strings. Keep the CA private key off the server.
+4. Restart the API. Google issues short-lived tokens as needed. Replace the
+   client certificate and key and restart the API before the certificate expires.
+
 ## Development
 
 Bubsie is a pnpm monorepo: a GraphQL API (`apps/api`), the app for browsers and

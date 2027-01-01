@@ -45,7 +45,7 @@
       "type": "string"
     },
     "fcmServiceAccount": {
-      "description": "Private JSON service account for this server's Firebase project",
+      "description": "Private JSON service account key or X.509 workload identity for Firebase",
       "type": "string"
     },
     "jwtSecret": {

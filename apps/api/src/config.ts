@@ -64,7 +64,7 @@ export default defineConfig({
       .string()
       .optional()
       .describe(
-        "Private JSON service account for this server's Firebase project"
+        "Private JSON service account key or X.509 workload identity for Firebase"
       ),
     jwtSecret: z.string().min(16).describe("Secret key for signing JWTs"),
     mcpOrigin: z

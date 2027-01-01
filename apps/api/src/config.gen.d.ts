@@ -24,7 +24,7 @@ declare global {
     BUBSIE_API_FCM_RELAY_CLIENTS: string;
     /** Opt in to the Bubsie Android relay with this server's key */
     BUBSIE_API_FCM_RELAY_TOKEN: string;
-    /** Private JSON service account for this server's Firebase project */
+    /** Private JSON service account key or X.509 workload identity for Firebase */
     BUBSIE_API_FCM_SERVICE_ACCOUNT: string;
     /** Secret key for signing JWTs */
     BUBSIE_API_JWT_SECRET: string;
@@ -71,7 +71,7 @@ declare global {
     readonly BUBSIE_API_FCM_RELAY_CLIENTS: string;
     /** Opt in to the Bubsie Android relay with this server's key */
     readonly BUBSIE_API_FCM_RELAY_TOKEN: string;
-    /** Private JSON service account for this server's Firebase project */
+    /** Private JSON service account key or X.509 workload identity for Firebase */
     readonly BUBSIE_API_FCM_SERVICE_ACCOUNT: string;
     /** Secret key for signing JWTs */
     readonly BUBSIE_API_JWT_SECRET: string;

@@ -90,7 +90,7 @@ class RemindersTest {
         val timers = TimerNotifications(app)
         timers.createChannel()
         manager.createNotificationChannel(NotificationChannel("care_reminders", "Care reminders", NotificationManager.IMPORTANCE_NONE))
-        assertTrue(timers.enabled)
+        assertTrue(timers.enabled(JSONObject()))
         assertFalse(reminders.enabled)
         reminders.deliver(key, at, at)
         assertTrue(manager.activeNotifications.isEmpty())

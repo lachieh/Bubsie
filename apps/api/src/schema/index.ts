@@ -8,6 +8,7 @@ import "./demo-sign-in.js";
 import "./household-types.js";
 import "./household-queries.js";
 import "./household-changes.js";
+import "./timer-push.js";
 import "./household-mutations.js";
 import "./event-range-queries.js";
 import "./measurement-types.js";

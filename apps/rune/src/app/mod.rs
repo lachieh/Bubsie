@@ -258,6 +258,8 @@ pub struct State {
     /// Whether the OS lets Bubsie show timers. `None` until it says, and always
     /// where it has nowhere to show them.
     pub timers_allowed: Option<bool>,
+    pub live_updates_allowed: bool,
+    pub push_status: &'static str,
     pub reminders_allowed: Option<bool>,
     pub voice_off: bool,
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
@@ -356,6 +358,8 @@ impl Default for State {
             credential: None,
             os: crate::platform::Os::CURRENT,
             timers_allowed: None,
+            live_updates_allowed: false,
+            push_status: "",
             reminders_allowed: None,
             voice_off: false,
             #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]

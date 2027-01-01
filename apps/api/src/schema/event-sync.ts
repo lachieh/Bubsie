@@ -12,6 +12,7 @@ import type { Database } from "@bubsie/db";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { queueTimerPush } from "../timers/push.js";
 import { notAuthenticated, refuse } from "./errors";
 import { durationEvent, isTimer } from "./event-times.js";
 
@@ -290,6 +291,9 @@ const lockEvent = async (
   return { id, existing, tombstone, babyId, archived };
 };
 
+const activeTimer = (row?: EventRow) =>
+  row && (!row.endedAt || row.paused) && isTimer(row.type, row.metadata);
+
 interface Outcome {
   error?: string | null;
   event?: EventRow & { superseded?: boolean };
@@ -325,6 +329,9 @@ export const writeEvent = async (
       ? removed
       : await guard(tx, args, write, userId, id, existing, Boolean(tombstone));
     const event = error ? undefined : await applyWrite(tx, write, id, existing);
+    if (!error && (activeTimer(existing) || activeTimer(event))) {
+      await queueTimerPush(tx, householdId, userId);
+    }
     if (operationId) {
       await tx.insert(eventReceipts).values({
         babyId,

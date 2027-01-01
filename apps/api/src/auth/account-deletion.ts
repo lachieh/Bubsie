@@ -17,6 +17,7 @@ import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 
 import { sendDeletionCode } from "../email/send.js";
 import { config } from "../env.js";
+import { queueTimerPush } from "../timers/push.js";
 import { generateInviteCode } from "../utils/invite-code.js";
 
 const LIFETIME = 15 * 60_000;
@@ -115,6 +116,7 @@ const removeFamilyData = async (
       .where(eq(households.id, householdId));
   }
   await tx.delete(events).where(eq(events.loggedById, userId));
+  if (householdId) await queueTimerPush(tx, householdId, userId);
   await tx.delete(measurements).where(eq(measurements.loggedById, userId));
   return null;
 };

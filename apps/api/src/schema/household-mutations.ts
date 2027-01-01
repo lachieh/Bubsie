@@ -9,6 +9,7 @@ import { and, isNull, or, sql, eq } from "drizzle-orm";
 
 import { invitePartner } from "../auth/magic-link";
 import type { Context } from "../context";
+import { queueTimerPush } from "../timers/push.js";
 import { generateInviteCode } from "../utils/invite-code";
 import { builder } from "./builder";
 import { notAuthenticated, refuse } from "./errors";
@@ -450,7 +451,7 @@ builder.mutationField("setBabyArchived", (t) =>
         if (Boolean(baby.archivedAt) === args.archived) return true;
         const now = new Date();
         if (args.archived) {
-          await tx
+          const stopped = await tx
             .update(events)
             .set({
               endedAt: sql`coalesce(${events.endedAt}, greatest(${events.startedAt}, ${now.toISOString()}::timestamptz))`,
@@ -462,7 +463,10 @@ builder.mutationField("setBabyArchived", (t) =>
                 or(isNull(events.endedAt), eq(events.paused, true)),
                 durationEvent
               )
-            );
+            )
+            .returning({ id: events.id });
+          if (stopped.length)
+            await queueTimerPush(tx, user.householdId, userId);
         } else if (baby.archivedAt) {
           await tx.insert(babyArchivePeriods).values({
             archivedAt: baby.archivedAt,

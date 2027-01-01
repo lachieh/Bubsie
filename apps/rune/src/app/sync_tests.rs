@@ -1054,6 +1054,7 @@ fn only_timers_started_here_request_live_updates_after_sync() {
         restored.journal.recent.insert(baby, vec![event]);
         let timer = &restored.shown_controls()["timers"][&tag];
         assert_eq!(timer["liveUpdate"], eligible);
+        assert_eq!(timer["canPin"], !eligible && start <= now);
         assert!(timer["finish"].is_string());
     }
 }
@@ -1164,6 +1165,8 @@ fn preferences_saved_before_timer_settings_keep_every_timer_visible() {
     assert!(prefs.reminders.is_empty());
     assert!(!prefs.night_mode);
     assert!(!prefs.lock_screen_details);
+    assert!(prefs.timer_status_bar);
+    assert!(!prefs.partner_push);
 }
 
 #[test]

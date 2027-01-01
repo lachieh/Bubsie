@@ -204,3 +204,98 @@ fn another_caregivers_fast_clock_does_not_postpone_a_stop() {
     let stop = s.journal.ready(now).unwrap().change.event();
     assert_eq!(stop.ended_at, Some(row.started_at));
 }
+
+#[test]
+fn hidden_observation_needs_android_timer_permission_and_a_matching_household() {
+    use crate::platform::Os;
+
+    let hidden = Tx {
+        window_hidden: true,
+        ..Tx::default()
+    };
+    let (mut s, _, _) = family();
+    s.os = Os::Android;
+    s.web = "https://my-server.example.test".parse().unwrap();
+    s.owner.as_mut().unwrap().server.web = s.web.clone();
+    assert!(!s.observation_enabled(&hidden));
+    s.timers_allowed = Some(true);
+    assert!(s.observation_enabled(&hidden));
+    s.journal.prefs.partner_push = true;
+    s.push_status = "ready";
+    assert!(!s.observation_enabled(&hidden));
+    assert!(s.observation_enabled(&Tx::default()));
+    s.push_status = "failed";
+    assert!(s.observation_enabled(&hidden));
+    s.network_changed(false);
+    assert!(!s.observation_enabled(&hidden));
+    s.network_changed(true);
+    assert!(s.observation_enabled(&hidden));
+    s.timers_allowed = Some(false);
+    assert!(!s.observation_enabled(&hidden));
+    assert!(s.observation_enabled(&Tx::default()));
+    s.timers_allowed = Some(true);
+    for os in [Os::Ios, Os::Browser, Os::Desktop] {
+        s.os = os;
+        assert!(!s.observation_enabled(&hidden));
+    }
+    s.os = Os::Android;
+    s.journal.prefs.station = true;
+    assert!(!s.observation_enabled(&hidden));
+    s.journal.prefs.station = false;
+    s.journal.prefs.timers.clear();
+    assert!(!s.observation_enabled(&hidden));
+    s.journal.prefs.timers.push(Kind::Sleep);
+    s.web = "https://other.example.test".parse().unwrap();
+    assert!(!s.observation_enabled(&hidden));
+    s.web = s.owner.as_ref().unwrap().server.web.clone();
+    s.submit(Request::SignOut);
+    assert!(!s.observation_enabled(&hidden));
+}
+
+#[test]
+fn timer_push_only_refreshes_the_registered_family_and_never_edits_the_log() {
+    let (mut s, _, _) = family();
+    s.os = crate::platform::Os::Android;
+    s.timers_allowed = Some(true);
+    assert!(!s.control("timer-wake"));
+    s.journal.prefs.partner_push = true;
+    let scope = s.shown_controls()["pushScope"].clone();
+    assert!(scope.is_string());
+    let payload = serde_json::json!({"scope":scope,"topic":"upAbCdEf123456"}).to_string();
+    s.register_push(&payload);
+    let Some(Request::TimerPush(_, body)) = s.requests.pop_back() else {
+        panic!("missing registration")
+    };
+    assert_eq!(
+        body["household"],
+        s.journal
+            .profile
+            .as_ref()
+            .unwrap()
+            .my_household
+            .as_ref()
+            .unwrap()
+            .id
+            .to_string()
+    );
+    s.next_refresh = s.now + TimeDelta::minutes(10);
+    assert!(s.control("timer-wake"));
+    assert_eq!(s.next_refresh, s.now);
+    assert!(s.journal.outbox.is_empty());
+    s.journal
+        .profile
+        .as_mut()
+        .unwrap()
+        .my_household
+        .as_mut()
+        .unwrap()
+        .id = Id::new_v4();
+    s.register_push(&payload);
+    assert!(s.requests.is_empty());
+    s.journal.prefs.partner_push = false;
+    assert!(!s.control("timer-wake"));
+    s.register_push("off");
+    assert!(
+        matches!(s.requests.pop_back(),Some(Request::TimerPush(_,body)) if body["topic"].is_null())
+    );
+}

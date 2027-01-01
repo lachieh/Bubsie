@@ -236,20 +236,26 @@ the lock screen shows the baby's name, side and elapsed time. Details are
 hidden when locked unless you turn them on. Hiding a timer leaves it running.
 If Android is blocking notifications, the page says so and links to the fix.
 
+Care timers stay visible silently until someone finishes them. **Show in status bar** is on by default. Turn it off
+to keep timers in the notification area only. Android controls the final
+placement and lets you change the importance of each channel.
+
 On Android 16 and later, Bubsie requests a
 [Live Update](https://developer.android.com/develop/ui/views/notifications/live-update)
-for a running feed, sleep or pump timer you started on this phone. Allow notifications and
-**Care timers**. If your phone offers **Live updates** in Bubsie's Android
-notification settings, leave it on. Support varies across Android 16 builds.
-Android decides whether to promote the notification. Paused timers and
-timers started elsewhere, including by automations, keep ordinary timer
-notifications. So do devices without Live Updates.
+for a running timer you start here. The chip uses Android’s stopwatch and a
+sleep icon for naps. Android decides whether the chip appears and how much
+time fits. If available, enable **Live updates** in Android’s settings for Bubsie.
 
-By default, Bubsie supplies only **Timer** as chip text and switches to an
-ordinary redacted notification when locked. Turn on **Show details when
-locked** to let Android show elapsed time in the chip. Dismissing a Live
-Update hides that interval without stopping it. Changes on other devices
-appear when Bubsie syncs.
+A timer started elsewhere appears silently with its elapsed time. Expand it and
+tap **Pin** to follow that interval in the status bar on supported phones.
+**Unpin** returns it to the notification area. On a partner’s feed or pump,
+the pin action takes the third button slot. Open Bubsie to switch sides.
+Pausing stops the chip. Dismissing a notification hides that interval without
+stopping the timer. The lock screen gets a generic timer unless you enable
+**Show details when locked**.
+
+Set up [partner timer updates](#android-background-timer-updates) to receive
+starts and stops while Android has put Bubsie to sleep.
 
 Add Bubsie from the Android widget picker after signing in. The home widget
 follows the selected baby and server. Tap Diaper, Feed, Sleep or Wake to open
@@ -607,10 +613,55 @@ paused interval. If one of them starts the same kind of timer, the server
 finishes the paused one at that time. Upgrade the API to sync new pause and
 resume commands.
 
-Backgrounded apps, widgets and lock-screen controls may show their last
-saved state until the OS lets the app run or someone opens it. Offline
-changes stay in the journal. If two caregivers start the same kind of
+Offline changes stay in the journal. If two caregivers start the same kind of
 timer for one baby at once, review the conflicting entry before retrying.
+
+### Android background timer updates
+
+For updates while Bubsie sleeps, set this up on **each receiving phone**.
+Use the latest Bubsie from Google Play and allow its notifications.
+
+1. In **Settings → Timer notifications**, choose the timer types to show.
+   Note the server address shown under **Partner timers**. The hosted
+   service uses `https://api.bubsie.app`.
+2. Install [ntfy](https://ntfy.sh/). In ntfy's settings, set **Default
+   server** to that address and leave **Enable UnifiedPush** on. This setting
+   also applies to new subscriptions from other apps. Existing subscriptions
+   keep their original server.
+3. In Bubsie turn on **Receive with ntfy**. Open ntfy once more to start
+   delivery. Check for Bubsie in its subscriptions. If Android restricts
+   ntfy in the background, allow it to run unrestricted. You can hide
+   ntfy's service notification in Android settings. Keep instant delivery on.
+4. Have another caregiver start a sleep timer with Bubsie off screen.
+   Check that one silent timer appears, counts from the original start,
+   and disappears when either caregiver finishes it. If you changed the
+   server after registering, turn **Receive with ntfy** off and on again.
+
+Bubsie never posts a listening notification. Without ntfy it follows the
+server connection while Android lets the process run. Network loss, force
+stopping either app or battery restrictions can delay a start or stop.
+Reopen Bubsie to fetch the current timers.
+
+#### Hosting the receiver
+
+The Docker API image runs a private [ntfy](https://docs.ntfy.sh/) process
+on container loopback. Route the entire API origin to that container,
+including WebSocket upgrades and unbuffered streaming GETs. The public
+relay accepts only ntfy UnifiedPush subscription paths. Publishing stays
+on loopback. Run one API replica per installation for this feature, since
+ntfy keeps its subscriptions and 15-minute message cache in memory.
+Set `BUBSIE_TIMER_RELAY=0` on the container to disable it. For a development
+API outside Docker, start ntfy on `127.0.0.1:8091` with the options in
+[the API entry point](../api/start.sh) and set `BUBSIE_TIMER_RELAY=1`.
+No Firebase project, external push server or Cloudflare worker is needed.
+
+The API queues one encrypted sync hint per partner device when a timer
+changes. PostgreSQL signals the worker on commit. A failed publish retries
+after 30 seconds. The phone checks its signed-in family and reads the latest
+timers, so delayed hints cannot replay an old start. The relay sees delivery
+timing and a random topic, never the child's name, timer, or credentials.
+Registrations expire after 30 days without renewal. Turning off the setting
+removes the local subscription even offline.
 
 ## Offline storage and testing
 

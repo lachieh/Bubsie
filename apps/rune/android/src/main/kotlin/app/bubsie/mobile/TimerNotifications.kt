@@ -14,6 +14,8 @@ import androidx.core.content.edit
 import org.json.JSONObject
 
 private const val CHANNEL = "ongoing_care_timers"
+private const val AREA = "care_timers_area"
+private fun Context.pins() = getSharedPreferences("pinned-timers", Context.MODE_PRIVATE)
 private fun Context.dismissals() = getSharedPreferences("dismissed-timers", Context.MODE_PRIVATE)
 
 // Android may deliver this after the process has died or a new segment has started.
@@ -21,6 +23,19 @@ class TimerDismissal : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val segment = intent.action ?: return
         context.dismissals().edit { putBoolean(segment, true) }
+    }
+}
+
+// The key includes server, account, baby, kind and interval. A late tap
+// cannot pin the next interval, even if it is already running.
+class TimerPin : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val segment = intent.action ?: return
+        context.pins().edit {
+            if (intent.getBooleanExtra("pin", false)) putBoolean(segment, true)
+            else remove(segment)
+        }
+        Controls.redraw(context)
     }
 }
 
@@ -32,18 +47,24 @@ internal class TimerNotifications(
 
     fun createChannel() {
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Care timers", NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { setSound(null, null) }
+            NotificationChannel(CHANNEL, "Care timers", NotificationManager.IMPORTANCE_LOW)
+                .apply { setSound(null, null); enableVibration(false) }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(AREA, "Care timers · Notification area", NotificationManager.IMPORTANCE_MIN)
+                .apply { setSound(null, null); enableVibration(false) }
         )
     }
 
-    private val channelImportance: Int
-        get() = if (manager.areNotificationsEnabled()) {
-            manager.getNotificationChannel(CHANNEL)?.importance ?: NotificationManager.IMPORTANCE_NONE
-        } else NotificationManager.IMPORTANCE_NONE
+    private fun channel(state: JSONObject) = if (state.optBoolean("statusBar", true)) CHANNEL else AREA
 
-    val enabled: Boolean
-        get() = channelImportance != NotificationManager.IMPORTANCE_NONE
+    private fun importance(channel: String) = if (manager.areNotificationsEnabled()) {
+        manager.getNotificationChannel(channel)?.importance ?: NotificationManager.IMPORTANCE_NONE
+    } else NotificationManager.IMPORTANCE_NONE
+
+    fun enabled(state: JSONObject) = importance(channel(state)) != NotificationManager.IMPORTANCE_NONE
+
+    fun liveUpdatesAvailable() = importance(CHANNEL) > NotificationManager.IMPORTANCE_MIN && canPromote()
 
     private fun visibleTimers(timers: JSONObject): Map<String, JSONObject> {
         val dismissals = app.dismissals()
@@ -60,39 +81,40 @@ internal class TimerNotifications(
     fun render(state: JSONObject, redact: Boolean) {
         val timers = state.optJSONObject("timers") ?: JSONObject()
         val visible = visibleTimers(timers)
-        val importance = channelImportance
+        val channel = channel(state)
+        val importance = importance(channel)
+        val pins = app.pins()
+        val stalePins = pins.all.keys.toMutableSet()
+        if (channel == CHANNEL) {
+            for (event in visible.values) stalePins.remove(event.getString("finish"))
+        }
+        if (stalePins.isNotEmpty()) pins.edit { stalePins.forEach { remove(it) } }
         for (posted in manager.activeNotifications) {
-            if (posted.notification.channelId == CHANNEL &&
-                (posted.tag !in visible || importance == NotificationManager.IMPORTANCE_NONE)
+            if (posted.notification.channelId in setOf(CHANNEL, AREA) &&
+                (posted.notification.channelId != channel || posted.tag !in visible ||
+                    importance == NotificationManager.IMPORTANCE_NONE)
             ) {
                 manager.cancel(posted.tag, posted.id)
             }
         }
         if (visible.isEmpty() || importance == NotificationManager.IMPORTANCE_NONE) return
-        val details = state.optBoolean("lockScreenDetails")
-        // The timer channel starts quiet, but Android lets the user add sound or vibration.
-        val silent = state.optJSONObject("reminders")?.optBoolean("silent") == true
         val ambiguous = state.optBoolean("multiple") || timers.length() > 1
-        val allowLive = importance > NotificationManager.IMPORTANCE_MIN && canPromote()
+        val allowLive = channel == CHANNEL && liveUpdatesAvailable()
         for ((tag, event) in visible) {
-            val hidden = builder(event, actions = !ambiguous, silent).setContentTitle("Bubsie timer")
-            if (ambiguous) hidden.setContentText("Unlock to manage timers")
-            val publicVersion = hidden.build()
-            val timer = if (redact && !details) publicVersion
-                else notification(event, publicVersion, details, allowLive, silent)
-            manager.notify(tag, 1, timer)
+            manager.notify(tag, 1, notification(state, event, redact, ambiguous, allowLive))
         }
     }
 
-    private fun builder(event: JSONObject, actions: Boolean, silent: Boolean): NotificationCompat.Builder {
+    private fun builder(channel: String, event: JSONObject, actions: Boolean, pin: Boolean? = null): NotificationCompat.Builder {
         val open = PendingIntent.getActivity(app, 0, Intent(app, BubsieActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val builder = NotificationCompat.Builder(app, CHANNEL)
+        val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_timer)
             .setCategory(if (Build.VERSION.SDK_INT >= 31) Notification.CATEGORY_STOPWATCH else Notification.CATEGORY_STATUS)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSilent(silent)
+            .setSilent(true)
+            .setDeleteIntent(broadcast(TimerDismissal::class.java, event.getString("finish")))
             .setWhen(0)
             .setShowWhen(false)
         if (!actions) return builder
@@ -101,25 +123,46 @@ internal class TimerNotifications(
         }
         action("finish", "Finish")
         action("toggle", if (event.isNull("elapsed")) "Pause" else "Resume")
-        if (!event.isNull("switch")) action("switch", "Switch sides")
+        if (pin != null) {
+            val intent = Intent(app, TimerPin::class.java)
+                .setAction(event.getString("finish")).putExtra("pin", pin)
+            val tap = PendingIntent.getBroadcast(app, if (pin) 1 else 0, intent, PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(0, if (pin) "Pin" else "Unpin", tap)
+        } else if (!event.isNull("switch")) action("switch", "Switch sides")
         return builder
     }
 
-    private fun notification(
-        event: JSONObject, publicVersion: Notification, details: Boolean, allowLive: Boolean, silent: Boolean
+    internal fun notification(
+        state: JSONObject, event: JSONObject, redact: Boolean, ambiguous: Boolean, allowLive: Boolean
     ): Notification {
+        val channel = channel(state)
+        val details = state.optBoolean("lockScreenDetails")
+        val hidden = builder(channel, event, actions = !ambiguous).setContentTitle("Bubsie timer")
+        if (ambiguous) hidden.setContentText("Unlock to manage timers")
+        val publicVersion = hidden.build()
+        if (redact && !details) return publicVersion
         val side = event.string("side")?.let { " · $it" }.orEmpty()
-        val builder = builder(event, actions = true, silent)
+        val pin = if (allowLive && event.optBoolean("canPin") && event.isNull("elapsed")) {
+            !app.pins().getBoolean(event.getString("finish"), false)
+        } else null
+        val builder = builder(channel, event, actions = true, pin)
+            .setSmallIcon(if (event.optString("kind") == "sleep") R.drawable.ic_sleep else R.drawable.ic_timer)
             .setContentTitle(event.getString("baby") + " · " + event.getString("title") + side)
             .setVisibility(if (details) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
         event.string("elapsed")?.let { return builder.setContentText("Paused · $it").build() }
         builder.setWhen(event.getLong("start")).setShowWhen(true).setUsesChronometer(true)
-        if (allowLive && event.optBoolean("liveUpdate")) {
+        if (allowLive && (event.optBoolean("liveUpdate") || pin == false)) {
+            // Android ticks the chronometer in the chip unless short text overrides it.
             builder.setRequestPromotedOngoing(true)
-                .setDeleteIntent(broadcast(TimerDismissal::class.java, event.getString("finish")))
-            // Chip text overrides the chronometer even if Android locks before we redraw.
-            if (!details) builder.setShortCriticalText("Timer")
+            val live = builder.build()
+            // Android 16's original implementation required EXTRA_COLORIZED.
+            // Later releases reject it. Use the system's own eligibility check.
+            if (Build.VERSION.SDK_INT == 36 && !live.hasPromotableCharacteristics()) {
+                val legacy = builder.setColorized(true).build()
+                if (legacy.hasPromotableCharacteristics()) return legacy
+            }
+            return live
         }
         return builder.build()
     }

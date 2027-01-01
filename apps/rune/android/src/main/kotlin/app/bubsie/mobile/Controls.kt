@@ -2,6 +2,7 @@ package app.bubsie.mobile
 
 import android.app.Application
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
@@ -24,6 +25,9 @@ import org.json.JSONObject
 internal object Controls {
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (Build.VERSION.SDK_INT >= 28 &&
+                intent.action == NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED
+            ) reportPermission()
             val redact = intent.action == Intent.ACTION_SCREEN_OFF || locked()
             if (redact) (app as? VoiceHost)?.locked()
             render(redact)
@@ -62,7 +66,7 @@ internal object Controls {
 
     private external fun bind()
     private external fun send(command: String)
-    private external fun timersAllowed(allowed: Boolean)
+    private external fun timersAllowed(allowed: Boolean, liveUpdates: Boolean)
     private external fun remindersAllowed(allowed: Boolean)
 
     private fun init(context: Context) {
@@ -73,6 +77,9 @@ internal object Controls {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
+                if (Build.VERSION.SDK_INT >= 28) {
+                    addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
+                }
             })
         }
         System.loadLibrary("bubsie")
@@ -84,8 +91,15 @@ internal object Controls {
 
     // Android can block the whole app or only this channel.
     fun reportPermission() {
-        timersAllowed(TimerNotifications(app).enabled)
+        val notifications = TimerNotifications(app)
+        timersAllowed(notifications.enabled(state), notifications.liveUpdatesAvailable())
         remindersAllowed(Reminders(app).enabled)
+    }
+
+    fun push(value: String): Boolean {
+        if (snapshot == null) return false
+        send("ntfy:$value")
+        return true
     }
 
     fun attach(host: BubsieActivity) {
@@ -125,6 +139,7 @@ internal object Controls {
         val job = JobInfo.Builder(jobId(command), ComponentName(context, TimerJob::class.java))
             .setExtras(extras)
             .apply {
+                if (command == TimerPush.WAKE) setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 if (Build.VERSION.SDK_INT >= 31) setExpedited(true)
                 else setOverrideDeadline(0)
             }
@@ -167,9 +182,11 @@ internal object Controls {
             val next = JSONObject(data)
             if (next.has("account")) TimerStarterWidget.account(app, next.string("account"))
             val receipts = next.getJSONArray("receipts")
+            var woke = false
             for (i in 0 until receipts.length()) {
                 val receipt = receipts.getJSONArray(i)
                 val command = receipt.getString(0)
+                if (command == TimerPush.WAKE) woke = true
                 if (command != "replay") pending.remove(command)?.invoke()
                 TimerStarterWidget.answered(app, command, receipt.getBoolean(1))
             }
@@ -177,13 +194,20 @@ internal object Controls {
             if (receipts.length() > 0) releaseWhenIdle()
             next.remove("receipts")
             val value = next.toString()
-            if (value == snapshot) return@post
+            if (value == snapshot) {
+                if (woke) render()
+                return@post
+            }
             val first = snapshot == null
             next.optJSONObject("reminders")?.let { Reminders(app).update(it, first) }
             snapshot = value
+            val settingsChanged = state.optBoolean("statusBar", true) != next.optBoolean("statusBar", true)
             state = next
+            if (settingsChanged) reportPermission()
+            TimerPush.sync(app, next, first)
             (app as? VoiceHost)?.update(next.optJSONObject("voice"), on = next.opt("voice") != false)
-            render()
+            // A cold push must not briefly repost a cached, already stopped timer.
+            if (TimerPush.WAKE !in pending) render()
             if (first) pending.keys.forEach { send(it) }
         }
     }
@@ -193,6 +217,10 @@ internal object Controls {
             (app as? VoiceHost)?.update(null, on = false)
             if (snapshot != null) snapshot = state.put("voice", false).toString()
         }
+    }
+
+    fun redraw(context: Context) {
+        if (snapshot == null) dispatch(context, "refresh") else render()
     }
 
     fun render(redact: Boolean = locked()) {

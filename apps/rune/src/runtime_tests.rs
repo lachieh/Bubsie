@@ -416,11 +416,16 @@ fn choosing_which_timers_show_updates_the_summary_and_a_block_disables_the_choic
         scenes::on(s, Os::Android, Some(Setting::TimerNotifications));
     });
     rt.click_by_role("switch", "Feed");
+    rt.click_by_role("switch", "Receive with ntfy");
+    rt.click_by_role("switch", "Show in status bar");
     rt.click_by_role("switch", "Show details when locked");
     rt.frame(0.1);
     let prefs = &rt.state.journal.prefs;
     assert_eq!(prefs.timers, vec![Kind::Sleep, Kind::Pump]);
     assert!(prefs.lock_screen_details);
+    assert!(!prefs.timer_status_bar);
+    assert!(prefs.partner_push);
+    assert_eq!(rt.state.shown_controls()["statusBar"], false);
     rt.update(|s, _| s.timers_allowed = Some(false));
     rt.frame(0.1);
     rt.find_by_role("button", "Turn on notifications").unwrap();

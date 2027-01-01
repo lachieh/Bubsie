@@ -19,6 +19,7 @@ use crate::{
 struct Client {
     state: State,
     wake: mpsc::Receiver<()>,
+    hidden: bool,
 }
 
 impl Client {
@@ -35,7 +36,11 @@ impl Client {
             ..State::default()
         };
         state.enqueue(Request::Restore);
-        let mut client = Self { state, wake };
+        let mut client = Self {
+            state,
+            wake,
+            hidden: false,
+        };
         client.until(|s| {
             s.ready()
                 && s.live.cursor.is_some()
@@ -50,7 +55,11 @@ impl Client {
     fn until(&mut self, ready: impl Fn(&State) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
-            self.state.poll(0., &mut Tx::default());
+            let mut tx = Tx {
+                window_hidden: self.hidden,
+                ..Tx::default()
+            };
+            self.state.poll(0., &mut tx);
             if ready(&self.state) {
                 return;
             }
@@ -171,4 +180,51 @@ fn two_caregivers_share_the_same_timer_before_the_next_refresh() {
     run(&mut first, Request::Archive(baby, "River".into(), None));
     b.until(|s| s.ready() && s.event(asleep).is_some_and(|e| !e.active_timer()));
     assert_eq!(b.state.events().len(), 4);
+
+    // Only the existing household observer can wake the hidden partner.
+    b.state.os = crate::platform::Os::Android;
+    b.state.timers_allowed = Some(true);
+    b.hidden = true;
+    let fallback = b.state.now + TimeDelta::minutes(10);
+    b.state.next_refresh = fallback;
+    b.until(|s| {
+        s.live.ticket.is_some() && !s.live.reading && s.current.is_none() && s.requests.is_empty()
+    });
+    let start = Instant::now();
+    a.until(|s| s.ready() && s.event(asleep).is_some_and(|e| !e.active_timer()));
+    a.state.quick(Kind::Sleep);
+    let id = a.state.events().iter().find(|e| e.running()).unwrap().id;
+    a.flush();
+    b.until(|s| s.event(id).is_some_and(|e| e.running()));
+    let start_delay = start.elapsed();
+    let tag = format!("{}/sleep", b.state.control_scope(baby).unwrap());
+    let notification = &b.state.shown_controls()["timers"][&tag];
+    assert_eq!(notification["canPin"], true);
+    assert_eq!(notification["liveUpdate"], false);
+    assert_eq!(notification["kind"], "sleep");
+    let finish = Instant::now();
+    a.state.stop(id);
+    a.flush();
+    b.until(|s| s.event(id).is_some_and(|e| !e.active_timer()));
+    assert!(b.state.shown_controls()["timers"][&tag].is_null());
+    assert_eq!(b.state.next_refresh, fallback);
+    eprintln!(
+        "Hidden caregiver start {start_delay:?}, stop {:?}",
+        finish.elapsed()
+    );
+
+    // A missed stop must clear a previously posted timer on reconnection.
+    a.state.quick(Kind::Sleep);
+    let next = a.state.events().iter().find(|e| e.running()).unwrap().id;
+    a.flush();
+    b.until(|s| s.event(next).is_some_and(|e| e.running()));
+    assert!(b.state.shown_controls()["timers"][&tag].is_object());
+    b.state.network_changed(false);
+    a.state.stop(next);
+    a.flush();
+    b.state.network_changed(true);
+    b.until(|s| s.event(next).is_some_and(|e| !e.active_timer()));
+    assert!(b.state.shown_controls()["timers"][&tag].is_null());
+    b.state.journal.prefs.timers.clear();
+    b.until(|s| s.live.ticket.is_none());
 }

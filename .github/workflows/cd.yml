@@ -52,9 +52,10 @@ jobs:
         env:
           PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
         run: |
-          echo "api=$(jq -r '.[] | select(.name == "@bubsie/api") | .version' <<<"$PUBLISHED")" >> "$GITHUB_OUTPUT"
-          echo "web=$(jq -r '.[] | select(.name == "@bubsie/web") | .version' <<<"$PUBLISHED")" >> "$GITHUB_OUTPUT"
-          echo "mcp=$(jq -r '.[] | select(.name == "@bubsie/mcp") | .version' <<<"$PUBLISHED")" >> "$GITHUB_OUTPUT"
+          for app in api web mcp; do
+            version=$(jq -r --arg name "@bubsie/$app" '.[] | select(.name == $name) | .version' <<<"$PUBLISHED")
+            echo "$app=$version" >> "$GITHUB_OUTPUT"
+          done
 
   # ── Detect which apps are affected ──────────────────────
   changes:
@@ -94,9 +95,11 @@ jobs:
             WEB=true
           fi
 
-          echo "api=$API" >> "$GITHUB_OUTPUT"
-          echo "web=$WEB" >> "$GITHUB_OUTPUT"
-          echo "mcp=$MCP" >> "$GITHUB_OUTPUT"
+          {
+            echo "api=$API"
+            echo "web=$WEB"
+            echo "mcp=$MCP"
+          } >> "$GITHUB_OUTPUT"
           echo "API affected: $API, Web affected: $WEB, MCP affected: $MCP"
 
   # ── Build & push API image ──────────────────────────────
@@ -210,7 +213,6 @@ jobs:
           secrets: |
             GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}
 
-  # ── Build & push MCP image ──────────────────────────────
   build-mcp:
     name: Build MCP
     runs-on: ubuntu-latest
@@ -261,6 +263,9 @@ jobs:
             docker logs smoke
             exit 1
           fi
+          curl -fsS -H 'Host: mcp.example.com' http://localhost:8262/mcp/server-card |
+            jq -e '.remotes[0].url == "https://mcp.example.com/mcp"'
+          docker rm -f smoke
 
   # ── Cleanup old images ──────────────────────────────────
   cleanup:

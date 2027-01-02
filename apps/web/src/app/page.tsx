@@ -9,6 +9,7 @@ import { Icon } from "@/components/icons";
 import type { PublicConfig } from "@/config.gen";
 import type { VolumeUnit } from "@/lib/use-volume-unit";
 import { useVolumeUnit } from "@/lib/use-volume-unit";
+import { registerHelpSearch } from "@/lib/webmcp";
 
 import { isSignedIn } from "../../public/rune/account-storage.js";
 
@@ -75,15 +76,26 @@ export default function Home() {
       window.location.replace("/dashboard");
       return;
     }
+    const controller = new AbortController();
     const load = async () => {
       try {
-        const config = await fetchPublicConfig<PublicConfig>();
-        setSourceUrl(config.sourceUrl);
+        const site = await fetchPublicConfig<PublicConfig>();
+        if (controller.signal.aborted) return;
+        setSourceUrl(site.sourceUrl);
+        await registerHelpSearch(
+          {
+            origin: window.location.origin,
+            mcpOrigin: site.mcpOrigin,
+            sourceUrl: site.sourceUrl,
+          },
+          controller.signal
+        );
       } catch {
-        // The homepage works without the source link.
+        controller.abort();
       }
     };
     load();
+    return () => controller.abort();
   }, []);
 
   return (

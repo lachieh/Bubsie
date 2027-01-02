@@ -341,9 +341,10 @@ The hosted servers don't pull new images by themselves. After CD finishes, run
 the **Deploy** workflow from `main` for `staging` (`nightly`) or `production`
 (`latest`). It stops unless CD succeeded for that commit. It rolls the API,
 waits for its migrations and `/readyz`, rolls the web app, then checks the
-public pages. An environment with a `COOLIFY_UUID_MCP` variable and an
-`MCP_HOST` secret also gets the MCP server. Its API needs the same address in
-`BUBSIE_API_MCP_ORIGIN`. Each GitHub environment holds its application IDs as
+public pages. In environments with `COOLIFY_UUID_MCP`, it deploys MCP
+between the API and web app. The server shares the web origin and reports
+its own health at `/mcp/readyz`. See [MCP hosting](apps/mcp/README.md).
+Each GitHub environment holds its application IDs as
 variables and its addresses as secrets, because this repository's logs are
 public.
 Self-hosted servers don't use this workflow.
@@ -353,8 +354,9 @@ use. See [its setup](apps/rune/STORE-LAUNCH.md#review-access).
 
 ### Google Play (`.github/workflows/play.yml`)
 
-A production deployment then builds the newest `@bubsie/web` tag and puts it
-on Play's internal track. Changes to `apps/rune` need a `@bubsie/web` changeset,
+A production deployment builds the newest `@bubsie/web` tag and puts it
+on Play's internal track by default. For server-only changes set
+`publish_play` to false. Changes to `apps/rune` need a `@bubsie/web` changeset,
 or they never reach that tag. Promotion to production is a manual run. See
 [the release steps](apps/rune/README.md#google-play).
 

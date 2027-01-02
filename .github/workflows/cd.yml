@@ -90,8 +90,13 @@ jobs:
             esac
           done
 
-          # The Cargo app is outside the pnpm dependency graph.
-          if ! git diff --quiet "${{ github.event.before || 'HEAD^' }}" HEAD -- apps/rune; then
+          # Shared Docker stages and the Cargo app are outside the pnpm graph.
+          before="${{ github.event.before || 'HEAD^' }}"
+          if ! git diff --quiet "$before" HEAD -- docker/ docker-bake.hcl; then
+            API=true
+            WEB=true
+            MCP=true
+          elif ! git diff --quiet "$before" HEAD -- apps/rune; then
             WEB=true
           fi
 
@@ -139,8 +144,6 @@ jobs:
           files: |
             docker-bake.hcl
             cwd://${{ steps.meta.outputs.bake-file }}
-          secrets: |
-            GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}
       - name: Smoke test
         run: | #shell
           IMAGE=$(echo "${{ steps.meta.outputs.tags }}" | head -1)
@@ -210,8 +213,6 @@ jobs:
           files: |
             docker-bake.hcl
             cwd://${{ steps.meta.outputs.bake-file }}
-          secrets: |
-            GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}
 
   build-mcp:
     name: Build MCP
@@ -249,8 +250,6 @@ jobs:
           files: |
             docker-bake.hcl
             cwd://${{ steps.meta.outputs.bake-file }}
-          secrets: |
-            GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}
       - name: Smoke test
         run: |
           IMAGE=$(echo "${{ steps.meta.outputs.tags }}" | head -1)

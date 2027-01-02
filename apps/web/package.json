@@ -15,7 +15,7 @@
     "@bubsie/standard-config": "workspace:*",
     "@bubsie/zpages": "workspace:*",
     "negotiator": "^1.0.0",
-    "next": "^16.2.4",
+    "next": "^16.4.5",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "zod": "^4.3.6"

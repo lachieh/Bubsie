@@ -113,7 +113,7 @@ export const caregivers = ({ apiUrl, origin }: HttpConfig, issuer: Issuer) => {
   const saveSignIn = (signIn: SignIn) => {
     const ticket = randomBytes(32).toString("base64url");
     signIns.set(ticket, signIn);
-    return ticket;
+    return { ticket, redirect: signIn.pending.redirect };
   };
   const takeSignIn = (ticket: string) => {
     const signIn = signIns.get(ticket);
@@ -123,8 +123,7 @@ export const caregivers = ({ apiUrl, origin }: HttpConfig, issuer: Issuer) => {
   const authorize = async (params: URLSearchParams) => {
     const pending = await issuer.authorize(params);
     if (!pending || signIns.size >= 1024) return null;
-    const ticket = saveSignIn({ pending, attempts: 0 });
-    return { ticket, redirect: pending.redirect };
+    return saveSignIn({ pending, attempts: 0 });
   };
   const cancel = (ticket: string) => {
     const signIn = takeSignIn(ticket);

@@ -1,0 +1,8 @@
+diff --git a/dist/authorize-CLD6hoUb.mjs b/dist/authorize-CLD6hoUb.mjs
+index 45bb9e138fb346bcff37ed47eb09393ec4227421..dd70d272d69ecc21b8ac83c90b464b1ef65cf58a 100644
+--- a/dist/authorize-CLD6hoUb.mjs
++++ b/dist/authorize-CLD6hoUb.mjs
+@@ -5343 +5343,2 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
+-	const isRedirectLoopback = isLoopbackIP(url.hostname) || url.hostname === "localhost";
++	const isRedirectLoopback = isLoopbackIP(url.hostname) || url.hostname === "localhost";
++	if (isHttps && isRedirectLoopback && opts.scopes?.includes("mcp") && !opts.scopes.includes("openid")) return;

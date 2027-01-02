@@ -1,8 +1,9 @@
-import type { Hono, MiddlewareHandler } from "hono";
+import { isIPv4 } from "node:net";
+
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import { html } from "hono/html";
 import { z } from "zod";
 
-import { googleCallbacks } from "./browser-oauth.js";
 import type { caregivers } from "./caregiver.js";
 import type { HttpConfig } from "./config.js";
 
@@ -109,10 +110,57 @@ const cancel = html`<button
 >
   Cancel
 </button>`;
-const codePage = (ticket: string, retry = false) =>
+const returnAddress = (redirect: string) => html`
+  <p>
+    Continue only if you started this connection and trust the app at this
+    return address.
+  </p>
+  <p><strong dir="ltr">${redirect}</strong></p>
+`;
+
+const formHost = /^[a-z\d-]+(?:\.[a-z\d-]+)*$/iu;
+
+const formDestination = (redirect: string) => {
+  const url = new URL(redirect);
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    return url.protocol;
+  // CSP host sources cannot match IP literals other than 127.0.0.1.
+  if (
+    !formHost.test(url.hostname) ||
+    (isIPv4(url.hostname) && url.hostname !== "127.0.0.1")
+  )
+    return null;
+  return url.origin;
+};
+
+const policy = (redirect?: string) => {
+  const target = redirect && formDestination(redirect);
+  return `default-src 'none'; img-src 'self'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${target ? ` ${target}` : ""}`;
+};
+
+const returnToClient = (c: Context, redirect: string) => {
+  c.header("Referrer-Policy", "no-referrer");
+  if (formDestination(redirect)) return c.redirect(redirect, 303);
+  // Complete the same-origin form submission before navigating to an IP literal.
+  c.header("Refresh", `0; url=${redirect}`);
+  return c.html(
+    page(
+      "Returning to your app",
+      html`<p>
+        <a href="${redirect}" rel="noreferrer">Continue to the app</a>
+      </p>`
+    )
+  );
+};
+
+const codePage = (
+  { ticket, redirect }: { ticket: string; redirect: string },
+  retry = false
+) =>
   page(
     "Check your email",
-    html` <p>
+    html` ${returnAddress(redirect)}
+      <p>
         If that address belongs to a caregiver, we’ll send a six-digit code.
         Enter it here within 10 minutes. Never share it in chat.
       </p>
@@ -154,10 +202,7 @@ export const registerDevice = (
     return page(
       "Allow this connection?",
       html` ${pending.kind === "browser"
-          ? html`<p>
-              Only approve a connection you started in Gemini. You’ll return to
-              <strong>${pending.redirect}</strong>.
-            </p>`
+          ? returnAddress(pending.redirect)
           : html`<p>
               Check that <strong>${pending.code}</strong> matches the code in
               your agent.
@@ -224,14 +269,7 @@ export const registerDevice = (
   const protect: MiddlewareHandler = async (c, next) => {
     if (c.req.method === "POST" && c.req.header("origin") !== origin)
       return c.body(null, 403);
-    const browser =
-      c.req.path === "/api/auth/oauth2/authorize" ||
-      c.req.path === "/device/send-code" ||
-      c.req.path === "/device/code";
-    c.header(
-      "Content-Security-Policy",
-      `default-src 'none'; img-src 'self'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${browser ? ` ${googleCallbacks.join(" ")}` : ""}`
-    );
+    c.header("Content-Security-Policy", policy());
     c.header("Referrer-Policy", "strict-origin");
     await next();
   };
@@ -239,18 +277,16 @@ export const registerDevice = (
   app.get("/api/auth/oauth2/authorize", protect, async (c) => {
     const start = await accounts.authorize(new URL(c.req.url).searchParams);
     if (!start) return c.html(expired(), 400);
+    c.header("Content-Security-Policy", policy(start.redirect));
     return c.html(
       page(
-        "Connect to Gemini",
+        "Connect an app to Bubsie",
         html` <p>
             Sign in with your caregiver email for ${new URL(apiUrl).origin}.
-            You’ll choose one child and review access before returning to
-            Google.
+            You’ll choose one child and review access before returning to the
+            app.
           </p>
-          <p>
-            Continue only if you started this connection in Gemini. The return
-            address is <strong>${start.redirect}</strong>.
-          </p>
+          ${returnAddress(start.redirect)}
           <form action="/device/send-code" method="post">
             <input type="hidden" name="ticket" value="${start.ticket}" />
             <label
@@ -271,15 +307,16 @@ export const registerDevice = (
     const form = await c.req.parseBody();
     const decision = await accounts.cancel(String(form.ticket));
     if (!decision) return c.html(expired(), 400);
-    c.header("Referrer-Policy", "no-referrer");
-    return c.redirect(decision.redirect, 303);
+    return returnToClient(c, decision.redirect);
   });
   app.post("/device/send-code", async (c) => {
     const form = await c.req.parseBody();
     const email = z.email().max(254).safeParse(form.email);
     if (!email.success) return c.text("Enter a valid email address.", 400);
-    const ticket = await accounts.sendCode(String(form.ticket), email.data);
-    return ticket ? c.html(codePage(ticket)) : c.html(expired(), 400);
+    const step = await accounts.sendCode(String(form.ticket), email.data);
+    if (!step) return c.html(expired(), 400);
+    c.header("Content-Security-Policy", policy(step.redirect));
+    return c.html(codePage(step));
   });
   app.post("/device/code", async (c) => {
     const form = await c.req.parseBody();
@@ -288,7 +325,12 @@ export const registerDevice = (
       String(form.code).trim()
     );
     if (!review) return c.html(expired(), 400);
-    if ("retry" in review) return c.html(codePage(review.retry, true), 400);
+    if ("retry" in review) {
+      c.header("Content-Security-Policy", policy(review.retry.redirect));
+      return c.html(codePage(review.retry, true), 400);
+    }
+    if (review.pending.kind === "browser")
+      c.header("Content-Security-Policy", policy(review.pending.redirect));
     return c.html(reviewPage(review));
   });
 
@@ -391,10 +433,7 @@ export const registerDevice = (
       form.logging === "yes"
     );
     if (!decision) return c.html(expired(), 400);
-    if (decision.redirect) {
-      c.header("Referrer-Policy", "no-referrer");
-      return c.redirect(decision.redirect, 303);
-    }
+    if (decision.redirect) return returnToClient(c, decision.redirect);
     return c.html(
       page(
         allow ? "Connection approved" : "Access denied",

@@ -10,6 +10,18 @@ On [Bubsie](https://bubsie.app), use `https://bubsie.app/mcp` as the
 Streamable HTTP endpoint and `https://bubsie.app` as the login origin.
 See [Approve a connection](#approve-a-connection) for the login helper.
 
+## Connect a public MCP client
+
+Add the endpoint to a client that supports OAuth dynamic registration and
+let it open Bubsie in your browser. You don’t need to supply a client ID or
+secret. Check the return address before entering your email and again before
+approving. Any app can register, so only continue if you started the connection
+and recognize the destination. A desktop app may return to a local address
+such as `http://localhost:8787/callback`.
+
+Enter your email code on Bubsie, choose one child and review access. Leave
+logging unchecked for read-only access. Cancel or deny to share nothing.
+
 ## Connect Gemini on the web
 
 1. In [Gemini](https://gemini.google.com/), open **Settings → Connected Apps**
@@ -186,11 +198,30 @@ root path). The issuer is `<origin>/api/auth`. Its metadata is at
 ### Browser authorization
 
 Use `POST /api/auth/oauth2/register` for dynamic registration (RFC 7591).
-Only the [Google Connected Apps callback URLs](https://developers.google.com/connected-apps/mcp/oauth)
-are accepted. Register the exact HTTPS address under `/r/` or `/a/` on
-`oauth-redirect.googleusercontent.com` or its `-sandbox` or `-test` variant.
-The token endpoint supports `none`, `client_secret_post` and
-`client_secret_basic` (the default). Keep generated secrets private.
+Public clients should send `token_endpoint_auth_method: "none"`. For example,
+
+```json
+{
+  "redirect_uris": ["http://localhost:8787/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
+```
+
+Register each complete callback, including its port, path and query. Bubsie
+matches the exact string at authorization and exchange. Register the port
+your listener actually bound. The server accepts HTTPS, loopback HTTP on
+`localhost`, `127.0.0.1` or `[::1]` and native private-use redirects such as
+`com.example.app:/oauth2redirect` ([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-7)).
+Do not include credentials, fragments or OAuth response parameters. Registration
+is limited to five requests per minute. If throttled, respect `Retry-After`.
+Clients that use `client_secret_post` or `client_secret_basic` (the default)
+must keep their generated secret private.
+
+The pinned Better Auth patch allows HTTPS loopback redirects for MCP without
+OpenID Connect. When updating the provider, check whether its registration
+policy still needs the patch. The callback tests cover both loopback transports.
 
 Open `/api/auth/oauth2/authorize` with `response_type=code`, `client_id`,
 the registered `redirect_uri`, `state` and an S256 PKCE challenge. Request

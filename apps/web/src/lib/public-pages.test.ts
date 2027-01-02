@@ -94,6 +94,8 @@ describe("public site discovery", () => {
     await expect(gemini.text()).resolves.toContain(
       "leave the client ID and secret blank"
     );
+    const desktop = await find("localhost");
+    await expect(desktop.text()).resolves.toContain("Check the return address");
     const none = await find("unmatchedname123");
     await expect(none.text()).resolves.toBe(
       "# Search results\n\nNo matching public pages.\n"

@@ -103,9 +103,13 @@ describe("public MCP discovery", () => {
       serviceLinks["service-doc"][0].href,
       "text/markdown"
     );
-    await expect(guide.text()).resolves.toContain(
-      `${service.origin}/api/auth/device/code`
+    const instructions = await guide.text();
+    expect(instructions).toContain(`${service.origin}/api/auth/device/code`);
+    expect(instructions).toContain(
+      `${service.origin}/api/auth/oauth2/register`
     );
+    expect(instructions).toContain("token_endpoint_auth_method=none");
+    expect(instructions).toContain("Gemini on the web");
     const health = await fetch(serviceLinks.status[0].href);
     expect(health.url).toBe(`${service.resource}/readyz`);
     await expect(health.json()).resolves.toMatchObject({

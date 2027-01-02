@@ -118,7 +118,7 @@ class WidgetPathTest {
     }
 
     private fun publish() {
-        CareWidget.exchange(context, "{\"scope\":\"x\",\"home\":{},\"n\":${published++}}", false)
+        HomeWidgets.save(context, "{\"home\":{},\"n\":${published++}}")
         drawn()
     }
 

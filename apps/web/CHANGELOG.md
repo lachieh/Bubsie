@@ -1,5 +1,11 @@
 # @bubsie/web
 
+## 0.14.2
+
+### Patch Changes
+
+- c8f6f76: Connect public MCP clients using HTTPS, local or native app callbacks. Check the return address on Bubsie before approving access to one child. Logging still needs separate permission.
+
 ## 0.14.1
 
 ### Patch Changes

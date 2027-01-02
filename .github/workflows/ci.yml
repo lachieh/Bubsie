@@ -145,7 +145,7 @@ jobs:
             lintVoice testVoiceUnitTest assembleVoice
       - name: Keep the ARM64 test APK and unsigned release bundle
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Bubsie-Android
           path: |
@@ -193,7 +193,7 @@ jobs:
         run: ditto -c -k --keepParent simulator/Bubsie.app Bubsie-Simulator.zip
       - name: Keep the ARM64 simulator app and unsigned device IPA
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: Bubsie-iOS
           path: |

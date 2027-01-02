@@ -44,7 +44,7 @@ pub(in crate::ui::settings) fn timer_notifications(s: &State, p: Paint) -> El {
     let bar_help = if !bar {
         "Timers appear only in the notification area."
     } else if s.live_updates_allowed {
-        "To see elapsed time for a partner’s timer, expand the notification and tap Pin."
+        "Expand a timer notification to pin or unpin just that timer."
     } else {
         "Android can show a timer icon. Elapsed time in the bar needs Live Updates, which are off or unavailable."
     };
@@ -63,20 +63,44 @@ pub(in crate::ui::settings) fn timer_notifications(s: &State, p: Paint) -> El {
             "Turn on notifications",
         ));
     }
+    let mut status = rune::col().w_full().gap(8.).child(
+        switch(
+            p,
+            "timer-status-bar",
+            "Show in status bar",
+            Some(bar_help),
+            bar,
+        )
+        .on_press(move |s: &mut State| s.preferences(|p| p.timer_status_bar = !bar)),
+    );
+    if !prefs.station
+        && let Some(profile) = &s.journal.profile
+    {
+        for baby in &profile.my_babies {
+            let id = baby.id;
+            let enabled = prefs.pin_partner_timers.get(&id) == Some(&true);
+            let available = s.can_pin_partner_timers();
+            if enabled || available {
+                status = status.child(
+                    switch(
+                        p,
+                        &format!("pin-partner-{id}"),
+                        &format!("Pin partner timers for {}", baby.name),
+                        Some(if available {
+                            "Automatically show elapsed time when a partner starts a timer."
+                        } else {
+                            "Paused until the status bar and Android Live Updates are on."
+                        }),
+                        enabled,
+                    )
+                    .on_press(move |s: &mut State| s.set_partner_pinning(id, !enabled)),
+                );
+            }
+        }
+    }
     page = page
         .child(section(p, "Show running timers", timers::switches(s, p)))
-        .child(section(
-            p,
-            "Status bar",
-            switch(
-                p,
-                "timer-status-bar",
-                "Show in status bar",
-                Some(bar_help),
-                bar,
-            )
-            .on_press(move |s: &mut State| s.preferences(|p| p.timer_status_bar = !bar)),
-        ))
+        .child(section(p, "Status bar", status))
         .child(section(
             p,
             "Lock screen",

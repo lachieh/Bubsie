@@ -1,5 +1,6 @@
 package app.bubsie.mobile
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,10 +9,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
+import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import org.json.JSONObject
+import java.util.Date
 
 private const val CHANNEL = "ongoing_care_timers"
 private const val AREA = "care_timers_area"
@@ -31,11 +35,18 @@ class TimerDismissal : BroadcastReceiver() {
 class TimerPin : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val segment = intent.action ?: return
-        context.pins().edit {
-            if (intent.getBooleanExtra("pin", false)) putBoolean(segment, true)
-            else remove(segment)
-        }
+        // An explicit Unpin overrides automatic pinning through every redraw.
+        context.pins().edit { putBoolean(segment, intent.getBooleanExtra("pin", false)) }
         Controls.redraw(context)
+    }
+}
+
+class OpenPartnerTimer : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) intent.action?.let(Controls::openingTimer)
+        startActivity(Intent(this, BubsieActivity::class.java))
+        finish()
     }
 }
 
@@ -105,8 +116,7 @@ internal class TimerNotifications(
         }
     }
 
-    private fun builder(channel: String, event: JSONObject, actions: Boolean, pin: Boolean? = null): NotificationCompat.Builder {
-        val open = PendingIntent.getActivity(app, 0, Intent(app, BubsieActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    private fun builder(channel: String, event: JSONObject, open: PendingIntent, actions: Boolean, pin: Boolean? = null): NotificationCompat.Builder {
         val builder = NotificationCompat.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_timer)
             .setCategory(if (Build.VERSION.SDK_INT >= 31) Notification.CATEGORY_STOPWATCH else Notification.CATEGORY_STATUS)
@@ -137,21 +147,31 @@ internal class TimerNotifications(
     ): Notification {
         val channel = channel(state)
         val details = state.optBoolean("lockScreenDetails")
-        val hidden = builder(channel, event, actions = !ambiguous).setContentTitle("Bubsie timer")
+        val canPin = allowLive && event.optBoolean("canPin") && event.isNull("elapsed")
+        val intent = if (canPin && !event.isNull("pinOffer")) {
+            Intent(app, OpenPartnerTimer::class.java).setAction(event.getString("finish"))
+        } else {
+            Intent(app, BubsieActivity::class.java)
+        }
+        val open = PendingIntent.getActivity(app, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        val hidden = builder(channel, event, open, actions = !ambiguous).setContentTitle("Bubsie timer")
         if (ambiguous) hidden.setContentText("Unlock to manage timers")
         val publicVersion = hidden.build()
         if (redact && !details) return publicVersion
         val side = event.string("side")?.let { " · $it" }.orEmpty()
-        val pin = if (allowLive && event.optBoolean("canPin") && event.isNull("elapsed")) {
-            !app.pins().getBoolean(event.getString("finish"), false)
+        val pin = if (canPin) {
+            !app.pins().getBoolean(event.getString("finish"), event.optBoolean("autoPin"))
         } else null
-        val builder = builder(channel, event, actions = true, pin)
+        val builder = builder(channel, event, open, actions = true, pin)
             .setSmallIcon(if (event.optString("kind") == "sleep") R.drawable.ic_sleep else R.drawable.ic_timer)
             .setContentTitle(event.getString("baby") + " · " + event.getString("title") + side)
             .setVisibility(if (details) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
         event.string("elapsed")?.let { return builder.setContentText("Paused · $it").build() }
-        builder.setWhen(event.getLong("start")).setShowWhen(true).setUsesChronometer(true)
+        val start = event.getLong("start")
+        val time = DateFormat.getTimeFormat(app).format(Date(start))
+        builder.setContentText("Active · Started at $time")
+            .setWhen(start).setShowWhen(true).setUsesChronometer(true)
         if (allowLive && (event.optBoolean("liveUpdate") || pin == false)) {
             // Android ticks the chronometer in the chip unless short text overrides it.
             builder.setRequestPromotedOngoing(true)

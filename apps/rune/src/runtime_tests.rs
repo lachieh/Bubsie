@@ -435,6 +435,45 @@ fn choosing_which_timers_show_updates_the_summary_and_a_block_disables_the_choic
 }
 
 #[test]
+fn first_partner_tap_asks_once_and_pinning_can_be_changed_in_settings() {
+    for answer in ["Pin automatically", "Keep off", "Close"] {
+        let mut rt = screen(412., 922., scenes::partner_feed);
+        let baby = rt.state.journal.selected.unwrap();
+        let tag = format!(
+            "{}/feed",
+            rt.state.shown_controls()["scope"].as_str().unwrap()
+        );
+        let timer = rt.state.shown_controls()["timers"][&tag].clone();
+        assert_eq!(timer["pinOffer"], baby.to_string());
+        assert!(timer["autoPin"].is_null());
+        let tap = format!("timer-open:{}", timer["finish"].as_str().unwrap());
+        rt.update(|s, _| assert!(s.control(&tap)));
+        rt.frame(0.5);
+        rt.find_by_role("alertdialog", "Pin partner timers?")
+            .unwrap();
+        assert_eq!(rt.state.shown_controls()["timers"][&tag]["autoPin"], false);
+        rt.click_by_role("button", answer);
+        rt.frame(0.5);
+        assert_eq!(rt.state.page, Page::Home);
+        let enabled = answer == "Pin automatically";
+        rt.update(|s, _| {
+            let saved = serde_json::to_vec(&s.journal.snapshot()).unwrap();
+            s.journal = serde_json::from_slice(&saved).unwrap();
+            assert!(!s.control(&tap));
+            assert_eq!(s.shown_controls()["timers"][&tag]["autoPin"], enabled);
+            s.open(Page::Setting(Setting::TimerNotifications));
+        });
+        rt.frame(0.5);
+        rt.click_by_role("switch", "Pin partner timers for River");
+        rt.frame(0.1);
+        assert_eq!(
+            rt.state.shown_controls()["timers"][&tag]["autoPin"],
+            !enabled
+        );
+    }
+}
+
+#[test]
 fn station_note_uses_its_tile_and_preserves_the_other_controls() {
     let mut rt = screen(390., 844., |s| {
         scenes::today(s);

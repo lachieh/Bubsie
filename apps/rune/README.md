@@ -246,9 +246,16 @@ for a running timer you start here. The chip uses Android’s stopwatch and a
 sleep icon for naps. Android decides whether the chip appears and how much
 time fits. If available, enable **Live updates** in Android’s settings for Bubsie.
 
-A timer started elsewhere appears silently with its elapsed time. Expand it and
-tap **Pin** to follow that interval in the status bar on supported phones.
-**Unpin** returns it to the notification area. On a partner’s feed or pump,
+A partner’s timer appears silently with its local start time and a running
+clock. Background sync updates the same notification. Automatic pinning is
+off by default. With **Show in status bar** and Android Live Updates enabled,
+the first time you tap a partner’s timer for each baby, Bubsie asks whether
+to pin this and future partner timers for that baby. Change your choice in
+**Settings → Timer notifications**. Android’s Live Updates switch takes
+precedence. Android controls whether the elapsed time actually appears.
+
+Expand the notification and tap **Pin** or **Unpin** to override that choice
+for just the current interval. On a partner’s feed or pump,
 the pin action takes the third button slot. Open Bubsie to switch sides.
 Pausing stops the chip. Dismissing a notification hides that interval without
 stopping the timer. The lock screen gets a generic timer unless you enable

@@ -10,6 +10,10 @@ variable "WEB_TAGS" {
   default = ["bubsie-web:latest"]
 }
 
+variable "MCP_TAGS" {
+  default = ["bubsie-mcp:latest"]
+}
+
 variable "API_LABELS" {
   default = {}
 }
@@ -18,8 +22,12 @@ variable "WEB_LABELS" {
   default = {}
 }
 
+variable "MCP_LABELS" {
+  default = {}
+}
+
 group "default" {
-  targets = ["api", "web"]
+  targets = ["api", "web", "mcp"]
 }
 
 target "base" {
@@ -52,4 +60,15 @@ target "web" {
   }
   tags   = WEB_TAGS
   labels = WEB_LABELS
+}
+
+target "mcp" {
+  dockerfile = "apps/mcp/Dockerfile"
+  context    = "."
+  contexts = {
+    base   = "target:base"
+    runner = "target:runner"
+  }
+  tags   = MCP_TAGS
+  labels = MCP_LABELS
 }

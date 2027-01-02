@@ -17,7 +17,11 @@ const start = async () => {
     const { serve } = await import("@hono/node-server");
     const { createHttpService } = await import("./http.js");
     const service = await createHttpService(config);
-    serve({ fetch: service.fetch, hostname: "127.0.0.1", port: config.port });
+    serve({
+      fetch: service.fetch,
+      hostname: config.listenHost,
+      port: config.port,
+    });
   }
 };
 

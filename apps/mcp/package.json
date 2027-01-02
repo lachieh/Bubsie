@@ -5,6 +5,9 @@
   "bin": {
     "bubsie-mcp": "./dist/index.js"
   },
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite dev",
@@ -17,7 +20,7 @@
     "@better-auth/mcp": "1.7.32",
     "@better-auth/oauth-provider": "1.7.32",
     "@bubsie/standard-config": "workspace:*",
-    "@bubsie/vite-config": "workspace:*",
+    "@bubsie/zpages": "workspace:*",
     "@hono/node-server": "^1.19.14",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "better-auth": "1.7.32",
@@ -28,6 +31,7 @@
   "devDependencies": {
     "@bubsie/db": "workspace:*",
     "@bubsie/tsconfig": "workspace:*",
+    "@bubsie/vite-config": "workspace:*",
     "@types/node": "^25.5.0",
     "drizzle-orm": "1.0.0-beta.22",
     "typescript": "^5",

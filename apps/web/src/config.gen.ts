@@ -9,8 +9,12 @@ export interface Config {
   appleTeamId?: string;
   /** Public URL of the GraphQL API */
   apiUrl: string;
+  /** Advertise this MCP server on the public site */
+  mcpOrigin?: string;
+  /** Canonical public site origin for the sitemap and agent discovery */
+  origin?: string;
   /** Source code link shown on the homepage (hidden if unset) */
   sourceUrl?: string;
 }
 
-export type PublicConfig = Pick<Config, "apiUrl" | "sourceUrl">;
+export type PublicConfig = Pick<Config, "apiUrl" | "mcpOrigin" | "sourceUrl">;

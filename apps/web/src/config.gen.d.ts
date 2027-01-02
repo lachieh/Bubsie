@@ -10,6 +10,10 @@ declare global {
     BUBSIE_WEB_APPLE_TEAM_ID: string;
     /** Public URL of the GraphQL API */
     BUBSIE_WEB_API_URL: string;
+    /** Advertise this MCP server on the public site */
+    BUBSIE_WEB_MCP_ORIGIN: string;
+    /** Canonical public site origin for the sitemap and agent discovery */
+    BUBSIE_WEB_ORIGIN: string;
     /** Source code link shown on the homepage (hidden if unset) */
     BUBSIE_WEB_SOURCE_URL: string;
   }
@@ -21,6 +25,10 @@ declare global {
     readonly BUBSIE_WEB_APPLE_TEAM_ID: string;
     /** Public URL of the GraphQL API */
     readonly BUBSIE_WEB_API_URL: string;
+    /** Advertise this MCP server on the public site */
+    readonly BUBSIE_WEB_MCP_ORIGIN: string;
+    /** Canonical public site origin for the sitemap and agent discovery */
+    readonly BUBSIE_WEB_ORIGIN: string;
     /** Source code link shown on the homepage (hidden if unset) */
     readonly BUBSIE_WEB_SOURCE_URL: string;
   }

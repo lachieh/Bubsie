@@ -134,6 +134,19 @@ describe("optional HTTP service", () => {
     ).resolves.toMatchObject({ status: 403 });
   });
 
+  it("reports health to a probe that uses another Host", async () => {
+    for (const path of ["/livez", "/readyz"]) {
+      const res = await service.fetch(
+        new Request(service.origin + path, { headers: { host: "127.0.0.1" } })
+      );
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({
+        status: "ok",
+        uptime: expect.any(Number),
+      });
+    }
+  });
+
   it("challenges missing, upstream and wrong-installation tokens and discovers the device endpoint", async () => {
     const missing = await service.tools();
     expect(missing.status).toBe(401);

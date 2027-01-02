@@ -1,3 +1,5 @@
+import { ZPages } from "@bubsie/zpages";
+import { registerZPages } from "@bubsie/zpages/hono";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -6,6 +8,7 @@ import { z } from "zod";
 import { caregivers } from "./caregiver.js";
 import type { HttpConfig } from "./config.js";
 import { registerDevice } from "./device.js";
+import { registerDiscovery } from "./discovery.js";
 import { clientId, scopes } from "./identifiers.js";
 import { createIssuer } from "./oauth.js";
 import { httpTools, identity, remoteTools } from "./server.js";
@@ -23,8 +26,10 @@ export const createHttpService = async (config: HttpConfig) => {
   const resourceMetadata = `${origin}/.well-known/oauth-protected-resource/mcp`;
   const issuer = await createIssuer(origin);
   const accounts = caregivers(config, issuer);
-  const app = new Hono();
-  app.onError((_, c) =>
+  const service = new Hono();
+  const health = new Hono();
+  registerZPages(health, new ZPages());
+  service.onError((_, c) =>
     c.text(
       "Could not contact Bubsie. Confirm the server settings and try again.",
       503
@@ -32,14 +37,21 @@ export const createHttpService = async (config: HttpConfig) => {
   );
   // Set headers on the way out. Hono drops earlier ones when a handler returns
   // its own Response.
-  app.use("*", async (c, next) => {
+  service.use("*", async (c, next) => {
     await next();
-    c.header("Cache-Control", "no-store");
+    if (!c.res.headers.has("Cache-Control"))
+      c.header("Cache-Control", "no-store");
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Vary", "Origin");
   });
+  service.route("/", health);
+  const app = new Hono();
   app.use("*", async (c, next) => {
     if (c.req.header("host")?.toLowerCase() !== host) return c.body(null, 403);
+    await next();
+  });
+  registerDiscovery(app, origin);
+  app.use("*", async (c, next) => {
     const source = c.req.header("origin");
     const mcp = c.req.path === "/mcp";
     if (
@@ -49,6 +61,7 @@ export const createHttpService = async (config: HttpConfig) => {
     )
       return c.body(null, 403);
     await next();
+    c.header("Cache-Control", "no-store");
     if (source && mcp) {
       c.header("Access-Control-Allow-Origin", source);
       c.header("Access-Control-Expose-Headers", "WWW-Authenticate");
@@ -60,6 +73,7 @@ export const createHttpService = async (config: HttpConfig) => {
     }
   });
   app.use("*", bodyLimit({ maxSize: 64 * 1024 }));
+  app.route("/mcp", health);
   app.options("/mcp", (c) => c.body(null, 204));
   app.get("/.well-known/mcp/server-card.json", (c) =>
     c.json({
@@ -181,7 +195,7 @@ export const createHttpService = async (config: HttpConfig) => {
   });
 
   return {
-    fetch: app.fetch,
+    fetch: service.route("/", app).fetch,
     close: () => {
       accounts.close();
       issuer.close();

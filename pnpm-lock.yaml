@@ -126,9 +126,9 @@ importers:
       '@bubsie/standard-config':
         specifier: workspace:*
         version: link:../../packages/standard-config
-      '@bubsie/vite-config':
+      '@bubsie/zpages':
         specifier: workspace:*
-        version: link:../../packages/vite-config
+        version: link:../../packages/zpages
       '@hono/node-server':
         specifier: ^1.19.14
         version: 1.19.14(hono@4.12.18)
@@ -154,6 +154,9 @@ importers:
       '@bubsie/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@bubsie/vite-config':
+        specifier: workspace:*
+        version: link:../../packages/vite-config
       '@types/node':
         specifier: ^25.5.0
         version: 25.5.0
@@ -178,6 +181,9 @@ importers:
       '@bubsie/zpages':
         specifier: workspace:*
         version: link:../../packages/zpages
+      negotiator:
+        specifier: ^1.0.0
+        version: 1.0.0
       next:
         specifier: ^16.2.4
         version: 16.2.6(@playwright/test@1.58.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -197,6 +203,9 @@ importers:
       '@tailwindcss/postcss':
         specifier: ^4
         version: 4.2.2
+      '@types/negotiator':
+        specifier: ^0.6.5
+        version: 0.6.5
       '@types/node':
         specifier: ^25.5.0
         version: 25.5.0
@@ -1878,6 +1887,9 @@ packages:
 
   '@types/mssql@9.1.9':
     resolution: {integrity: sha512-P0nCgw6vzY23UxZMnbI4N7fnLGANt4LI4yvxze1paPj+LuN28cFv5EI+QidP8udnId/BKhkcRhm/BleNsjK65A==}
+
+  '@types/negotiator@0.6.5':
+    resolution: {integrity: sha512-MPOlB48mfWhoUlynY0ga7CFsXIPcH6vGPkjzXMn2p+4PH1QUyn2KPtw0hrLLmO6SaX4zse3X6h2x/083vveAlA==}
 
   '@types/node@12.20.55':
     resolution: {integrity: sha512-J8xLz7q2OFulZ2cyGTLE1TbbZcjpno7FaN6zdJNrgAdrJ+DZzh/uFR6YrTb4C+nXakvud8Q4+rbhoIWlYQbUFQ==}
@@ -5247,6 +5259,8 @@ snapshots:
       - '@azure/core-client'
       - supports-color
     optional: true
+
+  '@types/negotiator@0.6.5': {}
 
   '@types/node@12.20.55': {}
 

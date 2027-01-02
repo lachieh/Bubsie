@@ -57,6 +57,21 @@ services:
       BUBSIE_WEB_API_URL: ${BUBSIE_WEB_API_URL:?set BUBSIE_WEB_API_URL to the public API URL, ending in /graphql}
       BUBSIE_WEB_ANDROID_CERTIFICATE_SHA256:
       BUBSIE_WEB_APPLE_TEAM_ID:
+      BUBSIE_WEB_ORIGIN:
+      BUBSIE_WEB_MCP_ORIGIN:
+    depends_on:
+      api:
+        condition: service_healthy
+
+  mcp:
+    profiles: [mcp]
+    image: ${BUBSIE_IMAGE_REPO:-ghcr.io/lachieh}/bubsie-mcp:${BUBSIE_MCP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8262:8262"
+    environment:
+      BUBSIE_MCP_ORIGIN: ${BUBSIE_API_MCP_ORIGIN:-}
+      BUBSIE_MCP_API_URL: ${BUBSIE_WEB_API_URL}
     depends_on:
       api:
         condition: service_healthy

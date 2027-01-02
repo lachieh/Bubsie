@@ -6,10 +6,26 @@ IDs) and running timers. Grant logging only if the agent should also record
 new care or start timers as that caregiver. Pick an agent you trust with your
 family’s information. It may keep a copy of what it reads.
 
+On [Bubsie](https://bubsie.app), use `https://bubsie.app/mcp` as the
+Streamable HTTP endpoint and `https://bubsie.app` as the login origin.
+See [Approve a connection](#approve-a-connection) for the login helper.
+
 ## Run the service
 
-Use Node.js 24 and pnpm from the repository root. Build the service on a
-machine you trust with Bubsie sign-in credentials.
+With the [self-hosted Compose file](../../docker-compose.selfhost.yml), add
+`BUBSIE_API_MCP_ORIGIN=https://mcp.example.org` to its `.env`, then run:
+
+```sh
+docker compose --profile mcp -f docker-compose.selfhost.yml up -d
+```
+
+This recreates the API with that origin and starts `ghcr.io/lachieh/bubsie-mcp`
+on port `8262`. Then follow step 3 below for the proxy. Set
+`BUBSIE_MCP_IMAGE_TAG` to pin its version. Block port `8262` from the internet
+so that agents can only reach it over HTTPS.
+
+To run it without Docker, use Node.js 24 and pnpm from the repository root.
+Build the service on a machine you trust with Bubsie sign-in credentials.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -31,11 +47,14 @@ pnpm --filter @bubsie/mcp... build
    node apps/mcp/dist/index.js
    ```
 
-3. Proxy the **whole dedicated origin** over HTTPS to `127.0.0.1:8262`.
+3. Proxy a dedicated origin over HTTPS to `127.0.0.1:8262`, or
+   [share the web origin](#share-the-web-origin).
    Preserve the original `Host` (including any non-default port), `Origin`
    and `Authorization` headers. Disable caching and request body, token and
    response logging. Rate limit sign-in and OAuth routes at the proxy.
-   `BUBSIE_MCP_PORT` changes the loopback listener. For local testing you
+   `BUBSIE_MCP_PORT` changes the port. Outside the container image the
+   service listens on loopback unless you set `BUBSIE_MCP_LISTEN_HOST`.
+   `/livez` and `/readyz` report health. For local testing you
    can use HTTP loopback URLs for both the API and the MCP service.
 4. Same-origin browsers and clients without an Origin header are supported.
    For browser access to `/mcp` only, add exact trusted origins as a JSON
@@ -47,6 +66,36 @@ separately and keeps their GraphQL session and the OAuth keys in memory.
 Restarting it ends all connections. To disable it, stop the service and
 remove the API’s MCP origin. There is no multi-replica or persistent grant
 store. Node 24 may print an experimental SQLite warning on startup.
+
+## Share the web origin
+
+Set `BUBSIE_API_MCP_ORIGIN` on the API, `BUBSIE_MCP_ORIGIN` on the MCP server
+and both `BUBSIE_WEB_ORIGIN` and `BUBSIE_WEB_MCP_ORIGIN` on the web app to
+the same public origin, for example `https://example.org`. The Compose profile
+copies the API setting to MCP. Only advertise the service once it is reachable.
+
+Route these paths to the MCP container, preserving the path and Host.
+Send everything else to the web app, including `/auth/*`, `/.well-known/config`,
+`/.well-known/search`, native app associations, `/livez` and `/readyz`.
+
+- `/mcp` and `/mcp/*`
+- `/device` and `/device/*`
+- `/api/auth/*` and `/auth.md`
+- `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`
+- `/.well-known/oauth-authorization-server/api/auth`
+- `/.well-known/ai-catalog.json`, `/.well-known/api-catalog`, `/.well-known/agent-skills/*`
+  and `/.well-known/mcp/server-card.json`
+
+On the three public web pages (`/`, `/privacy` and `/account/delete`), add
+`Accept` to the response's `Vary` fields at the reverse proxy. Next.js resets
+the HTML header to its own routing fields. Keep those fields and
+`Accept-Encoding` intact. Cache only public discovery documents. Requests for
+the care log, sign-in pages and token exchanges must bypass caches.
+
+Check that `/mcp/readyz` reports the MCP process, unauthenticated
+`POST /mcp` responds with HTTP 401 and the sign-in guide at `/auth.md`
+uses this origin. Hosted deployments use the GitHub environment variable
+`COOLIFY_UUID_MCP` to roll the MCP container between the API and web app.
 
 ## Approve a connection
 
@@ -101,7 +150,11 @@ checked. The agent never switches to another child automatically.
 
 ## OAuth discovery for client authors
 
-Read `/.well-known/mcp/server-card.json` for the tools and their scopes.
+Follow the server card link in `/.well-known/ai-catalog.json` to
+`/mcp/server-card`. The API catalog at `/.well-known/api-catalog` links to
+the card, guide and readiness check. The skill index at
+`/.well-known/agent-skills/index.json` includes a digest of the served file.
+The older `/.well-known/mcp/server-card.json` still lists tools and scopes.
 A missing token returns HTTP 401 with a Bearer challenge pointing to
 `/.well-known/oauth-protected-resource/mcp` (also served at the RFC 9728
 root path). The issuer is `<origin>/api/auth`. Its metadata is at

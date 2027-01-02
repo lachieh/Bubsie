@@ -3,6 +3,10 @@
 # Every key can also be set as an environment variable, e.g. BUBSIE_WEB_API_URL.
 
 apiUrl: http://localhost:4000/graphql
+# Set the canonical web origin to publish a sitemap. Advertise MCP only once
+# its public routes reach the service. Neither address includes a path.
+# origin: https://example.org
+# mcpOrigin: https://example.org
 # Optional for native app links and passkeys. See apps/rune/README.md.
 # androidCertificateSha256: "32 colon-separated hex bytes per fingerprint, separated by commas"
 # appleTeamId: "10-character Apple Developer Team ID"

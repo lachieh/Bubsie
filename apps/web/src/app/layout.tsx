@@ -1,11 +1,14 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 
 import { ThemeSync } from "@/components/theme-sync";
+import { getConfig } from "@/lib/env";
+import { searchMetadata } from "@/lib/public-pages";
 import { applyThemeScript } from "@/lib/theme";
 
 import "./globals.css";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -25,6 +28,24 @@ export const metadata: Metadata = {
   },
   manifest: "/manifest.json",
   title: "Bubsie",
+};
+
+export const generateMetadata = async (): Promise<Metadata> => {
+  await connection();
+  const { origin } = await getConfig();
+  const search = searchMetadata(origin);
+  return {
+    ...metadata,
+    ...(origin
+      ? { metadataBase: new URL(origin), alternates: { canonical: "./" } }
+      : {}),
+    other: {
+      "agent:endpoint": search.endpoint,
+      "agent:instructions": search.instructions,
+      "agent:method": search.method,
+      "agent:documentation": search.documentation,
+    },
+  };
 };
 
 export const viewport: Viewport = {

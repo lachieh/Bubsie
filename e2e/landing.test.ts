@@ -1,6 +1,43 @@
 import { expect, test } from "./fixtures/auth";
 
 test.describe("Landing page", () => {
+  test("offers Markdown and WebMCP help without signing in", async ({
+    page,
+    request,
+  }) => {
+    const markdown = await request.get("/", {
+      headers: { Accept: "text/markdown" },
+    });
+    expect(markdown.headers()["content-type"]).toContain("text/markdown");
+    expect(markdown.headers().vary).toContain("Accept");
+    await expect(markdown.text()).resolves.toContain(
+      "/.well-known/search?q={query}"
+    );
+
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "toolManager", {
+        value: {
+          registerTool: async (tool: {
+            execute: (input: { query: string }) => Promise<unknown>;
+          }) => {
+            const result = await tool.execute({ query: "delete account" });
+            document.documentElement.dataset.publicHelp =
+              JSON.stringify(result);
+          },
+        },
+      });
+    });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-public-help",
+      /\/account\/delete/u
+    );
+    await expect(page.locator('meta[name="agent:endpoint"]')).toHaveAttribute(
+      "content",
+      /\/\.well-known\/search\?q=\{query\}$/u
+    );
+  });
+
   test("renders hero content and CTA", async ({ page }) => {
     await page.goto("/");
 

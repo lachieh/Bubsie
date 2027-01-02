@@ -23,7 +23,7 @@
     "@bubsie/standard-config": "workspace:*",
     "@bubsie/zpages": "workspace:*",
     "@hono/node-server": "^1.19.14",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "better-auth": "1.7.32",
     "hono": "^4.12.18",
     "jose": "^6.2.3",

@@ -8,8 +8,20 @@ family’s information. It may keep a copy of what it reads.
 
 ## Run the service
 
-Use Node.js 24 and pnpm from the repository root. Build the service on a
-machine you trust with Bubsie sign-in credentials.
+With the [self-hosted Compose file](../../docker-compose.selfhost.yml), add
+`BUBSIE_API_MCP_ORIGIN=https://mcp.example.org` to its `.env`, then run:
+
+```sh
+docker compose --profile mcp -f docker-compose.selfhost.yml up -d
+```
+
+This recreates the API with that origin and starts `ghcr.io/lachieh/bubsie-mcp`
+on port `8262`. Then follow step 3 below for the proxy. Set
+`BUBSIE_MCP_IMAGE_TAG` to pin its version. Block port `8262` from the internet
+so that agents can only reach it over HTTPS.
+
+To run it without Docker, use Node.js 24 and pnpm from the repository root.
+Build the service on a machine you trust with Bubsie sign-in credentials.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -35,7 +47,9 @@ pnpm --filter @bubsie/mcp... build
    Preserve the original `Host` (including any non-default port), `Origin`
    and `Authorization` headers. Disable caching and request body, token and
    response logging. Rate limit sign-in and OAuth routes at the proxy.
-   `BUBSIE_MCP_PORT` changes the loopback listener. For local testing you
+   `BUBSIE_MCP_PORT` changes the port. Outside the container image the
+   service listens on loopback unless you set `BUBSIE_MCP_LISTEN_HOST`.
+   `/livez` and `/readyz` report health. For local testing you
    can use HTTP loopback URLs for both the API and the MCP service.
 4. Same-origin browsers and clients without an Origin header are supported.
    For browser access to `/mcp` only, add exact trusted origins as a JSON

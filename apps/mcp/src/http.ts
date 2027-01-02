@@ -1,3 +1,5 @@
+import { ZPages } from "@bubsie/zpages";
+import { registerZPages } from "@bubsie/zpages/hono";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -38,6 +40,9 @@ export const createHttpService = async (config: HttpConfig) => {
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Vary", "Origin");
   });
+  // Container health checks call these on loopback, so they come before the
+  // Host check.
+  registerZPages(app, new ZPages());
   app.use("*", async (c, next) => {
     if (c.req.header("host")?.toLowerCase() !== host) return c.body(null, 403);
     const source = c.req.header("origin");

@@ -61,5 +61,20 @@ services:
       api:
         condition: service_healthy
 
+  # Optional. Lets caregivers connect an AI agent. Set BUBSIE_API_MCP_ORIGIN,
+  # then start with: docker compose --profile mcp -f docker-compose.selfhost.yml up -d
+  mcp:
+    profiles: [mcp]
+    image: ${BUBSIE_IMAGE_REPO:-ghcr.io/lachieh}/bubsie-mcp:${BUBSIE_MCP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "8262:8262"
+    environment:
+      BUBSIE_MCP_ORIGIN: ${BUBSIE_API_MCP_ORIGIN:-}
+      BUBSIE_MCP_API_URL: ${BUBSIE_WEB_API_URL}
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   pgdata:

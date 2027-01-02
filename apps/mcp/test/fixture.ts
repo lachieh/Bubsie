@@ -34,6 +34,7 @@ export const fixture = async (apiUrl: string) => {
   const service = await createHttpService({
     origin,
     apiUrl,
+    listenHost: "127.0.0.1",
     mode: "http",
     port: 0,
     allowedOrigins: ["https://agent.example"],

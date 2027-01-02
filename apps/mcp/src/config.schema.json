@@ -48,6 +48,12 @@
           "format": "uri",
           "description": "Trusted Bubsie GraphQL API URL"
         },
+        "listenHost": {
+          "default": "127.0.0.1",
+          "description": "Address to listen on. Containers need 0.0.0.0",
+          "type": "string",
+          "minLength": 1
+        },
         "mode": {
           "type": "string",
           "const": "http"

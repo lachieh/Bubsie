@@ -43,6 +43,8 @@ jobs:
       COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
       COOLIFY_UUID_API: ${{ vars.COOLIFY_UUID_API }}
       COOLIFY_UUID_WEB: ${{ vars.COOLIFY_UUID_WEB }}
+      COOLIFY_UUID_MCP: ${{ vars.COOLIFY_UUID_MCP }}
+      MCP_ORIGIN: https://${{ secrets.MCP_HOST }}
       WEB_ORIGIN: https://${{ secrets.WEB_HOST }}
     steps:
       - uses: actions/checkout@v6
@@ -62,6 +64,10 @@ jobs:
         run: .github/scripts/deploy.sh "$COOLIFY_UUID_API" "$API_ORIGIN"
       - name: Deploy the web app
         run: .github/scripts/deploy.sh "$COOLIFY_UUID_WEB" "$WEB_ORIGIN"
+      # Only environments that host an MCP server set this variable.
+      - name: Deploy the MCP server
+        if: vars.COOLIFY_UUID_MCP != ''
+        run: .github/scripts/deploy.sh "$COOLIFY_UUID_MCP" "$MCP_ORIGIN"
       - name: Check the public pages
         run: |
           for page in / /auth/login /dashboard /privacy /account/delete /sw.js /.well-known/config; do

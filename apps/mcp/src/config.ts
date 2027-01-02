@@ -35,6 +35,11 @@ const variants = z.discriminatedUnion("mode", [
       .default([])
       .describe("Additional browser origins allowed to call /mcp"),
     apiUrl: secureUrl.describe("Trusted Bubsie GraphQL API URL"),
+    listenHost: z
+      .string()
+      .min(1)
+      .default("127.0.0.1")
+      .describe("Address to listen on. Containers need 0.0.0.0"),
     mode: z.literal("http"),
     origin: originUrl.describe("Public origin of this MCP server"),
     port,

@@ -331,7 +331,7 @@ PR or, when that PR merges, tags the released apps (`@bubsie/api@x.y.z`).
   and `latest`. This happens in the same run because tags pushed with
   `GITHUB_TOKEN` don't trigger workflows.
 
-The API image gets a smoke test (`/livez`) before the job finishes. The
+The API and MCP images get a smoke test before the job finishes. The
 workflow only builds and pushes images. A cleanup job prunes untagged
 versions, keeping 10 per package.
 
@@ -341,8 +341,11 @@ The hosted servers don't pull new images by themselves. After CD finishes, run
 the **Deploy** workflow from `main` for `staging` (`nightly`) or `production`
 (`latest`). It stops unless CD succeeded for that commit. It rolls the API,
 waits for its migrations and `/readyz`, rolls the web app, then checks the
-public pages. Each GitHub environment holds its application IDs as variables
-and its addresses as secrets, because this repository's logs are public.
+public pages. An environment with a `COOLIFY_UUID_MCP` variable and an
+`MCP_HOST` secret also gets the MCP server. Its API needs the same address in
+`BUBSIE_API_MCP_ORIGIN`. Each GitHub environment holds its application IDs as
+variables and its addresses as secrets, because this repository's logs are
+public.
 Self-hosted servers don't use this workflow.
 
 Deploying `production` then deploys `review`, the server that app store reviewers
@@ -359,6 +362,7 @@ Images published to GHCR:
 
 - `ghcr.io/<owner>/bubsie-api`
 - `ghcr.io/<owner>/bubsie-web`
+- `ghcr.io/<owner>/bubsie-mcp`
 
 ### Changesets
 

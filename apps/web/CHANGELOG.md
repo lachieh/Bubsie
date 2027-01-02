@@ -1,5 +1,11 @@
 # @bubsie/web
 
+## 0.13.1
+
+### Patch Changes
+
+- b10e2a6: Android timer notifications show when a timer started. On supported phones, choose whether to automatically pin a partner’s timers for each baby in the status bar.
+
 ## 0.13.0
 
 ### Minor Changes

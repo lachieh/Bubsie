@@ -3,16 +3,27 @@ import { randomUUID } from "node:crypto";
 import { babies, db, events, households, magicLinks, users } from "@bubsie/db";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { eq, inArray } from "drizzle-orm";
 
 import type { createApiYoga as yogaFactory } from "../../api/src/yoga.js";
 import { graphql } from "../src/graphql.js";
 import { stdioTools } from "../src/server.js";
-import { fixture, listen, result, jsonResponse } from "./fixture.js";
+import {
+  browserClient,
+  callback,
+  fixture,
+  listen,
+  result,
+  jsonResponse,
+  ticketFrom,
+} from "./fixture.js";
 import type { Tokens } from "./fixture.js";
 
 const email = vi.hoisted(() => vi.fn());
+const codeEmail = vi.hoisted(() => vi.fn());
 vi.mock(import("../../api/src/email/send.js"), () => ({
+  sendMcpCodeEmail: codeEmail,
   sendMcpLoginEmail: email,
 }));
 const databaseUrl = process.env.DATABASE_URL;
@@ -147,6 +158,232 @@ describe.runIf(databaseUrl)("bubsie GraphQL and PostgreSQL", () => {
     await expect(verify(service.origin, token)).resolves.toMatchObject({
       verifyMcpSignIn: null,
     });
+  });
+
+  describe("browser approvals", () => {
+    beforeAll(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+    beforeEach(() => {
+      vi.advanceTimersByTime(61_000);
+    });
+    afterAll(() => {
+      vi.useRealTimers();
+    });
+    const browserReview = async (method = "none", scope?: string) => {
+      const home = await family();
+      const flow = await browserClient(service.resource, method, scope);
+      const start = await fetch(flow.authorizationUrl, { redirect: "manual" });
+      expect(start.status).toBe(200);
+      const body = await start.text();
+      expect(body).toContain(callback);
+      expect(body).not.toContain("code_challenge");
+      const send = await service.post("/device/send-code", {
+        ticket: ticketFrom(body),
+        email: home.address,
+      });
+      const ticket = ticketFrom(await send.text());
+      const code = codeEmail.mock.calls.find(
+        ([address]) => address === home.address
+      )?.[1];
+      expect(code).toBeTypeOf("string");
+      const wrong = await service.post("/device/code", {
+        ticket,
+        code: code === "123456" ? "000000" : "123456",
+      });
+      expect(wrong.status).toBe(400);
+      const retry = ticketFrom(await wrong.text());
+      const review = await service.post("/device/code", {
+        ticket: retry,
+        code,
+      });
+      expect(review.status).toBe(200);
+      const consent = await review.text();
+      expect(consent).toContain(home.address);
+      expect(consent).not.toContain("checked");
+      expect(consent).not.toContain("refreshToken");
+      const decide = (decision: string, logging = "no", baby = home.child.id) =>
+        service.post("/device/decision", {
+          ticket: ticketFrom(consent),
+          decision,
+          baby,
+          logging,
+        });
+      return { home, flow, consent, decide };
+    };
+
+    it.each(["none", "client_secret_basic", "client_secret_post"])(
+      "links a single child through SDK registration and PKCE with %s",
+      async (method) => {
+        const { home, flow, consent, decide } = await browserReview(method);
+        expect(consent).toContain('name="logging"');
+        const decision = await decide("allow");
+        expect(decision.status).toBe(303);
+        expect(decision.headers.has("set-cookie")).toBeFalsy();
+        const url = new URL(decision.headers.get("location") ?? "");
+        expect(url.origin + url.pathname).toBe(callback);
+        expect(url.searchParams.get("state")).toBe(flow.state);
+        expect(url.searchParams.get("iss")).toBe(`${service.origin}/api/auth`);
+        const code = url.searchParams.get("code") ?? "";
+        const tokens = await flow.exchange(code);
+        expect(tokens.scope).toBe("mcp offline_access");
+        expect(tokens.refresh_token).toBeTruthy();
+        const selected = await result(
+          await service.call(tokens.access_token, "list_babies")
+        );
+        expect(selected).toStrictEqual([{ id: home.child.id, name: "Test" }]);
+        await expect(
+          service.call(tokens.access_token, "log_event")
+        ).resolves.toMatchObject({ status: 403 });
+        const renewed = await flow.refresh(tokens.refresh_token ?? "");
+        expect(renewed.refresh_token).not.toBe(tokens.refresh_token);
+        await expect(
+          service.tools(renewed.access_token)
+        ).resolves.toMatchObject({ status: 200 });
+        await expect(
+          service.call(renewed.access_token, "log_event")
+        ).resolves.toMatchObject({ status: 403 });
+        await expect(
+          decide("allow", "yes", home.sibling.id)
+        ).resolves.toMatchObject({ status: 400 });
+        await expect(flow.exchange(code)).rejects.toThrow(OAuthError);
+      }
+    );
+    it("redirects a denial to the registered callback with no code", async () => {
+      const { flow, decide } = await browserReview();
+      const response = await decide("deny");
+      expect(response.status).toBe(303);
+      const url = new URL(response.headers.get("location") ?? "");
+      expect(url.origin + url.pathname).toBe(callback);
+      expect(url.searchParams.get("state")).toBe(flow.state);
+      expect(url.searchParams.get("error")).toBe("access_denied");
+      expect(url.searchParams.has("code")).toBeFalsy();
+      await expect(decide("allow")).resolves.toMatchObject({ status: 400 });
+    });
+    const approvedCode = async (method = "none", scope?: string) => {
+      const { flow, home, consent, decide } = await browserReview(
+        method,
+        scope
+      );
+      const response = await decide("allow", "yes");
+      expect(response.status).toBe(303);
+      const url = new URL(response.headers.get("location") ?? "");
+      const code = url.searchParams.get("code");
+      if (!code) throw new Error("No authorization code");
+      return { flow, code, home, consent };
+    };
+
+    it("allows an opted-in write for only the chosen child and only once per operation", async () => {
+      const { flow, code, home } = await approvedCode("none", "mcp mcp:write");
+      const tokens = await flow.exchange(code, {
+        resource: new URL(service.resource),
+      });
+      expect(tokens.scope).toBe("mcp mcp:write");
+      expect(tokens.refresh_token).toBeUndefined();
+      const args = {
+        babyId: home.child.id,
+        type: "diaper",
+        wet: true,
+        operationId: randomUUID(),
+      };
+      const log = () => service.call(tokens.access_token, "log_event", args);
+      const entry = await result(await log());
+      expect(entry).toMatchObject({
+        babyId: home.child.id,
+        loggedById: home.user.id,
+      });
+      await expect(result(await log())).resolves.toStrictEqual(entry);
+      await expect(
+        jsonResponse(
+          await service.call(tokens.access_token, "log_event", {
+            ...args,
+            babyId: home.sibling.id,
+          })
+        )
+      ).resolves.toMatchObject({ result: { isError: true } });
+    });
+
+    it("cannot grant more access than the original request", async () => {
+      const { flow, code, consent } = await approvedCode("none", "mcp");
+      expect(consent).not.toContain('name="logging"');
+      const tokens = await flow.exchange(code);
+      expect(tokens.scope).toBe("mcp");
+      expect(tokens.refresh_token).toBeUndefined();
+      await expect(
+        service.call(tokens.access_token, "log_event")
+      ).resolves.toMatchObject({ status: 403 });
+    });
+
+    it("expires unused authorization codes and never accepts another registered client", async () => {
+      const { flow, code } = await approvedCode("client_secret_post");
+      const other = await browserClient(service.resource);
+      await expect(other.exchange(code)).rejects.toThrow(OAuthError);
+      const second = await approvedCode("none");
+      vi.advanceTimersByTime(91_000);
+      await expect(second.flow.exchange(second.code)).rejects.toThrow(
+        OAuthError
+      );
+      await expect(flow.exchange(code)).rejects.toThrow(OAuthError);
+    });
+
+    it.each([
+      { codeVerifier: "x".repeat(43) },
+      { redirectUri: `${callback}-another` },
+      { resource: new URL("https://other.example.test/mcp") },
+    ])(
+      "refuses an exchange with a mismatched proof, callback or resource",
+      async (overrides) => {
+        const { flow, code } = await approvedCode("client_secret_basic");
+        await expect(flow.exchange(code, overrides)).rejects.toThrow(
+          OAuthError
+        );
+      }
+    );
+
+    it.each(["client_secret_basic", "client_secret_post"])(
+      "requires %s credentials when disconnecting",
+      async (method) => {
+        const { flow, code } = await approvedCode(method);
+        const { access_token: token } = await flow.exchange(code);
+        await expect(
+          service.post("/api/auth/oauth2/revoke", {
+            client_id: flow.clientInformation.client_id,
+            token,
+          })
+        ).resolves.toMatchObject({ status: 401 });
+        await expect(service.tools(token)).resolves.toMatchObject({
+          status: 200,
+        });
+      }
+    );
+
+    it.each(["none", "client_secret_basic", "client_secret_post"])(
+      "unlinks only the authorized connection using an access or refresh token with %s",
+      async (method) => {
+        const { flow, code } = await approvedCode(method);
+        const tokens = await flow.exchange(code);
+        const other = await browserClient(service.resource);
+        const refresh = tokens.refresh_token ?? "";
+        const value =
+          method === "client_secret_basic" ? refresh : tokens.access_token;
+        await expect(other.revoke(value)).resolves.toMatchObject({
+          status: 200,
+        });
+        await expect(service.tools(tokens.access_token)).resolves.toMatchObject(
+          { status: 200 }
+        );
+        await expect(flow.revoke(value)).resolves.toMatchObject({
+          status: 200,
+        });
+        await expect(service.tools(tokens.access_token)).resolves.toMatchObject(
+          { status: 401 }
+        );
+        await expect(flow.refresh(refresh)).rejects.toThrow(OAuthError);
+        await expect(flow.revoke(value)).resolves.toMatchObject({
+          status: 200,
+        });
+      }
+    );
   });
 
   const localClient = async () => {

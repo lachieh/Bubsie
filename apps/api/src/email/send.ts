@@ -19,6 +19,21 @@ const verificationLink = (token: string, join?: string) => {
   return url.href;
 };
 
+export const sendMcpCodeEmail = async (email: string, code: string) => {
+  if (!config.mcpOrigin) throw new Error("MCP is disabled");
+  await transport.sendMail({
+    from: config.smtpFrom,
+    subject: "Your Bubsie agent sign-in code",
+    text: [
+      `Enter this code only on ${config.mcpOrigin} in the window where you started connecting your agent.`,
+      code,
+      "This code expires in 10 minutes. Never share it in a chat. You’ll choose a child and review permissions before granting access.",
+      "If you didn’t start this connection, ignore this email.",
+    ].join("\n\n"),
+    to: email,
+  });
+};
+
 export const sendMcpLoginEmail = async (email: string, token: string) => {
   if (!config.mcpOrigin) throw new Error("MCP is disabled");
   const url = new URL("/device/verify", config.mcpOrigin);

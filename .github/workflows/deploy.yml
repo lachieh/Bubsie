@@ -73,6 +73,16 @@ jobs:
             jq -e --arg url "$WEB_ORIGIN/mcp" 'any(.remotes[]; .type == "streamable-http" and .url == $url)'
           status=$(curl -sS --max-time 20 --output /dev/null --write-out '%{http_code}' -X POST "$WEB_ORIGIN/mcp")
           test "$status" = 401
+          for path in /api/auth/.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/api/auth; do
+            curl -fsS --max-time 20 "$WEB_ORIGIN$path" |
+              jq -e --arg issuer "$WEB_ORIGIN/api/auth" '
+                .issuer == $issuer and
+                .authorization_endpoint == ($issuer + "/oauth2/authorize") and
+                .registration_endpoint == ($issuer + "/oauth2/register") and
+                .token_endpoint == ($issuer + "/oauth2/token") and
+                (.response_types_supported | index("code") != null) and
+                (.code_challenge_methods_supported | index("S256") != null)'
+          done
       - name: Deploy the web app
         run: .github/scripts/deploy.sh "$COOLIFY_UUID_WEB" "$WEB_ORIGIN"
       - name: Check the public pages

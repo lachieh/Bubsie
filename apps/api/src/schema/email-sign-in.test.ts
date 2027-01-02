@@ -20,6 +20,13 @@ const LINK = `mutation($token:String!) {
   verifyMagicLink(token:$token) { user { email } token refreshToken }
 }`;
 const CODE_PATTERN = /^\d{6}$/mu;
+const mcpOrigin = "https://agent.example.test";
+const MCP_REQUEST = `mutation($email:String!, $origin:String!) {
+  requestMcpSignInCode(email:$email, origin:$origin)
+}`;
+const MCP_VERIFY = `mutation($requestId:ID!, $code:String!, $origin:String!) {
+  verifyMcpSignInCode(requestId:$requestId, code:$code, origin:$origin) { user { email } }
+}`;
 const databaseUrl = process.env.DATABASE_URL;
 
 interface ResponseData {
@@ -44,6 +51,7 @@ describe.runIf(databaseUrl)("email sign-in", () => {
     process.env.BUBSIE_API_DATABASE_URL ??= databaseUrl;
     process.env.BUBSIE_API_JWT_SECRET ??= "test-secret-test-secret";
     process.env.BUBSIE_API_WEB_URL ??= "http://localhost:3000";
+    vi.stubEnv("BUBSIE_API_MCP_ORIGIN", mcpOrigin);
     process.env.BUBSIE_API_SMTP_HOST ??= "localhost";
     process.env.BUBSIE_API_SMTP_FROM ??= "test@bubsie.test";
     const { createApiYoga } = await import("../yoga.js");
@@ -58,12 +66,14 @@ describe.runIf(databaseUrl)("email sign-in", () => {
       return response.json();
     };
   });
-
   afterEach(async () => {
     sendMail.mockReset();
     await db.delete(magicLinks).where(inArray(magicLinks.email, addresses));
     await db.delete(users).where(inArray(users.email, addresses));
     addresses.length = 0;
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
   });
 
   const issue = async (email = address(), native = true) => {
@@ -83,6 +93,88 @@ describe.runIf(databaseUrl)("email sign-in", () => {
     if (!token) throw new Error("Missing email link token");
     return { code, email, html, requestId, text, token, url };
   };
+
+  const issueMcp = async (email: string) => {
+    const reply = await request(MCP_REQUEST, { email, origin: mcpOrigin });
+    const requestId = reply.data?.requestMcpSignInCode;
+    if (typeof requestId !== "string") throw new Error("No MCP request ID");
+    return requestId;
+  };
+
+  it("binds a single-use agent code to the configured server and separates it from app sign-in", async () => {
+    const email = address();
+    await db.insert(users).values({ email });
+    const requestId = await issueMcp(email);
+    const message = sendMail.mock.calls[0][0].text;
+    const code = message.match(CODE_PATTERN)?.[0];
+    expect(code).toBeDefined();
+    expect(message).toContain(mcpOrigin);
+    expect(message).not.toContain(requestId);
+    const proof = { requestId, code, origin: mcpOrigin };
+    await expect(request(CODE, proof)).resolves.toMatchObject({
+      data: { verifySignInCode: null },
+    });
+    await expect(
+      request(MCP_VERIFY, { ...proof, origin: "https://other.example" })
+    ).resolves.toMatchObject({
+      data: { verifyMcpSignInCode: null },
+    });
+    const replies = await Promise.all([
+      request(MCP_VERIFY, proof),
+      request(MCP_VERIFY, proof),
+    ]);
+    expect(replies.map((r) => r.data?.verifyMcpSignInCode)).toStrictEqual(
+      expect.arrayContaining([null, { user: { email } }])
+    );
+    const normal = await issue(address());
+    await expect(
+      request(MCP_VERIFY, { ...normal, origin: mcpOrigin })
+    ).resolves.toMatchObject({
+      data: { verifyMcpSignInCode: null },
+    });
+  });
+
+  it("hides unknown accounts, throttles agent codes and stops after five wrong attempts", async () => {
+    const email = address();
+    await expect(issueMcp(email)).resolves.toBeTypeOf("string");
+    expect(sendMail).not.toHaveBeenCalled();
+    await db.insert(users).values({ email });
+    const requestId = await issueMcp(email);
+    await expect(issueMcp(email)).resolves.not.toBe(requestId);
+    expect(sendMail.mock.calls).toHaveLength(1);
+    const code = sendMail.mock.calls[0][0].text.match(CODE_PATTERN)?.[0];
+    const wrong = code === "123456" ? "000000" : "123456";
+    for (const guess of [wrong, wrong, wrong, wrong, wrong, code]) {
+      await expect(
+        request(MCP_VERIFY, { requestId, code: guess, origin: mcpOrigin })
+      ).resolves.toMatchObject({
+        data: { verifyMcpSignInCode: null },
+      });
+    }
+  });
+
+  it("allows an immediate retry after mail failure and rejects expired agent codes", async () => {
+    const email = address();
+    await db.insert(users).values({ email });
+    sendMail.mockRejectedValueOnce(new Error("mail unavailable"));
+    const failed = await issueMcp(email);
+    const requestId = await issueMcp(email);
+    expect(sendMail.mock.calls).toHaveLength(2);
+    await expect(
+      db.select().from(magicLinks).where(eq(magicLinks.id, failed))
+    ).resolves.toHaveLength(0);
+    const code = sendMail.mock.calls[1][0].text.match(CODE_PATTERN)?.[0];
+    expect(code).toBeDefined();
+    await db
+      .update(magicLinks)
+      .set({ expiresAt: new Date(Date.now() - 1) })
+      .where(eq(magicLinks.id, requestId));
+    await expect(
+      request(MCP_VERIFY, { code, requestId, origin: mcpOrigin })
+    ).resolves.toStrictEqual({
+      data: { verifyMcpSignInCode: null },
+    });
+  });
 
   it.each([true, false])(
     "delivers both choices for one request (native %s)",

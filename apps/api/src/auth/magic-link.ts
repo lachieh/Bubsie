@@ -7,7 +7,16 @@ import {
 } from "node:crypto";
 
 import { db, magicLinks, users } from "@bubsie/db";
-import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  notLike,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 
 import { sendMagicLinkEmail, sendPartnerInviteEmail } from "../email/send.js";
@@ -29,6 +38,12 @@ const codeDigest = (id: string, code: string) =>
 const tokenDigest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 
+export const emailChallenge = () => {
+  const id = randomUUID();
+  const code = randomInt(1_000_000).toString().padStart(6, "0");
+  return { id, code, codeHash: codeDigest(id, code).toString("hex") };
+};
+
 // Older apps only understand a link. They keep their original URL and Boolean reply.
 export const requestMagicLink = async (email: string): Promise<boolean> => {
   const token = randomUUID();
@@ -42,9 +57,8 @@ export const requestMagicLink = async (email: string): Promise<boolean> => {
 };
 
 export const requestEmailSignIn = async (email: string, native: boolean) => {
-  const id = randomUUID();
+  const { id, code, codeHash } = emailChallenge();
   const token = randomUUID();
-  const code = randomInt(1_000_000).toString().padStart(6, "0");
   await db.transaction(async (tx) => {
     // First-time caregivers have no user row to lock during simultaneous requests.
     await tx.execute(
@@ -57,6 +71,7 @@ export const requestEmailSignIn = async (email: string, native: boolean) => {
       .where(
         and(
           eq(magicLinks.email, email),
+          notLike(magicLinks.token, "mcp:%"),
           isNotNull(magicLinks.codeHash),
           gt(magicLinks.createdAt, new Date(now - LIFETIME))
         )
@@ -73,7 +88,7 @@ export const requestEmailSignIn = async (email: string, native: boolean) => {
         "Check your email or wait 30 seconds before requesting another code."
       );
     await tx.insert(magicLinks).values({
-      codeHash: codeDigest(id, code).toString("hex"),
+      codeHash,
       createdAt: new Date(now),
       email,
       expiresAt: new Date(now + LIFETIME),
@@ -107,14 +122,23 @@ export const invitePartner = async (
 
 export const mcpLinkKey = (origin: string, token: string) =>
   `mcp:${origin}:${token}`;
+export const mcpCodeKey = (origin: string, id: string) =>
+  `mcp:${origin}:code:${id}`;
 
 type Proof =
   | { token: string }
   | { mcpOrigin: string; token: string }
+  | { code: string; requestId: string; mcpOrigin: string }
   | { code: string; requestId: string };
 
 const lookup = (proof: Proof) => {
-  if ("code" in proof) return eq(magicLinks.id, proof.requestId);
+  if ("code" in proof)
+    return and(
+      eq(magicLinks.id, proof.requestId),
+      "mcpOrigin" in proof
+        ? eq(magicLinks.token, mcpCodeKey(proof.mcpOrigin, proof.requestId))
+        : notLike(magicLinks.token, "mcp:%")
+    );
   if ("mcpOrigin" in proof)
     return eq(magicLinks.token, mcpLinkKey(proof.mcpOrigin, proof.token));
   // Links sent before the migration stored the UUID itself.
@@ -179,6 +203,15 @@ export const verifyMagicLink = (token: string) =>
 
 export const verifyMcpLink = (token: string, mcpOrigin: string) =>
   redeem({ mcpOrigin, token });
+
+export const verifyMcpCode = (
+  requestId: string,
+  code: string,
+  mcpOrigin: string
+) =>
+  uuid.safeParse(requestId).success && CODE.test(code)
+    ? redeem({ code, requestId, mcpOrigin })
+    : null;
 
 export const verifySignInCode = (requestId: string, code: string) =>
   uuid.safeParse(requestId).success && CODE.test(code)

@@ -10,6 +10,27 @@ On [Bubsie](https://bubsie.app), use `https://bubsie.app/mcp` as the
 Streamable HTTP endpoint and `https://bubsie.app` as the login origin.
 See [Approve a connection](#approve-a-connection) for the login helper.
 
+## Connect Gemini on the web
+
+1. In [Gemini](https://gemini.google.com/), open **Settings → Connected Apps**
+   and choose **Add a custom app**. If the option is missing, check
+   [Google’s account requirements](https://support.google.com/gemini/answer/17209137?hl=en&co=GENIE.Platform%3DDesktop).
+2. Enter `https://bubsie.app/mcp`, or the equivalent
+   URL on your server. Leave the advanced client ID and secret fields blank.
+   Gemini registers its own OAuth client.
+3. In the Bubsie window, check the server and enter your caregiver email.
+   Enter the six-digit code there within ten minutes. Keep the code out of
+   chat. Request at most one email a minute.
+4. Check the account and return address, then choose one child. If Gemini
+   requests logging, leave it unchecked for read-only access. Approve to
+   return to Google, or deny to share nothing.
+
+Access tokens last 15 minutes. With renewal, the connection can last up to
+eight hours. Disconnect the app in Gemini when finished. Bubsie ends the
+grant when it receives a revocation request. A server restart clears grants
+and client registrations. If reconnecting fails after a restart, remove the
+custom app in Gemini and add it again.
+
 ## Run the service
 
 With the [self-hosted Compose file](../../docker-compose.selfhost.yml), add
@@ -159,9 +180,29 @@ A missing token returns HTTP 401 with a Bearer challenge pointing to
 `/.well-known/oauth-protected-resource/mcp` (also served at the RFC 9728
 root path). The issuer is `<origin>/api/auth`. Its metadata is at
 `/.well-known/oauth-authorization-server/api/auth`, with keys at
-`/api/auth/jwks`. This server supports the OAuth device grant and bearer
-clients. Clients requiring browser redirects or dynamic registration need
-the login helper and support for an explicit bearer token.
+`/api/auth/jwks`. Gemini also reads the same metadata from
+`/api/auth/.well-known/oauth-authorization-server`.
+
+### Browser authorization
+
+Use `POST /api/auth/oauth2/register` for dynamic registration (RFC 7591).
+Only the [Google Connected Apps callback URLs](https://developers.google.com/connected-apps/mcp/oauth)
+are accepted. Register the exact HTTPS address under `/r/` or `/a/` on
+`oauth-redirect.googleusercontent.com` or its `-sandbox` or `-test` variant.
+The token endpoint supports `none`, `client_secret_post` and
+`client_secret_basic` (the default). Keep generated secrets private.
+
+Open `/api/auth/oauth2/authorize` with `response_type=code`, `client_id`,
+the registered `redirect_uri`, `state` and an S256 PKCE challenge. Request
+`mcp` for reading, `mcp:write` for optional logging and `offline_access` for
+renewal. Without a scope, only reading is requested. Check the returned
+state, issuer and granted scopes. Redeem the single-use code within 90
+seconds at `/api/auth/oauth2/token` using the original redirect URI and
+`code_verifier`. The only resource is `<origin>/mcp`. Browser requests may
+omit it. Send the access or refresh token as `token` with the registered
+client authentication to `/api/auth/oauth2/revoke` to end that connection.
+
+### Device authorization
 
 Use form-encoded POSTs with `client_id=bubsie-mcp` and
 `resource=<origin>/mcp` on **each** request.

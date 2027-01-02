@@ -51,6 +51,8 @@ pub enum History {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirm {
+    #[cfg(any(target_os = "android", test, feature = "scenes"))]
+    PinPartnerTimers(Id),
     Resolve(Id),
     Account,
     Archive(Id),
@@ -993,6 +995,13 @@ impl State {
 
     pub fn confirm(&mut self, action: Confirm) {
         match action {
+            #[cfg(any(target_os = "android", test, feature = "scenes"))]
+            Confirm::PinPartnerTimers(id) => {
+                if self.page == Page::Confirm(action) && !self.busy() {
+                    self.set_partner_pinning(id, true);
+                    self.back();
+                }
+            }
             Confirm::Account => {
                 if self.page == Page::Confirm(Confirm::Account) && self.owner.is_some() {
                     self.submit(Request::DeleteAccount(

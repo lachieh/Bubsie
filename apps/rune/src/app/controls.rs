@@ -114,7 +114,19 @@ impl State {
                                 .and_then(|by_kind| by_kind.get(&kind))
                                 == Some(&e.id);
                         notification["liveUpdate"] = json!(eligible && local);
-                        notification["canPin"] = json!(eligible && !local && e.version.is_some());
+                        let can_pin = eligible && !local && e.version.is_some();
+                        notification["canPin"] = json!(can_pin);
+                        let prefs = &self.journal.prefs;
+                        if can_pin
+                            && e.logged_by_id.is_some_and(|author| author != profile.me.id)
+                            && !prefs.station
+                            && prefs.timer_status_bar
+                        {
+                            match prefs.pin_partner_timers.get(&baby.id) {
+                                Some(enabled) => notification["autoPin"] = json!(enabled),
+                                None => notification["pinOffer"] = json!(baby.id),
+                            }
+                        }
                         notification["kind"] = json!(key);
                     }
                 } else if selected && kind != Kind::Pump {
@@ -305,7 +317,34 @@ impl State {
         self.enqueue(Request::TimerPush(Box::new(owner), registration));
     }
 
+    #[cfg(any(test, target_os = "android"))]
+    fn offer_partner_pinning(&mut self, segment: &str) -> bool {
+        if !self.can_pin_partner_timers()
+            || self.busy()
+            || matches!(self.page, super::Page::Confirm(_))
+        {
+            return false;
+        }
+        // Validate the exact interval against the current account even after a cold launch.
+        let Some(baby) = self.shown_controls()["timers"]
+            .as_object()
+            .and_then(|timers| timers.values().find(|t| t["finish"] == segment))
+            .and_then(|t| t["pinOffer"].as_str())
+            .and_then(|id| Id::parse_str(id).ok())
+        else {
+            return false;
+        };
+        // Closing the sheet counts as keeping pinning off.
+        self.set_partner_pinning(baby, false);
+        self.open(super::Page::Confirm(super::Confirm::PinPartnerTimers(baby)));
+        true
+    }
+
     pub(crate) fn control(&mut self, command: &str) -> bool {
+        #[cfg(any(test, target_os = "android"))]
+        if let Some(segment) = command.strip_prefix("timer-open:") {
+            return self.offer_partner_pinning(segment);
+        }
         #[cfg(any(test, target_os = "android"))]
         if command == "timer-wake" {
             if self.push_scope().is_none()

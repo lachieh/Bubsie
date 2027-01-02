@@ -514,6 +514,8 @@ pub struct Preferences {
     /// Android only. iOS decides what its Lock Screen shows.
     pub lock_screen_details: bool,
     pub timer_status_bar: bool,
+    /// This phone's choice for each baby. Missing means off and not yet asked.
+    pub pin_partner_timers: HashMap<Id, bool>,
     /// Existing ntfy opt-ins keep their own distributor.
     pub partner_push: bool,
     pub push_choice: PushChoice,
@@ -540,6 +542,7 @@ impl Default for Preferences {
             timers: Kind::TIMED.to_vec(),
             lock_screen_details: false,
             timer_status_bar: true,
+            pin_partner_timers: HashMap::new(),
             partner_push: false,
             push_choice: PushChoice::default(),
         }

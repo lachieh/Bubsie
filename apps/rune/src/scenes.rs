@@ -295,6 +295,18 @@ pub const SCENES: &[Scene] = &[
     ("timer-notifications", |s| {
         on(s, Os::Android, Some(Setting::TimerNotifications));
     }),
+    ("android-pin-ask", |s| {
+        partner_feed(s);
+        s.open(Page::Confirm(Confirm::PinPartnerTimers(
+            s.journal.selected.unwrap(),
+        )));
+    }),
+    ("android-pin-on", |s| {
+        partner_feed(s);
+        s.set_partner_pinning(s.journal.selected.unwrap(), true);
+        s.open(Page::Settings);
+        s.open(Page::Setting(Setting::TimerNotifications));
+    }),
     ("timer-notifications-blocked", |s| {
         on(s, Os::Android, Some(Setting::TimerNotifications));
         s.timers_allowed = Some(false);
@@ -446,6 +458,17 @@ pub fn partner_timers(s: &mut State, os: Os, setup: PartnerSetup) {
     }
     s.live_updates_allowed = true;
     s.journal.prefs.timer_status_bar = !matches!(setup, PartnerSetup::On);
+}
+
+pub fn partner_feed(s: &mut State) {
+    partner_timers(s, Os::Android, PartnerSetup::Hosted);
+    s.root(Page::Home);
+    let baby = s.journal.selected.unwrap();
+    s.journal.profile.as_mut().unwrap().my_babies[0].name = "River".into();
+    let feed = &mut s.journal.recent.get_mut(&baby).unwrap()[0];
+    feed.ended_at = None;
+    feed.version = Some(1);
+    feed.logged_by_id = Some(Id::from_u128(45));
 }
 
 fn setup(s: &mut State) {

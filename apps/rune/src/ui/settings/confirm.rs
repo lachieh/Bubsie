@@ -94,6 +94,27 @@ fn certificate(s: &State, p: Paint, server: &Untrusted) -> El {
 pub(super) fn page(s: &State, p: Paint, action: Confirm) -> El {
     let account_detail;
     let (title, detail, button) = match action {
+        #[cfg(any(target_os = "android", test, feature = "scenes"))]
+        Confirm::PinPartnerTimers(id) => {
+            let Some(baby) = s
+                .journal
+                .profile
+                .as_ref()
+                .and_then(|p| p.my_babies.iter().find(|b| b.id == id))
+            else {
+                return p.help("This child is no longer active.");
+            };
+            return stack()
+                .child(p.body(format!(
+                    "Show elapsed time in the status bar for this timer and future timers a partner starts for {}?",
+                    baby.name
+                )).wrap_anywhere())
+                .child(p.help("You can turn this off in Settings → Timer notifications."))
+                .child(p.primary("pin-partner", "Pin automatically")
+                    .disable_if(s.busy() || !s.can_pin_partner_timers())
+                    .on_press(move |s: &mut State| s.confirm(action)))
+                .child(p.secondary("keep-off", "Keep off").on_press(|s: &mut State| { s.back(); }));
+        }
         Confirm::Account => {
             let Some(profile) = &s.journal.profile else {
                 return p.help("Loading profile…");

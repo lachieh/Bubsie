@@ -1,7 +1,35 @@
 use super::State;
-use crate::{api::AppleDelivery, model::PushChoice, platform::Os};
+use crate::{
+    api::AppleDelivery,
+    model::{Id, PushChoice},
+    platform::Os,
+};
 
 impl State {
+    pub(crate) fn can_pin_partner_timers(&self) -> bool {
+        self.os == Os::Android
+            && self.live_updates_allowed
+            && self.timers_allowed == Some(true)
+            && self.journal.prefs.timer_status_bar
+            && !self.journal.prefs.station
+    }
+
+    pub(crate) fn set_partner_pinning(&mut self, baby: Id, enabled: bool) {
+        if enabled && !self.can_pin_partner_timers() {
+            return;
+        }
+        if self
+            .journal
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.my_babies.iter().any(|b| b.id == baby))
+        {
+            self.preferences(|prefs| {
+                prefs.pin_partner_timers.insert(baby, enabled);
+            });
+        }
+    }
+
     pub(crate) fn hosted_push(&self) -> bool {
         self.web.as_str() == "https://bubsie.app/"
             && self.owner.as_ref().is_some_and(|owner| {

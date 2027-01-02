@@ -1060,6 +1060,62 @@ fn only_timers_started_here_request_live_updates_after_sync() {
 }
 
 #[test]
+fn partner_pinning_follows_the_tapped_baby_and_rejects_stale_or_hidden_timers() {
+    let mut s = signed_in();
+    s.os = crate::platform::Os::Android;
+    s.timers_allowed = Some(true);
+    let baby = s.journal.selected.unwrap();
+    let mut profile = s.journal.profile.clone().unwrap();
+    let mut other = profile.my_babies[0].clone();
+    other.id = Id::new_v4();
+    profile.my_babies.push(other.clone());
+    s.journal.set_profile(profile.clone());
+    let mut feed = s.events()[0].clone();
+    feed.ended_at = None;
+    feed.version = Some(1);
+    feed.logged_by_id = Some(Id::new_v4());
+    s.journal.recent.insert(baby, vec![feed.clone()]);
+    let tag = format!("{}/feed", s.control_scope(baby).unwrap());
+    let other_tag = format!("{}/feed", s.control_scope(other.id).unwrap());
+    feed.baby_id = other.id;
+    feed.id = Id::new_v4();
+    s.journal.recent.insert(other.id, vec![feed]);
+    let tap = format!(
+        "timer-open:{}",
+        s.shown_controls()["timers"][&other_tag]["finish"]
+            .as_str()
+            .unwrap()
+    );
+    assert!(!s.control(&tap));
+    s.live_updates_allowed = true;
+    s.journal.prefs.timer_status_bar = false;
+    assert!(!s.control(&tap));
+    s.journal.prefs.timer_status_bar = true;
+    s.toggle_timer(Kind::Feed);
+    assert!(!s.control(&tap));
+    s.toggle_timer(Kind::Feed);
+    assert!(s.journal.prefs.pin_partner_timers.is_empty());
+    assert!(s.control(&tap));
+    s.confirm(Confirm::PinPartnerTimers(other.id));
+    assert_eq!(s.journal.selected, Some(baby));
+    assert_eq!(s.shown_controls()["timers"][&other_tag]["autoPin"], true);
+    assert!(s.shown_controls()["timers"][&tag]["autoPin"].is_null());
+    let old = s.shown_controls()["timers"][&tag]["finish"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    s.journal.recent.get_mut(&baby).unwrap()[0].id = Id::new_v4();
+    assert!(!s.control(&format!("timer-open:{old}")));
+    s.journal.recent.get_mut(&other.id).unwrap()[0].id = Id::new_v4();
+    assert_eq!(s.shown_controls()["timers"][&other_tag]["autoPin"], true);
+    s.journal.recent.get_mut(&other.id).unwrap()[0].logged_by_id = Some(profile.me.id);
+    assert!(s.shown_controls()["timers"][&other_tag]["autoPin"].is_null());
+    profile.my_babies.pop();
+    s.journal.set_profile(profile);
+    assert!(s.journal.prefs.pin_partner_timers.is_empty());
+}
+
+#[test]
 fn android_notification_targets_original_baby_while_tiles_follow_selection() {
     let mut s = signed_in();
     let first = s.journal.selected.unwrap();

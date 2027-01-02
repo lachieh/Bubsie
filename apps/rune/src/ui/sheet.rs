@@ -28,6 +28,8 @@ pub(super) fn title(s: &State, page: Page) -> Option<&'static str> {
         Page::Calendar => "Choose a week",
         Page::Settings => "Settings",
         Page::Setting(page) => page.title(),
+        #[cfg(any(target_os = "android", test, feature = "scenes"))]
+        Page::Confirm(Confirm::PinPartnerTimers(_)) => "Pin partner timers?",
         Page::Confirm(Confirm::Resolve(_)) => "Discard local changes?",
         Page::Confirm(Confirm::SignOut) => "Sign out?",
         Page::Confirm(Confirm::Archive(_) | Confirm::ArchiveName(_)) => "Remove child?",

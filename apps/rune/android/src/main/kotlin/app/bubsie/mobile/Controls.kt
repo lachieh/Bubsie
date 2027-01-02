@@ -58,6 +58,7 @@ internal object Controls {
     }
     lateinit var app: Application
     private var snapshot: String? = null
+    private var openedTimer: String? = null
     private val pending = mutableMapOf<String, () -> Unit>()
     private var generation = 0
     val listeners = mutableSetOf<CareTile>()
@@ -167,9 +168,22 @@ internal object Controls {
         releaseWhenIdle()
     }
 
+    fun openingTimer(segment: String) {
+        openedTimer = segment
+    }
+
+    // A cold tap can precede both the foreground host and its restored journal.
+    private fun deliverTimerTap() {
+        val segment = openedTimer ?: return
+        if (!resumed || snapshot == null) return
+        openedTimer = null
+        send("timer-open:$segment")
+    }
+
     fun setResumed(host: BubsieActivity, value: Boolean) {
         if (activity.get() !== host) return
         resumed = value
+        deliverTimerTap()
         if (value && snapshot != null && state.optBoolean("askNotifications")) host.requestNotifications()
     }
 
@@ -207,6 +221,7 @@ internal object Controls {
             val renew = first || state.optBoolean("deliveryPending") ||
                 state.optLong("deliveryRevision") != next.optLong("deliveryRevision")
             state = next
+            deliverTimerTap()
             if (settingsChanged) reportPermission()
             if (resumed && next.optBoolean("askNotifications")) activity.get()?.requestNotifications()
             TimerPush.sync(app, next, renew)

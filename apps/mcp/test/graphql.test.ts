@@ -170,13 +170,23 @@ describe.runIf(databaseUrl)("bubsie GraphQL and PostgreSQL", () => {
     afterAll(() => {
       vi.useRealTimers();
     });
-    const browserReview = async (method = "none", scope?: string) => {
+    const browserReview = async (
+      method = "none",
+      scope?: string,
+      redirect = callback
+    ) => {
       const home = await family();
-      const flow = await browserClient(service.resource, method, scope);
+      const flow = await browserClient(
+        service.resource,
+        method,
+        scope,
+        redirect
+      );
       const start = await fetch(flow.authorizationUrl, { redirect: "manual" });
       expect(start.status).toBe(200);
       const body = await start.text();
-      expect(body).toContain(callback);
+      const destination = new URL(redirect);
+      expect(body).toContain(destination.href);
       expect(body).not.toContain("code_challenge");
       const send = await service.post("/device/send-code", {
         ticket: ticketFrom(body),
@@ -198,7 +208,18 @@ describe.runIf(databaseUrl)("bubsie GraphQL and PostgreSQL", () => {
         code,
       });
       expect(review.status).toBe(200);
+      const target =
+        destination.origin === "null"
+          ? destination.protocol
+          : destination.origin;
+      const ipLiteral = ["[::1]", "192.0.2.3"].includes(destination.hostname);
+      for (const page of [start, send, wrong, review]) {
+        expect(
+          page.headers.get("content-security-policy")?.split("form-action ")[1]
+        ).toBe(ipLiteral ? "'self'" : `'self' ${target}`);
+      }
       const consent = await review.text();
+      expect(consent).toContain(destination.href);
       expect(consent).toContain(home.address);
       expect(consent).not.toContain("checked");
       expect(consent).not.toContain("refreshToken");
@@ -209,8 +230,73 @@ describe.runIf(databaseUrl)("bubsie GraphQL and PostgreSQL", () => {
           baby,
           logging,
         });
-      return { home, flow, consent, decide };
+      return { home, flow, consent, decide, ipLiteral };
     };
+
+    it.each([
+      "http://localhost:8787/callback",
+      "http://127.0.0.1:4444/oauth",
+      "http://[::1]:5173/cb",
+      "https://192.0.2.3:9443/oauth",
+      "https://example.com/cb?source=desktop%20client",
+      "https://例え.test/戻る?source=desktop%20client",
+      "https://localhost:9666/callback",
+      "com.example.reader:/oauth2redirect",
+      "cursor://anysphere.cursor-mcp/oauth/callback",
+    ])(
+      "connects a public client at %s and lists tools after approval",
+      async (redirect) => {
+        const { flow, consent, decide, ipLiteral } = await browserReview(
+          "none",
+          "mcp",
+          redirect
+        );
+        expect(consent).not.toMatch(/Google|Gemini/u);
+        expect(flow.clientInformation.client_secret).toBeUndefined();
+        const approved = await decide("allow");
+        expect(approved.status).toBe(ipLiteral ? 200 : 303);
+        expect(approved.headers.get("referrer-policy")).toBe("no-referrer");
+        const location =
+          (ipLiteral
+            ? approved.headers.get("refresh")?.replace(/^0; url=/u, "")
+            : approved.headers.get("location")) ?? "";
+        expect(
+          location.startsWith(
+            new URL(redirect).href + (redirect.includes("?") ? "&" : "?")
+          )
+        ).toBeTruthy();
+        const params = new URL(location).searchParams;
+        expect(params.get("iss")).toBe(`${service.origin}/api/auth`);
+        expect(params.get("state")).toBe(flow.state);
+        const token = await flow.exchange(params.get("code") ?? "");
+        expect(token.scope).toBe("mcp");
+        const tools = await service.tools(token.access_token);
+        expect(tools.status).toBe(200);
+        const list = await tools.json();
+        expect(list.result.tools).toHaveLength(5);
+        await expect(flow.revoke(token.access_token)).resolves.toMatchObject({
+          status: 200,
+        });
+        await expect(service.tools(token.access_token)).resolves.toMatchObject({
+          status: 401,
+        });
+      }
+    );
+
+    it("binds a public client's authorization code to its original loopback port", async () => {
+      const { flow, decide } = await browserReview(
+        "none",
+        "mcp",
+        "http://localhost:8787/callback"
+      );
+      const response = await decide("allow");
+      const url = new URL(response.headers.get("location") ?? "");
+      const code = url.searchParams.get("code");
+      if (!code) throw new Error("No authorization code");
+      await expect(
+        flow.exchange(code, { redirectUri: "http://localhost:8788/callback" })
+      ).rejects.toThrow(OAuthError);
+    });
 
     it.each(["none", "client_secret_basic", "client_secret_post"])(
       "links a single child through SDK registration and PKCE with %s",

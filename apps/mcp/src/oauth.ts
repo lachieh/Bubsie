@@ -15,11 +15,12 @@ import { createLocalJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 
 import {
+  approvedRedirect,
+  authorizationResponse,
   beginAuthorization,
   caregiverIdentity,
   clientMethods,
   clientScopes,
-  denyAuthorization,
   oauthError,
   registrationRequest,
   signInSeconds,
@@ -144,6 +145,7 @@ export const createIssuer = async (origin: string) => {
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,
     clientRegistrationAllowedScopes: clientScopes,
+    clientRegistrationDefaultApplicationType: "infer",
     clientRegistrationDefaultScopes: ["mcp"],
     clientRegistrationRequirePKCE: true,
     codeExpiresIn: 90,
@@ -154,6 +156,7 @@ export const createIssuer = async (origin: string) => {
     resource,
     scopes: clientScopes,
     signedQueryExpiresIn: signInSeconds,
+    validateRedirectUri: (uri, registeredUris) => registeredUris.includes(uri),
   });
   const options = {
     baseURL: origin,
@@ -295,7 +298,7 @@ export const createIssuer = async (origin: string) => {
     if (pending.expires <= Date.now()) return null;
     if (!approve)
       return {
-        redirect: denyAuthorization(pending, issuer),
+        redirect: authorizationResponse(pending, issuer),
         subject: undefined,
       };
     const login = await auth.api.createCaregiverSession({
@@ -314,23 +317,15 @@ export const createIssuer = async (origin: string) => {
         },
         headers,
       });
-      const url = new URL(consent.url, origin);
-      if (
-        url.origin + url.pathname !== pending.redirect ||
-        url.hash ||
-        !url.searchParams.get("code") ||
-        url.searchParams.has("error") ||
-        url.searchParams.get("state") !== (pending.state ?? null) ||
-        url.searchParams.get("iss") !== issuer
-      )
-        return null;
+      const redirect = approvedRedirect(pending, issuer, consent.url);
+      if (!redirect) return null;
       await adapter.update({
         model: "oauthClient",
         where: [{ field: "clientId", value: pending.clientId }],
         update: { updatedAt: new Date() },
       });
       accepted = true;
-      return { subject, redirect: url.href };
+      return { subject, redirect };
     } finally {
       if (!accepted) await internalAdapter.deleteUser(subject);
     }

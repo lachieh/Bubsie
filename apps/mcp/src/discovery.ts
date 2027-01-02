@@ -49,12 +49,21 @@ retain what it reads. Never give it your email link or Bubsie app session.
 
 Use Streamable HTTP at ${origin}/mcp.
 
+## Public MCP clients
+
+Let the client register automatically at ${origin}/api/auth/oauth2/register.
+Public clients use token_endpoint_auth_method=none and S256 PKCE. Register
+the exact callback including port, path and query. Use HTTPS, loopback HTTP
+on localhost, 127.0.0.1 or [::1], or a native app’s private-use scheme.
+Any app can register. Only approve a connection you started and check the
+return address before signing in. Select one child and review access.
+
 ## Gemini on the web
 
 In Settings → Connected Apps, add a custom app using ${origin}/mcp.
 Leave client ID and secret blank. Gemini uses dynamic registration and the
-authorization code flow with S256 PKCE. Only Google’s registered callback
-addresses are supported. Sign in with your caregiver email on Bubsie and
+authorization code flow with S256 PKCE. Check the Google return address.
+Sign in with your caregiver email on Bubsie and
 enter the six-digit code in that window within ten minutes. Never paste it
 into chat. Select one child. Leave logging unchecked for read-only access.
 Review the permissions and return to Google. Disconnect the app in Gemini

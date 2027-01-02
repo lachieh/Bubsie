@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { isNativePrivateUseRedirectUri } from "@better-auth/core/utils/redirect-uri";
 import { z } from "zod";
 
 import { scopes } from "./identifiers.js";
@@ -12,23 +13,36 @@ export const clientMethods = [
 ] as const;
 export const signInSeconds = 15 * 60;
 
-export const googleCallbacks = [
-  "https://oauth-redirect.googleusercontent.com",
-  "https://oauth-redirect-sandbox.googleusercontent.com",
-  "https://oauth-redirect-test.googleusercontent.com",
+const loopback =
+  /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?]|$)/iu;
+const webCallback = /^https:\/\/[^/?#@]+(?:[/?]|$)/iu;
+const webHost = /^(?:[\w.-]+|\[[\da-f:]+\])$/iu;
+const unsafeCharacters = /[\s\\#\p{Cc}\p{Cf}]/u;
+const responseFields = [
+  "code",
+  "state",
+  "iss",
+  "error",
+  "error_description",
+  "error_uri",
 ];
-const callbackPath = /^\/[ar]\/[A-Za-z0-9_.~:-]+(?:\/[A-Za-z0-9_.~:-]+)*$/u;
+
 const callback = z
   .string()
   .max(2048)
   .refine((value) => {
-    if (!URL.canParse(value)) return false;
+    if (unsafeCharacters.test(value) || !URL.canParse(value)) return false;
     const url = new URL(value);
-    return (
-      googleCallbacks.includes(url.origin) &&
-      callbackPath.test(url.pathname) &&
-      value === url.origin + url.pathname
-    );
+    if (
+      url.username ||
+      url.password ||
+      responseFields.some((key) => url.searchParams.has(key))
+    )
+      return false;
+    if (url.protocol === "http:") return loopback.test(value);
+    if (url.protocol === "https:")
+      return webCallback.test(value) && webHost.test(url.hostname);
+    return isNativePrivateUseRedirectUri(url);
   });
 
 export const validScope = (value: string) => {
@@ -82,7 +96,7 @@ export const registrationRequest = (issuer: string, input: unknown) => {
   return new Request(`${issuer}/oauth2/register`, {
     body: JSON.stringify({
       ...result.data,
-      client_name: "Google Connected Apps",
+      client_name: "MCP client",
     }),
     headers: { "Content-Type": "application/json" },
     method: "POST",
@@ -127,7 +141,8 @@ export const beginAuthorization = async (
   return {
     kind: "browser" as const,
     clientId: input.data.client_id,
-    redirect: input.data.redirect_uri,
+    // Only serialize for display and navigation after exact registration matching.
+    redirect: new URL(input.data.redirect_uri).href,
     scopes: input.data.scope.split(" "),
     state: input.data.state,
     signedQuery: url.search.slice(1),
@@ -139,12 +154,33 @@ export type BrowserGrant = NonNullable<
   Awaited<ReturnType<typeof beginAuthorization>>
 >;
 
-export const denyAuthorization = (pending: BrowserGrant, issuer: string) => {
-  const url = new URL(pending.redirect);
-  url.searchParams.set("error", "access_denied");
-  url.searchParams.set("iss", issuer);
-  if (pending.state !== undefined) url.searchParams.set("state", pending.state);
-  return url.href;
+export const authorizationResponse = (
+  pending: BrowserGrant,
+  issuer: string,
+  code?: string
+) => {
+  const params = new URLSearchParams(
+    code ? { code } : { error: "access_denied" }
+  );
+  if (pending.state !== undefined) params.set("state", pending.state);
+  params.set("iss", issuer);
+  const separator = pending.redirect.includes("?") ? "&" : "?";
+  return `${pending.redirect}${separator}${params}`;
+};
+
+export const approvedRedirect = (
+  pending: BrowserGrant,
+  issuer: string,
+  result: string
+) => {
+  const url = new URL(result, issuer);
+  const code = url.searchParams.get("code");
+  if (!code) return null;
+  const redirect = authorizationResponse(pending, issuer, code);
+  // Compare the provider's serialized response, then retain the client's original query encoding.
+  const expected = new URL(redirect);
+  expected.search = expected.searchParams.toString();
+  return url.href === expected.href ? redirect : null;
 };
 
 export const caregiverIdentity = () => ({

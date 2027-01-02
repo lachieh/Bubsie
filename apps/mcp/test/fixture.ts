@@ -25,7 +25,8 @@ export const ticketFrom = (body: string) => {
 export const browserClient = async (
   resource: string,
   method = "none",
-  scope = "mcp mcp:write offline_access"
+  scope = "mcp mcp:write offline_access",
+  redirect = callback
 ) => {
   const {
     authorizationServerUrl: issuer,
@@ -34,7 +35,7 @@ export const browserClient = async (
   const clientInformation = await registerClient(issuer, {
     metadata,
     clientMetadata: {
-      redirect_uris: [callback],
+      redirect_uris: [redirect],
       token_endpoint_auth_method: method,
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -44,7 +45,7 @@ export const browserClient = async (
   const state = "gemini +/=&~?";
   const { authorizationUrl, codeVerifier } = await startAuthorization(issuer, {
     ...options,
-    redirectUrl: callback,
+    redirectUrl: redirect,
     scope,
     state,
   });
@@ -83,7 +84,7 @@ export const browserClient = async (
         ...options,
         authorizationCode,
         codeVerifier,
-        redirectUri: callback,
+        redirectUri: redirect,
         ...overrides,
       }),
     refresh: (refreshToken: string) =>

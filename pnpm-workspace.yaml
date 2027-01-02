@@ -7,3 +7,5 @@ allowBuilds:
   sharp: true
 autoInstallPeers: true
 injectWorkspacePackages: true
+patchedDependencies:
+  "@better-auth/oauth-provider@1.7.32": patches/@better-auth__oauth-provider@1.7.32.patch

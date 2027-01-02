@@ -27,7 +27,7 @@
     "better-auth": "1.7.32",
     "hono": "^4.12.18",
     "jose": "^6.2.3",
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@bubsie/db": "workspace:*",

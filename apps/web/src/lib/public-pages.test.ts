@@ -90,6 +90,10 @@ describe("public site discovery", () => {
     await expect(response.text()).resolves.toContain(
       `[Connect an agent with MCP](${origin}/auth.md)`
     );
+    const gemini = await find("Gemini");
+    await expect(gemini.text()).resolves.toContain(
+      "leave the client ID and secret blank"
+    );
     const none = await find("unmatchedname123");
     await expect(none.text()).resolves.toBe(
       "# Search results\n\nNo matching public pages.\n"

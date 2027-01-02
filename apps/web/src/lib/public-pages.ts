@@ -38,7 +38,7 @@ const topics = ({ origin = "", mcpOrigin, sourceUrl }: Site) => [
         {
           title: "Connect an agent with MCP",
           url: `${mcpOrigin}/auth.md`,
-          text: `Connect a Streamable HTTP client to ${mcpOrigin}/mcp. Approve one child with the OAuth device flow. Agents can read recent entries and running timers. Allow logging separately to record care. Only connect agents you trust with family information.`,
+          text: `Connect a Streamable HTTP client to ${mcpOrigin}/mcp. In Gemini on the web, add a custom app with that URL and leave the client ID and secret blank. Enter your email code on Bubsie. Other agents can use the OAuth device flow. Choose one child to share recent entries and running timers. Allow logging separately. Only connect agents you trust with family information.`,
         },
       ]
     : []),

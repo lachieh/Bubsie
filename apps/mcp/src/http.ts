@@ -72,7 +72,13 @@ export const createHttpService = async (config: HttpConfig) => {
       );
     }
   });
-  app.use("*", bodyLimit({ maxSize: 64 * 1024 }));
+  app.use(
+    "*",
+    bodyLimit({
+      maxSize: 64 * 1024,
+      onError: (c) => c.json({ error: "invalid_request" }, 413),
+    })
+  );
   app.route("/mcp", health);
   app.options("/mcp", (c) => c.body(null, 204));
   app.get("/.well-known/mcp/server-card.json", (c) =>
@@ -103,7 +109,16 @@ export const createHttpService = async (config: HttpConfig) => {
   ]) {
     app.get(path, (c) => c.json(issuer.metadata));
   }
-  for (const path of ["/api/auth/device/code", "/api/auth/oauth2/token"]) {
+  app.post("/api/auth/oauth2/register", async (c) => {
+    if (c.req.header("content-type")?.split(";")[0] !== "application/json")
+      return c.json({ error: "invalid_request" }, 415);
+    return issuer.register(await c.req.json().catch(() => null));
+  });
+  for (const path of [
+    "/api/auth/device/code",
+    "/api/auth/oauth2/token",
+    "/api/auth/oauth2/revoke",
+  ]) {
     app.post(path, async (c) => {
       const type = c.req.header("content-type")?.split(";")[0];
       let params: URLSearchParams;
@@ -118,7 +133,10 @@ export const createHttpService = async (config: HttpConfig) => {
       } else return c.json({ error: "invalid_request" }, 415);
       if (params.size !== new Set(params.keys()).size)
         return c.json({ error: "invalid_request" }, 400);
-      return issuer.exchange(path, params);
+      const authorization = c.req.header("authorization");
+      if (path === "/api/auth/oauth2/revoke")
+        return issuer.revoke(params, authorization, accounts.revoke);
+      return issuer.exchange(path, params, authorization);
     });
   }
   registerDevice(app, config, accounts);
@@ -169,7 +187,11 @@ export const createHttpService = async (config: HttpConfig) => {
     )
       return challenge("insufficient_scope", true);
 
-    const access = await accounts.resolve(claims.subject, claims.scopes);
+    const access = await accounts.resolve(
+      claims.subject,
+      claims.scopes,
+      claims.clientId
+    );
     if (!access) return challenge("invalid_token");
     const server = httpTools(access);
     const transport = new WebStandardStreamableHTTPServerTransport({
@@ -182,7 +204,7 @@ export const createHttpService = async (config: HttpConfig) => {
         parsedBody: body,
         authInfo: {
           token,
-          clientId,
+          clientId: claims.clientId,
           scopes: claims.scopes,
           expiresAt: claims.expiresAt,
           resource: new URL(resource),

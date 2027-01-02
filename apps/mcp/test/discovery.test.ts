@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { discoverOAuthServerInfo } from "@modelcontextprotocol/sdk/client/auth.js";
+
 import { version } from "../package.json" with { type: "json" };
 import { fixture } from "./fixture.js";
 
@@ -9,6 +11,37 @@ describe("public MCP discovery", () => {
     service = await fixture("https://api.example.test/graphql");
   });
   afterAll(() => service.close());
+
+  it("supports SDK discovery and Gemini's issuer-relative metadata URL", async () => {
+    const issuer = `${service.origin}/api/auth`;
+    const info = await discoverOAuthServerInfo(service.resource);
+    expect(info.authorizationServerUrl).toBe(issuer);
+    const metadata = {
+      issuer,
+      authorization_endpoint: `${issuer}/oauth2/authorize`,
+      registration_endpoint: `${issuer}/oauth2/register`,
+      revocation_endpoint: `${issuer}/oauth2/revoke`,
+      token_endpoint: `${issuer}/oauth2/token`,
+      code_challenge_methods_supported: ["S256"],
+      grant_types_supported: expect.arrayContaining([
+        "authorization_code",
+        "refresh_token",
+      ]),
+      response_types_supported: ["code"],
+      scopes_supported: ["mcp", "mcp:write", "offline_access"],
+      token_endpoint_auth_methods_supported: expect.arrayContaining([
+        "none",
+        "client_secret_post",
+        "client_secret_basic",
+      ]),
+    };
+    expect(info.authorizationServerMetadata).toMatchObject(metadata);
+    const first = await fetch(
+      `${issuer}/.well-known/oauth-authorization-server`
+    );
+    expect(first.status).toBe(200);
+    await expect(first.json()).resolves.toMatchObject(metadata);
+  });
 
   const publicFile = async (path: string, type: string) => {
     const response = await fetch(new URL(path, service.origin), {

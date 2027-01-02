@@ -47,8 +47,22 @@ A caregiver chooses one child and reviews access before an agent can read
 the log. Only connect an agent you trust with family data. The agent may
 retain what it reads. Never give it your email link or Bubsie app session.
 
-Use Streamable HTTP at ${origin}/mcp. This installation supports the OAuth
-device flow with public client ID ${clientId}. Send form-encoded requests.
+Use Streamable HTTP at ${origin}/mcp.
+
+## Gemini on the web
+
+In Settings → Connected Apps, add a custom app using ${origin}/mcp.
+Leave client ID and secret blank. Gemini uses dynamic registration and the
+authorization code flow with S256 PKCE. Only Google’s registered callback
+addresses are supported. Sign in with your caregiver email on Bubsie and
+enter the six-digit code in that window within ten minutes. Never paste it
+into chat. Select one child. Leave logging unchecked for read-only access.
+Review the permissions and return to Google. Disconnect the app in Gemini
+when finished. After a server restart you may need to add the app again.
+
+## Device authorization
+
+Use public client ID ${clientId}. Send form-encoded requests.
 Include client_id=${clientId} and resource=${origin}/mcp on both requests.
 
 1. POST to ${origin}/api/auth/device/code with scope=mcp for read access.
@@ -61,11 +75,16 @@ Include client_id=${clientId} and resource=${origin}/mcp on both requests.
    grant_type=${deviceGrant}. Wait at least interval seconds between
    requests. On authorization_pending, wait. On slow_down, increase the
    interval by five seconds. Stop on denial or expiry.
-4. Send the access token in the Authorization header as a Bearer token.
-   It lasts ${accessSeconds / 60} minutes. If renewal was approved, exchange the latest
-   refresh_token at the token endpoint with grant_type=refresh_token.
-   Replace it on every use. Approval lasts up to ${refreshSeconds / 3600} hours and ends on
-   server restart. Keep tokens out of URLs, logs and chat.
+
+## Access and renewal
+
+Send the access token in the Authorization header as a Bearer token.
+It lasts ${accessSeconds / 60} minutes. If renewal was approved, exchange the latest
+refresh_token at the token endpoint with grant_type=refresh_token.
+Replace it on every use. Approval lasts up to ${refreshSeconds / 3600} hours and ends on
+server restart. To end a connection, send the access or refresh token as
+token to ${origin}/api/auth/oauth2/revoke with client authentication.
+Keep tokens out of URLs, logs and chat.
 
 [Care log tools](${origin}${skillPath}) · [OAuth metadata](${origin}/.well-known/oauth-authorization-server/api/auth)
 `;

@@ -1,12 +1,95 @@
 import { once } from "node:events";
 
 import { createAdaptorServer } from "@hono/node-server";
+import {
+  discoverOAuthServerInfo,
+  exchangeAuthorization,
+  refreshAuthorization,
+  registerClient,
+  startAuthorization,
+} from "@modelcontextprotocol/sdk/client/auth.js";
 
 import { createHttpService } from "../src/http.js";
 import { clientId, deviceGrant } from "../src/identifiers.js";
 
 const ticketField = /name="ticket" value="([^"]+)"/u;
 export const jsonResponse = (res: Response) => res.json();
+export const callback =
+  "https://oauth-redirect.googleusercontent.com/r/bubsie-example";
+export const ticketFrom = (body: string) => {
+  const ticket = body.match(ticketField)?.[1];
+  if (!ticket) throw new Error("Missing consent ticket");
+  return ticket;
+};
+
+export const browserClient = async (
+  resource: string,
+  method = "none",
+  scope = "mcp mcp:write offline_access"
+) => {
+  const {
+    authorizationServerUrl: issuer,
+    authorizationServerMetadata: metadata,
+  } = await discoverOAuthServerInfo(resource);
+  const clientInformation = await registerClient(issuer, {
+    metadata,
+    clientMetadata: {
+      redirect_uris: [callback],
+      token_endpoint_auth_method: method,
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+    },
+  });
+  const options = { metadata, clientInformation };
+  const state = "gemini +/=&~?";
+  const { authorizationUrl, codeVerifier } = await startAuthorization(issuer, {
+    ...options,
+    redirectUrl: callback,
+    scope,
+    state,
+  });
+  return {
+    authorizationUrl,
+    clientInformation,
+    state,
+    revoke: (token: string) => {
+      const body = new URLSearchParams({ token });
+      const { client_id: id, client_secret: secret } = clientInformation;
+      const headers = new Headers();
+      if (method === "client_secret_basic") {
+        headers.set(
+          "Authorization",
+          `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}`
+        );
+      } else {
+        body.set("client_id", id);
+        if (secret) body.set("client_secret", secret);
+      }
+      return fetch(`${issuer}/oauth2/revoke`, {
+        method: "POST",
+        headers,
+        body,
+      });
+    },
+    exchange: (
+      authorizationCode: string,
+      overrides: {
+        codeVerifier?: string;
+        redirectUri?: string;
+        resource?: URL;
+      } = {}
+    ) =>
+      exchangeAuthorization(issuer, {
+        ...options,
+        authorizationCode,
+        codeVerifier,
+        redirectUri: callback,
+        ...overrides,
+      }),
+    refresh: (refreshToken: string) =>
+      refreshAuthorization(issuer, { ...options, refreshToken }),
+  };
+};
 
 export const listen = async (
   fetcher: (request: Request) => Response | Promise<Response>
@@ -44,6 +127,7 @@ export const fixture = async (apiUrl: string) => {
   const post = (path: string, body: Record<string, string>, source = origin) =>
     fetch(origin + path, {
       method: "POST",
+      redirect: "manual",
       body: new URLSearchParams(body),
       headers: { Origin: source },
     });

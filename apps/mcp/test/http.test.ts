@@ -350,6 +350,16 @@ describe("optional HTTP service", () => {
     );
     try {
       const { tools } = await client.listTools();
+      expect(client.getInstructions()).toContain("one child");
+      for (const tool of tools) {
+        const logging = tool.name === "log_event";
+        expect(tool.annotations).toMatchObject({
+          readOnlyHint: !logging,
+          destructiveHint: logging,
+          openWorldHint: false,
+          idempotentHint: true,
+        });
+      }
       const card = await jsonResponse(
         await fetch(`${service.origin}/.well-known/mcp/server-card.json`)
       );

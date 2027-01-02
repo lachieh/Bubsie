@@ -1,7 +1,8 @@
-import type { Hono } from "hono";
+import type { Hono, MiddlewareHandler } from "hono";
 import { html } from "hono/html";
 import { z } from "zod";
 
+import { googleCallbacks } from "./browser-oauth.js";
 import type { caregivers } from "./caregiver.js";
 import type { HttpConfig } from "./config.js";
 
@@ -13,6 +14,7 @@ const page = (
     <head>
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <link rel="icon" href="/icons/icon-small.svg" type="image/svg+xml" />
       <title>${title} · Bubsie</title>
       <style>
         body {
@@ -46,12 +48,13 @@ const page = (
           background: white;
           color: inherit;
         }
-        input:not([type="radio"]) {
+        input:not([type="radio"], [type="checkbox"]) {
           box-sizing: border-box;
           width: 100%;
           margin-top: 0.25rem;
         }
-        input[type="radio"] {
+        input[type="radio"],
+        input[type="checkbox"] {
           accent-color: #125f55;
           width: 1.15rem;
           height: 1.15rem;
@@ -99,20 +102,194 @@ const expired = () =>
     </p>`
   );
 
+const cancel = html`<button
+  formaction="/device/cancel"
+  formnovalidate
+  value="cancel"
+>
+  Cancel
+</button>`;
+const codePage = (ticket: string, retry = false) =>
+  page(
+    "Check your email",
+    html` <p>
+        If that address belongs to a caregiver, we’ll send a six-digit code.
+        Enter it here within 10 minutes. Never share it in chat.
+      </p>
+      ${retry
+        ? html`<p role="alert">
+            That code didn’t work. Check the code and try again.
+          </p>`
+        : ""}
+      <form action="/device/code" method="post">
+        <input type="hidden" name="ticket" value="${ticket}" />
+        <label
+          >Sign-in code<input
+            required
+            name="code"
+            autocomplete="one-time-code"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+        /></label>
+        <button>Review access</button>
+        ${cancel}
+      </form>`
+  );
+
 export const registerDevice = (
   app: Hono,
   { apiUrl, origin }: HttpConfig,
   accounts: ReturnType<typeof caregivers>
 ) => {
-  app.use("/device/*", async (c, next) => {
+  const reviewPage = (
+    review: NonNullable<Awaited<ReturnType<typeof accounts.review>>>
+  ) => {
+    const { email, babies, pending, ticket } = review;
+    const writable = pending.scopes.includes("mcp:write");
+    const deviceLabel = writable
+      ? "Allow reading and logging"
+      : "Allow reading";
+    const refresh = pending.scopes.includes("offline_access");
+    return page(
+      "Allow this connection?",
+      html` ${pending.kind === "browser"
+          ? html`<p>
+              Only approve a connection you started in Gemini. You’ll return to
+              <strong>${pending.redirect}</strong>.
+            </p>`
+          : html`<p>
+              Check that <strong>${pending.code}</strong> matches the code in
+              your agent.
+            </p>`}
+        <p>
+          Signed in as <strong>${email}</strong> on ${new URL(apiUrl).origin}.
+          Bubsie MCP at ${origin} will let the agent
+        </p>
+        <ul>
+          <li>
+            Read the selected child’s name, recent entries, notes and timers.
+          </li>
+          ${writable && pending.kind === "device"
+            ? html`<li>
+                <strong>Log new entries and start timers as you.</strong>
+              </li>`
+            : ""}
+          <li>
+            ${refresh
+              ? "Renew access for up to 8 hours."
+              : "Connect for up to 15 minutes."}
+          </li>
+        </ul>
+        <p>Your agent may store the information it reads.</p>
+        <form action="/device/decision" method="post">
+          <input type="hidden" name="ticket" value="${ticket}" />
+          <fieldset>
+            <legend>
+              ${babies.length
+                ? "Choose one child"
+                : "No active children available"}
+            </legend>
+            ${babies.map(
+              (baby) =>
+                html`<label
+                  ><input
+                    type="radio"
+                    name="baby"
+                    required
+                    value="${baby.id}"
+                  />
+                  ${baby.name} · ${baby.birthDate} · ${baby.id.slice(-6)}</label
+                >`
+            )}
+          </fieldset>
+          ${writable && pending.kind === "browser" && babies.length
+            ? html`<label
+                ><input type="checkbox" name="logging" value="yes" /> Also let
+                this agent log new entries and start timers as me.</label
+              >`
+            : ""}
+          <button name="decision" value="deny" formnovalidate>Deny</button>
+          ${babies.length
+            ? html`<button name="decision" value="allow">
+                ${pending.kind === "browser"
+                  ? "Allow selected access"
+                  : deviceLabel}
+              </button>`
+            : ""}
+        </form>`
+    );
+  };
+
+  const protect: MiddlewareHandler = async (c, next) => {
     if (c.req.method === "POST" && c.req.header("origin") !== origin)
       return c.body(null, 403);
+    const browser =
+      c.req.path === "/api/auth/oauth2/authorize" ||
+      c.req.path === "/device/send-code" ||
+      c.req.path === "/device/code";
     c.header(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+      `default-src 'none'; img-src 'self'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${browser ? ` ${googleCallbacks.join(" ")}` : ""}`
     );
-    c.header("Referrer-Policy", "same-origin");
+    c.header("Referrer-Policy", "strict-origin");
     await next();
+  };
+  app.use("/device/*", protect);
+  app.get("/api/auth/oauth2/authorize", protect, async (c) => {
+    const start = await accounts.authorize(new URL(c.req.url).searchParams);
+    if (!start) return c.html(expired(), 400);
+    return c.html(
+      page(
+        "Connect to Gemini",
+        html` <p>
+            Sign in with your caregiver email for ${new URL(apiUrl).origin}.
+            You’ll choose one child and review access before returning to
+            Google.
+          </p>
+          <p>
+            Continue only if you started this connection in Gemini. The return
+            address is <strong>${start.redirect}</strong>.
+          </p>
+          <form action="/device/send-code" method="post">
+            <input type="hidden" name="ticket" value="${start.ticket}" />
+            <label
+              >Email address<input
+                required
+                type="email"
+                autocomplete="email"
+                name="email"
+                maxlength="254"
+            /></label>
+            <button>Email me a code</button>
+            ${cancel}
+          </form>`
+      )
+    );
+  });
+  app.post("/device/cancel", async (c) => {
+    const form = await c.req.parseBody();
+    const decision = await accounts.cancel(String(form.ticket));
+    if (!decision) return c.html(expired(), 400);
+    c.header("Referrer-Policy", "no-referrer");
+    return c.redirect(decision.redirect, 303);
+  });
+  app.post("/device/send-code", async (c) => {
+    const form = await c.req.parseBody();
+    const email = z.email().max(254).safeParse(form.email);
+    if (!email.success) return c.text("Enter a valid email address.", 400);
+    const ticket = await accounts.sendCode(String(form.ticket), email.data);
+    return ticket ? c.html(codePage(ticket)) : c.html(expired(), 400);
+  });
+  app.post("/device/code", async (c) => {
+    const form = await c.req.parseBody();
+    const review = await accounts.verifyCode(
+      String(form.ticket),
+      String(form.code).trim()
+    );
+    if (!review) return c.html(expired(), 400);
+    if ("retry" in review) return c.html(codePage(review.retry, true), 400);
+    return c.html(reviewPage(review));
   });
 
   app.get("/device", (c) =>
@@ -200,77 +377,24 @@ export const registerDevice = (
     if (!token.success || code.length !== 8) return c.html(expired(), 400);
     const review = await accounts.review(code, token.data);
     if (!review) return c.html(expired(), 400);
-    const { email, babies, pending, ticket } = review;
-    const writable = pending.scopes.includes("mcp:write");
-    const refresh = pending.scopes.includes("offline_access");
-    return c.html(
-      page(
-        "Allow this connection?",
-        html` <p>
-            Check that <strong>${pending.code}</strong> matches the code in your
-            agent.
-          </p>
-          <p>
-            Signed in as <strong>${email}</strong> on ${new URL(apiUrl).origin}.
-            Bubsie MCP at ${origin} will let the agent
-          </p>
-          <ul>
-            <li>
-              Read the selected child’s name, recent entries, notes and timers.
-            </li>
-            ${writable
-              ? html`<li>
-                  <strong>Log new entries and start timers as you.</strong>
-                </li>`
-              : ""}
-            <li>
-              ${refresh
-                ? "Renew access for up to 8 hours."
-                : "Connect for up to 15 minutes."}
-            </li>
-          </ul>
-          <p>Your agent may store the information it reads.</p>
-          <form action="/device/decision" method="post">
-            <input type="hidden" name="ticket" value="${ticket}" />
-            <fieldset>
-              <legend>
-                ${babies.length
-                  ? "Choose one child"
-                  : "No active children available"}
-              </legend>
-              ${babies.map(
-                (baby) =>
-                  html`<label
-                    ><input
-                      type="radio"
-                      name="baby"
-                      required
-                      value="${baby.id}"
-                    />
-                    ${baby.name} · ${baby.birthDate} ·
-                    ${baby.id.slice(-6)}</label
-                  >`
-              )}
-            </fieldset>
-            <button name="decision" value="deny" formnovalidate>Deny</button>
-            ${babies.length
-              ? html`<button name="decision" value="allow">
-                  ${writable ? "Allow reading and logging" : "Allow reading"}
-                </button>`
-              : ""}
-          </form>`
-      )
-    );
+    return c.html(reviewPage(review));
   });
 
   app.post("/device/decision", async (c) => {
     const form = await c.req.parseBody();
     const allow = form.decision === "allow";
-    if (
-      (!allow && form.decision !== "deny") ||
-      !(await accounts.decide(String(form.ticket), allow, String(form.baby)))
-    )
-      return c.html(expired(), 400);
+    if (!allow && form.decision !== "deny") return c.html(expired(), 400);
+    const decision = await accounts.decide(
+      String(form.ticket),
+      allow,
+      String(form.baby),
+      form.logging === "yes"
+    );
+    if (!decision) return c.html(expired(), 400);
+    if (decision.redirect) {
+      c.header("Referrer-Policy", "no-referrer");
+      return c.redirect(decision.redirect, 303);
+    }
     return c.html(
       page(
         allow ? "Connection approved" : "Access denied",

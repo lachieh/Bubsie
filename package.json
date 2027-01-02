@@ -34,7 +34,7 @@
     "oxfmt": "^0.43.0",
     "oxlint": "1.56.0",
     "playwright": "1.58.2",
-    "turbo": "^2.9.3",
+    "turbo": "^2.11.18",
     "typescript": "^5.9.3",
     "ultracite": "7.3.2"
   },
